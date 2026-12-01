@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+.DS_Store
+.vscode/
+build/
+.dart_tool/
+.pub/
+android/.gradle/
+ios/Flutter/App.framework/

@@ -233,11 +233,63 @@ create policy "Users can delete own note comments"
   using (auth.uid() = user_id or public.is_admin());
 
 -- ------------------------------------------------------------------------------
--- 3. LONG VIDEOS
+-- 3. CHANNELS & LONG VIDEOS
 -- ------------------------------------------------------------------------------
+create table if not exists public.channels (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid references auth.users(id) on delete set null,
+  handle text unique not null,
+  name text not null,
+  description text not null default '',
+  avatar text not null default '/public/assets/aistudio/momi-icon_04bdd4b8.jpg',
+  banner_url text not null default '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
+  subscribers_count integer not null default 0 check (subscribers_count >= 0),
+  created_at timestamptz not null default now()
+);
+
+alter table public.channels enable row level security;
+
+drop policy if exists "Public read access for channels" on public.channels;
+create policy "Public read access for channels"
+  on public.channels for select
+  using (true);
+
+drop policy if exists "Users create own channels" on public.channels;
+create policy "Users create own channels"
+  on public.channels for insert
+  with check (auth.uid() = owner_id);
+
+drop policy if exists "Owners or admin update channels" on public.channels;
+create policy "Owners or admin update channels"
+  on public.channels for update
+  using (auth.uid() = owner_id or public.is_admin());
+
+drop policy if exists "Owners or admin delete channels" on public.channels;
+create policy "Owners or admin delete channels"
+  on public.channels for delete
+  using (auth.uid() = owner_id or public.is_admin());
+
+create table if not exists public.channel_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  channel_id uuid not null references public.channels(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (channel_id, user_id)
+);
+
+alter table public.channel_subscriptions enable row level security;
+
+drop policy if exists "Users manage own channel subscriptions" on public.channel_subscriptions;
+create policy "Users manage own channel subscriptions"
+  on public.channel_subscriptions for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
 create table if not exists public.long_videos (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
+  user_id uuid references auth.users(id) on delete cascade,
+  channel_id uuid references public.channels(id) on delete set null,
+  channel_name text,
   author_name text not null,
   author_username text not null,
   author_avatar text not null default '',
@@ -253,12 +305,17 @@ create table if not exists public.long_videos (
   created_at timestamptz not null default now()
 );
 
+alter table public.long_videos add column if not exists channel_id uuid references public.channels(id) on delete set null;
+alter table public.long_videos add column if not exists channel_name text;
+alter table public.long_videos alter column user_id drop not null;
+
 alter table public.long_videos enable row level security;
 
 drop policy if exists "Users can view own long videos or admin" on public.long_videos;
-create policy "Users can view own long videos or admin"
+drop policy if exists "View approved or own long videos" on public.long_videos;
+create policy "View approved or own long videos"
   on public.long_videos for select
-  using (auth.uid() = user_id or public.is_admin());
+  using (status = 'approved' or auth.uid() = user_id or public.is_admin());
 
 drop policy if exists "Users can upload own long videos" on public.long_videos;
 create policy "Users can upload own long videos"
@@ -790,6 +847,51 @@ begin
 end;
 $$;
 
+-- Toggle Channel Subscription
+create or replace function public.toggle_channel_subscription(p_channel_id uuid)
+returns table (is_subscribed boolean, subscribers_count integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_exists boolean;
+  v_count integer;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select exists (
+    select 1 from public.channel_subscriptions cs
+    where cs.channel_id = p_channel_id and cs.user_id = v_uid
+  ) into v_exists;
+
+  if v_exists then
+    delete from public.channel_subscriptions
+    where channel_id = p_channel_id and user_id = v_uid;
+
+    update public.channels
+    set subscribers_count = greatest(0, public.channels.subscribers_count - 1)
+    where id = p_channel_id
+    returning public.channels.subscribers_count into v_count;
+
+    return query select false, coalesce(v_count, 0);
+  else
+    insert into public.channel_subscriptions (channel_id, user_id)
+    values (p_channel_id, v_uid);
+
+    update public.channels
+    set subscribers_count = public.channels.subscribers_count + 1
+    where id = p_channel_id
+    returning public.channels.subscribers_count into v_count;
+
+    return query select true, coalesce(v_count, 0);
+  end if;
+end;
+$$;
+
 -- ------------------------------------------------------------------------------
 -- 8. STORE CATALOG ITEMS
 -- ------------------------------------------------------------------------------
@@ -849,5 +951,82 @@ values
     '/assets/aistudio/unnamed_e2efdf1d.png',
     'Collector physical Ludo Star tournament board with magnetic weighted tokens and gold-trim dice.',
     980
+  )
+on conflict (id) do nothing;
+
+-- ------------------------------------------------------------------------------
+-- 9. FEATURED CHANNELS & APPROVED LONG VIDEOS
+-- ------------------------------------------------------------------------------
+insert into public.channels (id, owner_id, handle, name, description, avatar, banner_url, subscribers_count)
+values
+  (
+    '22222222-2222-2222-2222-222222222201',
+    null,
+    'momi_studio',
+    'MoMi Studio Official',
+    'Long-form creator vlogs, product deep-dives, and aesthetic studio sessions.',
+    '/public/assets/aistudio/momi-icon_04bdd4b8.jpg',
+    '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
+    12400
+  ),
+  (
+    '22222222-2222-2222-2222-222222222202',
+    null,
+    'ludo_arena_tv',
+    'Ludo Star Arena TV',
+    'Pro tournament replays, 20 Rs room strategies, and highest-earner highlights.',
+    '/assets/aistudio/unnamed_e2efdf1d.png',
+    '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
+    8920
+  ),
+  (
+    '22222222-2222-2222-2222-222222222203',
+    null,
+    'momi_style_lab',
+    'MoMi Fashion & Tech Lab',
+    'Unboxings, mechanical keyboard builds, and streetwear lookbooks.',
+    '/src/assets/images/market_product_bag_1795994626770.jpg',
+    '/src/assets/images/market_product_bag_1795994626770.jpg',
+    5410
+  )
+on conflict (id) do nothing;
+
+insert into public.long_videos (id, user_id, channel_id, channel_name, author_name, author_username, author_avatar, title, description, video_url, thumbnail_url, duration, status, likes, saves, comments_count)
+values
+  (
+    '33333333-3333-3333-3333-333333333301',
+    null,
+    '22222222-2222-2222-2222-222222222201',
+    'MoMi Studio Official',
+    'MoMi Studio Official',
+    'momi_studio',
+    '/public/assets/aistudio/momi-icon_04bdd4b8.jpg',
+    'MoMi Creator Studio Full Tour & Aesthetic Workflow (2026)',
+    'Full 18-minute walkthrough of the MoMi studio setup, gear showcase, and creator monetization tools.',
+    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+    '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
+    1080,
+    'approved',
+    412,
+    189,
+    24
+  ),
+  (
+    '33333333-3333-3333-3333-333333333302',
+    null,
+    '22222222-2222-2222-2222-222222222202',
+    'Ludo Star Arena TV',
+    'Ludo Star Arena TV',
+    'ludo_arena_tv',
+    '/assets/aistudio/unnamed_e2efdf1d.png',
+    'Ludo Star 20 Rs Championship Finals - Pro Token Tactics',
+    'Watch how top earners protect safe-star squares and secure 1,000 PKR room victories.',
+    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
+    '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
+    654,
+    'approved',
+    328,
+    142,
+    19
   )
 on conflict (id) do nothing;

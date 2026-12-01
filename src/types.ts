@@ -33,9 +33,24 @@ export interface Note {
   createdAt: string;
 }
 
+export interface Channel {
+  id: string;
+  ownerId: string | null;
+  handle: string;
+  name: string;
+  description: string;
+  avatar: string;
+  bannerUrl: string;
+  subscribersCount: number;
+  isSubscribed?: boolean;
+  createdAt: string;
+}
+
 export interface LongVideo {
   id: string;
   userId: string;
+  channelId?: string;
+  channelName?: string;
   author: {
     name: string;
     username: string;

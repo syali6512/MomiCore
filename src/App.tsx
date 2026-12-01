@@ -13,6 +13,7 @@ import { AuthModal } from './components/AuthModal';
 import { Drawer } from './components/Drawer';
 import { NoteDetailModal } from './components/NoteDetailModal';
 import { CreateNoteModal } from './components/CreateNoteModal';
+import { VideosChannelsView } from './components/VideosChannelsView';
 import {
   Menu,
   Home as HomeIcon,
@@ -28,13 +29,14 @@ import {
   Gem,
   AlertTriangle,
   LogIn,
+  Tv,
 } from 'lucide-react';
 
 type ThemeMode = 'dark' | 'light' | 'emerald' | 'emerald_maroon';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [currentView, setCurrentView] = useState<'home' | 'market' | 'games' | 'messages' | 'profile' | 'admin' | 'settings' | string>('home');
+  const [currentView, setCurrentView] = useState<'home' | 'market' | 'videos' | 'games' | 'messages' | 'profile' | 'admin' | 'settings' | string>('home');
   const [notes, setNotes] = useState<Note[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState<boolean>(true);
@@ -258,6 +260,13 @@ export default function App() {
           />
         )}
 
+        {currentView === 'videos' && (
+          <VideosChannelsView
+            currentUser={currentUser}
+            onRequireAuth={() => setIsAuthOpen(true)}
+          />
+        )}
+
         {currentView === 'games' && (
           <GamesHub
             currentUser={currentUser}
@@ -295,7 +304,7 @@ export default function App() {
       </main>
 
       {/* Bottom Navigation Bar */}
-      <nav className={`fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t grid grid-cols-6 items-center h-16 pb-safe transition-colors ${getNavClasses()}`}>
+      <nav className={`fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t grid grid-cols-7 items-center h-16 pb-safe transition-colors ${getNavClasses()}`}>
         <button
           onClick={() => setCurrentView('home')}
           className={`flex flex-col items-center justify-center transition-colors ${currentView === 'home' ? (theme === 'emerald' || theme === 'emerald_maroon' ? 'text-amber-400 font-bold' : 'text-[#FF2442]') : 'opacity-70 hover:opacity-100'}`}
@@ -310,6 +319,14 @@ export default function App() {
         >
           <ShoppingBag className="w-5 h-5 mb-1" />
           <span className="text-[10px] font-medium">Market</span>
+        </button>
+
+        <button
+          onClick={() => setCurrentView('videos')}
+          className={`flex flex-col items-center justify-center transition-colors ${currentView === 'videos' ? (theme === 'emerald' || theme === 'emerald_maroon' ? 'text-amber-400 font-bold' : 'text-[#FF2442]') : 'opacity-70 hover:opacity-100'}`}
+        >
+          <Tv className="w-5 h-5 mb-1" />
+          <span className="text-[10px] font-medium">Videos</span>
         </button>
 
         <div className="flex items-center justify-center">
@@ -337,7 +354,7 @@ export default function App() {
           className={`flex flex-col items-center justify-center transition-colors ${currentView === 'messages' ? (theme === 'emerald' || theme === 'emerald_maroon' ? 'text-amber-400 font-bold' : 'text-[#FF2442]') : 'opacity-70 hover:opacity-100'}`}
         >
           <MessageCircle className="w-5 h-5 mb-1" />
-          <span className="text-[10px] font-medium">Messages</span>
+          <span className="text-[10px] font-medium">Chat</span>
         </button>
 
         <button
@@ -366,8 +383,14 @@ export default function App() {
         onNavigate={view => {
           if (view === 'wallet' || view === 'cart' || view === 'orders') {
             setCurrentView('market');
-          } else if (view === 'history') {
+          } else if (view === 'history' || view === 'drafts') {
             setCurrentView('profile');
+          } else if (view === 'creator_center' || view === 'videos') {
+            setCurrentView('videos');
+          } else if (view === 'add_friends') {
+            setCurrentView('messages');
+          } else if (view === 'guidelines' || view === 'scan' || view === 'help') {
+            setCurrentView('settings');
           } else {
             setCurrentView(view);
           }

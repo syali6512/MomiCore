@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, CheckCircle2 } from 'lucide-react';
+import { Download, CheckCircle2, Smartphone } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -10,7 +10,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
 
   useEffect(() => {
     const isStandalone =
@@ -41,11 +41,6 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
   }, []);
 
   const handleInstall = async () => {
-    if (isIOS) {
-      setShowIOSGuide(true);
-      return;
-    }
-
     if (deferredPrompt) {
       await deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
@@ -54,8 +49,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
         setDeferredPrompt(null);
       }
     } else {
-      // Fallback action if prompt isn't ready
-      alert('To install Momi App, tap your browser menu (or share button) and select "Add to Home Screen".');
+      setShowInstallGuide(true);
     }
   };
 
@@ -78,16 +72,27 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
         <span>Install Momi App</span>
       </button>
 
-      {showIOSGuide && (
+      {showInstallGuide && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
           <div className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-3xl p-6 text-white shadow-2xl">
-            <h3 className="text-lg font-bold mb-2">Install Momi on iOS</h3>
-            <p className="text-xs text-zinc-300 mb-4 leading-relaxed">
-              1. Tap the <strong>Share</strong> button in Safari toolbar.<br />
-              2. Scroll down and tap <strong>Add to Home Screen</strong>.
-            </p>
+            <div className="flex items-center gap-2 mb-3">
+              <Smartphone className="w-5 h-5 text-[#FF2442]" />
+              <h3 className="text-lg font-bold">
+                {isIOS ? 'Install MoMi on iOS' : 'Install MoMi App'}
+              </h3>
+            </div>
+            {isIOS ? (
+              <p className="text-xs text-zinc-300 mb-4 leading-relaxed">
+                1. Tap the <strong>Share</strong> button in Safari toolbar.<br />
+                2. Scroll down and tap <strong>Add to Home Screen</strong>.
+              </p>
+            ) : (
+              <p className="text-xs text-zinc-300 mb-4 leading-relaxed">
+                Open your browser menu (<strong>⋮</strong>) and tap <strong>Install App</strong> or <strong>Add to Home Screen</strong>, or use the GitHub Actions Android APK workflow in Settings.
+              </p>
+            )}
             <button
-              onClick={() => setShowIOSGuide(false)}
+              onClick={() => setShowInstallGuide(false)}
               className="w-full py-3 bg-[#FF2442] text-xs font-semibold rounded-xl"
             >
               Got it

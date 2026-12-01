@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   LogOut,
   LogIn,
+  Tv,
 } from 'lucide-react';
 
 interface DrawerProps {
@@ -31,6 +32,7 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
   if (!isOpen) return null;
 
   const menuItems = [
+    { label: 'Channels & Long Videos', icon: Tv, view: 'videos' },
     { label: 'Add Friends', icon: UserPlus, view: 'add_friends' },
     { label: 'Creator Center', icon: Sparkles, view: 'creator_center' },
     { label: 'Drafts', icon: FileText, view: 'drafts' },
@@ -41,7 +43,7 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
     { label: 'Community Guidelines', icon: ShieldCheck, view: 'guidelines' },
     { label: 'Scan QR Code', icon: QrCode, view: 'scan' },
     { label: 'Help & Feedback', icon: HelpCircle, view: 'help' },
-    { label: 'Settings', icon: Settings, view: 'settings' },
+    { label: 'Settings & APK', icon: Settings, view: 'settings' },
   ];
 
   return (

@@ -2,6 +2,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   User,
   Note,
+  Channel,
   LongVideo,
   Product,
   CartItem,
@@ -53,19 +54,36 @@ function mapNote(row: any, interaction?: { is_liked?: boolean; is_saved?: boolea
   };
 }
 
+function mapChannel(row: any, isSubscribed?: boolean): Channel {
+  return {
+    id: row.id,
+    ownerId: row.owner_id ?? null,
+    handle: row.handle,
+    name: row.name,
+    description: row.description || '',
+    avatar: row.avatar || '/public/assets/aistudio/momi-icon_04bdd4b8.jpg',
+    bannerUrl: row.banner_url || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
+    subscribersCount: Number(row.subscribers_count ?? 0),
+    isSubscribed: Boolean(isSubscribed),
+    createdAt: row.created_at,
+  };
+}
+
 function mapLongVideo(row: any): LongVideo {
   return {
     id: row.id,
-    userId: row.user_id,
+    userId: row.user_id || '',
+    channelId: row.channel_id || undefined,
+    channelName: row.channel_name || undefined,
     author: {
       name: row.author_name,
       username: row.author_username,
-      avatar: row.author_avatar || '',
+      avatar: row.author_avatar || '/public/assets/aistudio/momi-icon_04bdd4b8.jpg',
     },
     title: row.title,
     description: row.description || '',
     videoUrl: row.video_url,
-    thumbnailUrl: row.thumbnail_url || '',
+    thumbnailUrl: row.thumbnail_url || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
     duration: Number(row.duration ?? 0),
     status: row.status,
     likes: Number(row.likes ?? 0),
@@ -399,7 +417,69 @@ export const supabaseService = {
     };
   },
 
-  // ---------------- LONG VIDEOS ----------------
+  // ---------------- CHANNELS & LONG VIDEOS ----------------
+  async getChannels(): Promise<Channel[]> {
+    if (!isSupabaseConfigured) return [];
+    const { data: authData } = await supabase.auth.getUser();
+    const { data, error } = await supabase
+      .from('channels')
+      .select('*')
+      .order('subscribers_count', { ascending: false });
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const subscribedIds = new Set<string>();
+    if (authData.user) {
+      const { data: subs } = await supabase
+        .from('channel_subscriptions')
+        .select('channel_id')
+        .eq('user_id', authData.user.id);
+      for (const s of subs || []) {
+        subscribedIds.add(s.channel_id);
+      }
+    }
+
+    return (data || []).map(row => mapChannel(row, subscribedIds.has(row.id)));
+  },
+
+  async createChannel(channelData: {
+    ownerId: string;
+    name: string;
+    handle: string;
+    description: string;
+    avatar: string;
+    bannerUrl: string;
+  }): Promise<Channel> {
+    const cleanHandle = channelData.handle.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    const { data, error } = await supabase
+      .from('channels')
+      .insert({
+        owner_id: channelData.ownerId,
+        name: channelData.name.trim(),
+        handle: cleanHandle,
+        description: channelData.description.trim(),
+        avatar: channelData.avatar,
+        banner_url: channelData.bannerUrl,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+    return mapChannel(data, false);
+  },
+
+  async toggleChannelSubscription(channelId: string): Promise<{ isSubscribed: boolean; subscribersCount: number }> {
+    const { data, error } = await supabase.rpc('toggle_channel_subscription', { p_channel_id: channelId });
+    if (error) throw error;
+    const row = Array.isArray(data) ? data[0] : data;
+    return {
+      isSubscribed: Boolean(row?.is_subscribed),
+      subscribersCount: Number(row?.subscribers_count ?? 0),
+    };
+  },
+
   async getLongVideos(): Promise<LongVideo[]> {
     if (!isSupabaseConfigured) return [];
     const { data, error } = await supabase
@@ -408,14 +488,15 @@ export const supabaseService = {
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.error('Error fetching long videos:', error.message);
-      return [];
+      throw new Error(error.message);
     }
     return (data || []).map(mapLongVideo);
   },
 
   async createLongVideo(videoData: {
     userId: string;
+    channelId?: string;
+    channelName?: string;
     author: { name: string; username: string; avatar: string };
     title: string;
     description: string;
@@ -427,6 +508,8 @@ export const supabaseService = {
       .from('long_videos')
       .insert({
         user_id: videoData.userId,
+        channel_id: videoData.channelId || null,
+        channel_name: videoData.channelName || null,
         author_name: videoData.author.name,
         author_username: videoData.author.username,
         author_avatar: videoData.author.avatar,

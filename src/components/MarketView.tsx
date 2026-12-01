@@ -13,6 +13,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -28,10 +29,11 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
   const [depositSuccess, setDepositSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const categories = ['All', 'Fashion', 'Tech', 'Lifestyle'];
+  const categories = ['All', ...Array.from(new Set(['Fashion', 'Tech', 'Lifestyle', ...products.map(p => p.category)]))];
 
   const loadMarketData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const prods = await supabaseService.getProducts();
       setProducts(prods);
@@ -41,6 +43,8 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
       } else {
         setCart([]);
       }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to load products from Supabase.');
     } finally {
       setLoading(false);
     }
@@ -57,7 +61,9 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
 
   const filtered = products.filter(p => {
     const matchCat = selectedCategory === 'All' || p.category === selectedCategory;
-    const matchSearch = p.title.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchSearch =
+      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      p.description.toLowerCase().includes(searchQuery.toLowerCase());
     return matchCat && matchSearch;
   });
 
@@ -70,7 +76,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
       await supabaseService.addToCart(currentUser.id, product);
       const updatedCart = await supabaseService.getCart(currentUser.id);
       setCart(updatedCart);
-      showNotice('success', `Added "${product.title}" to cart.`);
+      showNotice('success', `Added "${product.name}" to cart.`);
     } catch (err: any) {
       showNotice('error', err?.message || 'Failed to add to cart.');
     }
@@ -280,11 +286,15 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
           <Loader2 className="w-5 h-5 animate-spin text-[#FF2442]" />
           <span>Loading products from Supabase...</span>
         </div>
+      ) : loadError ? (
+        <div className="bg-red-500/10 border border-red-500/30 rounded-3xl p-8 text-center text-xs text-red-300 space-y-2">
+          <AlertCircle className="w-6 h-6 mx-auto text-red-400" />
+          <p className="font-semibold">Could not load products from Supabase</p>
+          <p className="text-red-300/80">{loadError}</p>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-10 text-center text-xs text-zinc-400">
-          {!currentUser
-            ? 'Sign in to browse the MoMi catalog and manage your wallet.'
-            : 'No products found in this category.'}
+          No products found in Supabase for this filter.
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
@@ -296,8 +306,8 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
             >
               <div className="relative h-60 bg-black overflow-hidden">
                 <img
-                  src={product.image}
-                  alt={product.title}
+                  src={product.imageUrl}
+                  alt={product.name}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   referrerPolicy="no-referrer"
                 />
@@ -308,7 +318,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
 
               <div className="p-4 flex flex-col justify-between flex-1">
                 <div>
-                  <h4 className="font-bold text-sm text-zinc-100 line-clamp-2 mb-2">{product.title}</h4>
+                  <h4 className="font-bold text-sm text-zinc-100 line-clamp-2 mb-2">{product.name}</h4>
                   <div className="flex items-center gap-2 mb-3">
                     <div className="flex items-center text-amber-400 text-xs font-bold gap-1">
                       <Star className="w-3.5 h-3.5 fill-amber-400" />
@@ -322,7 +332,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
                 <div className="flex items-center justify-between pt-3 border-t border-zinc-800 mt-auto">
                   <div>
                     <span className="text-base font-black text-[#FF2442]">${product.price.toFixed(2)}</span>
-                    <span className="text-xs text-zinc-500 line-through ml-2">${product.originalPrice.toFixed(2)}</span>
+                    <span className="text-xs text-zinc-500 line-through ml-2">${product.oldPrice.toFixed(2)}</span>
                   </div>
 
                   <button
@@ -361,9 +371,9 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
                 {cart.map((item, idx) => (
                   <div key={idx} className="flex items-center justify-between p-3 bg-zinc-950 border border-zinc-800 rounded-2xl">
                     <div className="flex items-center gap-3">
-                      <img src={item.product.image} alt={item.product.title} className="w-12 h-12 rounded-xl object-cover" />
+                      <img src={item.product.imageUrl} alt={item.product.name} className="w-12 h-12 rounded-xl object-cover" />
                       <div>
-                        <h4 className="text-xs font-bold line-clamp-1">{item.product.title}</h4>
+                        <h4 className="text-xs font-bold line-clamp-1">{item.product.name}</h4>
                         <p className="text-[10px] text-zinc-400">
                           Qty: {item.quantity} × ${item.product.price}
                         </p>
@@ -413,13 +423,13 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
             >
               ✕
             </button>
-            <img src={activeProduct.image} alt={activeProduct.title} className="w-full h-64 object-cover rounded-2xl mb-4" />
-            <h3 className="text-lg font-bold mb-2">{activeProduct.title}</h3>
+            <img src={activeProduct.imageUrl} alt={activeProduct.name} className="w-full h-64 object-cover rounded-2xl mb-4" />
+            <h3 className="text-lg font-bold mb-2">{activeProduct.name}</h3>
             <p className="text-xs text-zinc-400 mb-4">{activeProduct.description}</p>
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-2xl font-black text-[#FF2442]">${activeProduct.price.toFixed(2)}</span>
-                <span className="text-xs text-zinc-500 line-through ml-2">${activeProduct.originalPrice.toFixed(2)}</span>
+                <span className="text-xs text-zinc-500 line-through ml-2">${activeProduct.oldPrice.toFixed(2)}</span>
               </div>
               <button
                 onClick={() => {

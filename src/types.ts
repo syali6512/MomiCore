@@ -55,14 +55,14 @@ export interface LongVideo {
 
 export interface Product {
   id: string;
-  title: string;
-  price: number;
-  originalPrice: number;
-  image: string;
+  name: string;
   category: string;
-  salesCount: number;
+  price: number;
+  oldPrice: number;
   rating: number;
+  imageUrl: string;
   description: string;
+  salesCount: number;
 }
 
 export interface CartItem {

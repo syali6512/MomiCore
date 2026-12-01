@@ -78,14 +78,14 @@ function mapLongVideo(row: any): LongVideo {
 function mapProduct(row: any): Product {
   return {
     id: row.id,
-    title: row.title,
-    price: Number(row.price),
-    originalPrice: Number(row.original_price),
-    image: row.image,
-    category: row.category,
-    salesCount: Number(row.sales_count ?? 0),
+    name: row.name ?? row.title ?? 'MoMi Product',
+    category: row.category ?? 'Lifestyle',
+    price: Number(row.price ?? 0),
+    oldPrice: Number(row.old_price ?? row.original_price ?? row.price ?? 0),
     rating: Number(row.rating ?? 5),
+    imageUrl: row.image_url ?? row.image ?? '/src/assets/images/market_product_bag_1795994626770.jpg',
     description: row.description || '',
+    salesCount: Number(row.sales_count ?? 0),
   };
 }
 
@@ -461,8 +461,7 @@ export const supabaseService = {
       .order('created_at', { ascending: true });
 
     if (error) {
-      console.error('Error fetching products:', error.message);
-      return [];
+      throw new Error(error.message);
     }
     return (data || []).map(mapProduct);
   },

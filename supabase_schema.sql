@@ -275,23 +275,24 @@ create policy "Admin can moderate long videos"
 -- ------------------------------------------------------------------------------
 create table if not exists public.products (
   id uuid primary key default gen_random_uuid(),
-  title text not null,
-  price numeric(10,2) not null check (price >= 0),
-  original_price numeric(10,2) not null check (original_price >= 0),
-  image text not null default '',
+  name text not null,
   category text not null,
-  sales_count integer not null default 0,
+  price numeric(10,2) not null check (price >= 0),
+  old_price numeric(10,2) not null check (old_price >= 0),
   rating numeric(3,2) not null default 5.0,
+  image_url text not null default '',
   description text not null default '',
+  sales_count integer not null default 0,
   created_at timestamptz not null default now()
 );
 
 alter table public.products enable row level security;
 
 drop policy if exists "Authenticated users can browse products" on public.products;
-create policy "Authenticated users can browse products"
+drop policy if exists "Public read access for products" on public.products;
+create policy "Public read access for products"
   on public.products for select
-  using (auth.role() = 'authenticated');
+  using (true);
 
 drop policy if exists "Admins manage products" on public.products;
 create policy "Admins manage products"
@@ -657,7 +658,7 @@ begin
 
   select
     coalesce(floor(sum(p.price * ci.quantity) * 10), 0)::integer,
-    coalesce(string_agg(ci.quantity || 'x ' || p.title, ', '), '')
+    coalesce(string_agg(ci.quantity || 'x ' || p.name, ', '), '')
   into v_total_coins, v_summary
   from public.cart_items ci
   join public.products p on p.id = ci.product_id
@@ -790,30 +791,63 @@ end;
 $$;
 
 -- ------------------------------------------------------------------------------
--- 8. REALTIME PUBLICATION & STORE CATALOG ITEMS
+-- 8. STORE CATALOG ITEMS
 -- ------------------------------------------------------------------------------
-insert into public.products (id, title, price, original_price, image, category, sales_count, rating, description)
+insert into public.products (id, name, category, price, old_price, rating, image_url, description, sales_count)
 values
   (
     '11111111-1111-1111-1111-111111111101',
     'MoMi Limited Edition Noir Crossbody Leather Bag',
+    'Fashion',
     199.00,
     299.00,
-    '/src/assets/images/market_product_bag_1795994626770.jpg',
-    'Fashion',
-    1420,
     4.9,
-    'Crafted from premium Italian calfskin with signature crimson hardware and secure magnetic clasp.'
+    '/src/assets/images/market_product_bag_1795994626770.jpg',
+    'Crafted from premium Italian calfskin with signature crimson hardware and secure magnetic clasp.',
+    1420
   ),
   (
     '11111111-1111-1111-1111-111111111102',
     'MoMi Creator Studio Mechanical Keyboard',
+    'Tech',
     129.00,
     179.00,
-    '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
-    'Tech',
-    860,
     4.8,
-    'Custom hot-swappable tactile switches with crimson ambient backlight and CNC aluminum frame.'
+    '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
+    'Custom hot-swappable tactile switches with crimson ambient backlight and CNC aluminum frame.',
+    860
+  ),
+  (
+    '11111111-1111-1111-1111-111111111103',
+    'MoMi Aesthetic Studio Collector Set',
+    'Lifestyle',
+    89.00,
+    139.00,
+    4.9,
+    '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
+    'Curated creator lifestyle bundle featuring studio ambient lighting and minimalist desk essentials.',
+    640
+  ),
+  (
+    '11111111-1111-1111-1111-111111111104',
+    'MoMi Noir Streetwear Capsule Hoodie',
+    'Fashion',
+    79.00,
+    115.00,
+    4.7,
+    '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
+    'Heavyweight 450gsm combed cotton fleece with embroidered MoMi Studio crimson crest.',
+    530
+  ),
+  (
+    '11111111-1111-1111-1111-111111111105',
+    'MoMi Ludo Star Pro Gold Edition Board Kit',
+    'Lifestyle',
+    49.00,
+    79.00,
+    5.0,
+    '/assets/aistudio/unnamed_e2efdf1d.png',
+    'Collector physical Ludo Star tournament board with magnetic weighted tokens and gold-trim dice.',
+    980
   )
 on conflict (id) do nothing;

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { User, Note } from './types';
+import { User, Note, Product } from './types';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { supabaseService } from './services/supabaseService';
 import { HomeFeed } from './components/HomeFeed';
@@ -36,6 +36,9 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentView, setCurrentView] = useState<'home' | 'market' | 'games' | 'messages' | 'profile' | 'admin' | 'settings' | string>('home');
   const [notes, setNotes] = useState<Note[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [productsLoading, setProductsLoading] = useState<boolean>(true);
+  const [productsError, setProductsError] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>('dark');
 
   // Modals
@@ -44,7 +47,28 @@ export default function App() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
 
+  const loadProducts = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      setProducts([]);
+      setProductsLoading(false);
+      setProductsError(null);
+      return;
+    }
+    setProductsLoading(true);
+    setProductsError(null);
+    try {
+      const latestProducts = await supabaseService.getProducts();
+      setProducts(latestProducts);
+    } catch (err: any) {
+      setProductsError(err?.message || 'Could not load products from Supabase.');
+      setProducts([]);
+    } finally {
+      setProductsLoading(false);
+    }
+  }, []);
+
   const handleRefresh = useCallback(async () => {
+    await loadProducts();
     if (!isSupabaseConfigured) {
       setCurrentUser(null);
       setNotes([]);
@@ -58,9 +82,10 @@ export default function App() {
     } else {
       setNotes([]);
     }
-  }, []);
+  }, [loadProducts]);
 
   useEffect(() => {
+    loadProducts();
     if (!isSupabaseConfigured) return;
 
     supabase.auth.getSession().then(() => {
@@ -79,7 +104,7 @@ export default function App() {
     return () => {
       listener.subscription.unsubscribe();
     };
-  }, [handleRefresh]);
+  }, [handleRefresh, loadProducts]);
 
   const cycleTheme = () => {
     if (theme === 'dark') setTheme('light');
@@ -213,11 +238,15 @@ export default function App() {
         {currentView === 'home' && (
           <HomeFeed
             notes={notes}
+            products={products}
+            productsLoading={productsLoading}
+            productsError={productsError}
             onSelectNote={note => setSelectedNote(note)}
             currentUser={currentUser}
             onRefresh={handleRefresh}
             onRequireAuth={() => setIsAuthOpen(true)}
             onOpenCreate={() => setIsCreateOpen(true)}
+            onNavigateMarket={() => setCurrentView('market')}
           />
         )}
 

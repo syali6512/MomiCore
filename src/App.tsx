@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { User, Note } from './types';
-import { pbService } from './services/pocketbase';
+import { supabase, isSupabaseConfigured } from './lib/supabase';
+import { supabaseService } from './services/supabaseService';
 import { HomeFeed } from './components/HomeFeed';
 import { MarketView } from './components/MarketView';
 import { GamesHub } from './components/GamesHub';
@@ -12,32 +13,73 @@ import { AuthModal } from './components/AuthModal';
 import { Drawer } from './components/Drawer';
 import { NoteDetailModal } from './components/NoteDetailModal';
 import { CreateNoteModal } from './components/CreateNoteModal';
-import { Menu, Search, Home as HomeIcon, ShoppingBag, Plus, Gamepad2, MessageCircle, User as UserIcon, ShieldAlert, Coins, Sun, Moon, Sparkles, Gem } from 'lucide-react';
+import {
+  Menu,
+  Home as HomeIcon,
+  ShoppingBag,
+  Plus,
+  Gamepad2,
+  MessageCircle,
+  User as UserIcon,
+  Coins,
+  Sun,
+  Moon,
+  Sparkles,
+  Gem,
+  AlertTriangle,
+  LogIn,
+} from 'lucide-react';
 
 type ThemeMode = 'dark' | 'light' | 'emerald' | 'emerald_maroon';
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User>(pbService.getCurrentUser());
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentView, setCurrentView] = useState<'home' | 'market' | 'games' | 'messages' | 'profile' | 'admin' | 'settings' | string>('home');
-  const [notes, setNotes] = useState<Note[]>(pbService.getNotes());
+  const [notes, setNotes] = useState<Note[]>([]);
   const [theme, setTheme] = useState<ThemeMode>('dark');
-  
+
   // Modals
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
 
-  useEffect(() => {
-    pbService.init();
-    setCurrentUser(pbService.getCurrentUser());
-    setNotes(pbService.getNotes());
+  const handleRefresh = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      setCurrentUser(null);
+      setNotes([]);
+      return;
+    }
+    const profile = await supabaseService.getCurrentProfile();
+    setCurrentUser(profile);
+    if (profile) {
+      const latestNotes = await supabaseService.getNotes();
+      setNotes(latestNotes);
+    } else {
+      setNotes([]);
+    }
   }, []);
 
-  const handleRefresh = () => {
-    setNotes(pbService.getNotes());
-    setCurrentUser(pbService.getCurrentUser());
-  };
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+
+    supabase.auth.getSession().then(() => {
+      handleRefresh();
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        handleRefresh();
+      } else {
+        setCurrentUser(null);
+        setNotes([]);
+      }
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, [handleRefresh]);
 
   const cycleTheme = () => {
     if (theme === 'dark') setTheme('light');
@@ -50,7 +92,7 @@ export default function App() {
     if (theme === 'light') return 'bg-gradient-to-br from-zinc-100 via-zinc-200 to-zinc-300 text-zinc-900';
     if (theme === 'emerald') return 'bg-gradient-to-br from-[#022c22] via-[#064e3b] to-[#111827] text-emerald-100';
     if (theme === 'emerald_maroon') return 'bg-gradient-to-br from-[#450a0a] via-[#064e3b] to-[#18181b] text-amber-100';
-    return 'bg-gradient-to-br from-black via-zinc-950 to-zinc-900 text-white'; // dark
+    return 'bg-gradient-to-br from-black via-zinc-950 to-zinc-900 text-white';
   };
 
   const getHeaderClasses = () => {
@@ -67,10 +109,16 @@ export default function App() {
     return 'bg-black/95 border-zinc-900 text-zinc-400';
   };
 
+  const handleLogout = async () => {
+    await supabaseService.signOut();
+    setCurrentUser(null);
+    setNotes([]);
+    setCurrentView('home');
+    setIsAuthOpen(true);
+  };
+
   return (
     <div className={`min-h-screen flex flex-col font-sans selection:bg-[#FF2442] selection:text-white transition-colors duration-300 relative overflow-x-hidden ${getThemeClasses()}`}>
-      
-      {/* Luxury Gradient Ambient Glow for Emerald / Emerald-Maroon Theme */}
       {theme === 'emerald' && (
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-4xl h-96 bg-gradient-to-r from-emerald-500/10 via-amber-500/15 to-emerald-600/10 rounded-full blur-3xl pointer-events-none" />
       )}
@@ -87,11 +135,11 @@ export default function App() {
           >
             <Menu className="w-6 h-6" />
           </button>
-          
+
           <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => setCurrentView('home')}>
-            <img 
-              src="/public/assets/aistudio/momi-icon_04bdd4b8.jpg" 
-              alt="MoMi Logo" 
+            <img
+              src="/public/assets/aistudio/momi-icon_04bdd4b8.jpg"
+              alt="MoMi Logo"
               className="w-10 h-10 rounded-xl object-cover border border-amber-400/50 shadow-md shadow-amber-500/20"
               referrerPolicy="no-referrer"
             />
@@ -105,7 +153,6 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-3">
-          {/* Theme Cycle Button */}
           <button
             onClick={cycleTheme}
             title={`Current Theme: ${theme.toUpperCase()}. Click to switch.`}
@@ -120,25 +167,46 @@ export default function App() {
             }`}
           >
             {theme === 'light' ? <Sun className="w-3.5 h-3.5" /> : theme === 'emerald' ? <Sparkles className="w-3.5 h-3.5 text-amber-400" /> : theme === 'emerald_maroon' ? <Gem className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5" />}
-            <span className="capitalize">{theme === 'emerald' ? 'Emerald & Gold' : theme === 'emerald_maroon' ? 'Emerald & Maroon' : theme}</span>
+            <span className="capitalize hidden sm:inline">{theme === 'emerald' ? 'Emerald & Gold' : theme === 'emerald_maroon' ? 'Emerald & Maroon' : theme}</span>
           </button>
 
-          <div className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 border rounded-full text-xs font-semibold ${theme === 'light' ? 'bg-white border-zinc-200 text-amber-600 shadow-sm' : theme === 'emerald' ? 'bg-emerald-900/80 border-amber-500/40 text-amber-300 shadow-inner' : theme === 'emerald_maroon' ? 'bg-red-950/80 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-zinc-800 text-amber-400'}`}>
-            <Coins className="w-4 h-4 text-amber-400" />
-            <span>{currentUser.coins}</span>
-          </div>
+          {currentUser ? (
+            <>
+              <div className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 border rounded-full text-xs font-semibold ${theme === 'light' ? 'bg-white border-zinc-200 text-amber-600 shadow-sm' : theme === 'emerald' ? 'bg-emerald-900/80 border-amber-500/40 text-amber-300 shadow-inner' : theme === 'emerald_maroon' ? 'bg-red-950/80 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-zinc-800 text-amber-400'}`}>
+                <Coins className="w-4 h-4 text-amber-400" />
+                <span>{currentUser.coins}</span>
+              </div>
 
-          <button
-            onClick={() => {
-              if (!currentUser) setIsAuthOpen(true);
-              else setCurrentView('profile');
-            }}
-            className={`w-9 h-9 rounded-full overflow-hidden border ${theme === 'emerald' || theme === 'emerald_maroon' ? 'border-amber-400 ring-2 ring-amber-400/30' : 'border-[#FF2442]'}`}
-          >
-            <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
-          </button>
+              <button
+                onClick={() => setCurrentView('profile')}
+                className={`w-9 h-9 rounded-full overflow-hidden border ${theme === 'emerald' || theme === 'emerald_maroon' ? 'border-amber-400 ring-2 ring-amber-400/30' : 'border-[#FF2442]'}`}
+              >
+                <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={() => setIsAuthOpen(true)}
+              className="flex items-center gap-1.5 px-4 py-2 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-bold rounded-full shadow"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Sign In</span>
+            </button>
+          )}
         </div>
       </header>
+
+      {/* Supabase Key Missing Banner */}
+      {!isSupabaseConfigured && (
+        <div className="max-w-7xl mx-auto w-full px-4 pt-3 relative z-10">
+          <div className="bg-amber-500/15 border border-amber-500/40 text-amber-200 rounded-2xl p-3 flex items-center gap-3 text-xs">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              Paste your <code className="font-mono text-amber-300">VITE_SUPABASE_PUBLISHABLE_KEY</code> in <code className="font-mono text-amber-300">.env</code> and run <code className="font-mono text-amber-300">supabase_schema.sql</code> in Supabase SQL Editor to enable sign-in and live queries.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <main className="flex-1 relative z-10">
@@ -148,53 +216,46 @@ export default function App() {
             onSelectNote={note => setSelectedNote(note)}
             currentUser={currentUser}
             onRefresh={handleRefresh}
+            onRequireAuth={() => setIsAuthOpen(true)}
+            onOpenCreate={() => setIsCreateOpen(true)}
           />
         )}
 
         {currentView === 'market' && (
           <MarketView
             currentUser={currentUser}
-            onUpdateUser={u => {
-              setCurrentUser(u);
-              pbService.updateUser(u);
-            }}
+            onUpdateUser={u => setCurrentUser(u)}
+            onRequireAuth={() => setIsAuthOpen(true)}
           />
         )}
 
         {currentView === 'games' && (
           <GamesHub
             currentUser={currentUser}
-            onUpdateUser={u => {
-              setCurrentUser(u);
-              pbService.updateUser(u);
-            }}
+            onUpdateUser={u => setCurrentUser(u)}
+            onRequireAuth={() => setIsAuthOpen(true)}
           />
         )}
 
         {currentView === 'messages' && (
-          <MessagesView currentUser={currentUser} />
+          <MessagesView
+            currentUser={currentUser}
+            onRequireAuth={() => setIsAuthOpen(true)}
+          />
         )}
 
         {currentView === 'profile' && (
           <ProfileView
             currentUser={currentUser}
-            onUpdateUser={u => {
-              setCurrentUser(u);
-              pbService.updateUser(u);
-            }}
+            onUpdateUser={u => setCurrentUser(u)}
             onSelectNote={note => setSelectedNote(note)}
+            onRequireAuth={() => setIsAuthOpen(true)}
           />
         )}
 
         {currentView === 'admin' && (
           <AdminDashboard
             currentUser={currentUser}
-            onSwitchAccount={acc => {
-              setCurrentUser(acc);
-              pbService.setCurrentUser(acc);
-              setCurrentView('home');
-              alert(`Switched to managed account @${acc.username}`);
-            }}
             onRefresh={handleRefresh}
           />
         )}
@@ -222,10 +283,12 @@ export default function App() {
           <span className="text-[10px] font-medium">Market</span>
         </button>
 
-        {/* Big Action Button */}
         <div className="flex items-center justify-center">
           <button
-            onClick={() => setIsCreateOpen(true)}
+            onClick={() => {
+              if (!currentUser) setIsAuthOpen(true);
+              else setIsCreateOpen(true);
+            }}
             className={`w-11 h-11 rounded-2xl text-white flex items-center justify-center shadow-lg hover:scale-105 transition-all ${theme === 'emerald' || theme === 'emerald_maroon' ? 'bg-gradient-to-br from-amber-400 to-amber-600 text-emerald-950 shadow-amber-500/40 font-bold' : 'bg-[#FF2442] shadow-[#FF2442]/40'}`}
           >
             <Plus className="w-6 h-6 stroke-[3]" />
@@ -274,13 +337,14 @@ export default function App() {
         onNavigate={view => {
           if (view === 'wallet' || view === 'cart' || view === 'orders') {
             setCurrentView('market');
+          } else if (view === 'history') {
+            setCurrentView('profile');
           } else {
             setCurrentView(view);
           }
         }}
-        onLogout={() => {
-          setIsAuthOpen(true);
-        }}
+        onLogout={handleLogout}
+        onOpenAuth={() => setIsAuthOpen(true)}
       />
 
       <NoteDetailModal
@@ -288,6 +352,7 @@ export default function App() {
         isOpen={Boolean(selectedNote)}
         onClose={() => setSelectedNote(null)}
         currentUser={currentUser}
+        onRefresh={handleRefresh}
       />
 
       <CreateNoteModal
@@ -296,7 +361,6 @@ export default function App() {
         currentUser={currentUser}
         onNoteCreated={handleRefresh}
       />
-
     </div>
   );
 }

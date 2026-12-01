@@ -1,37 +1,108 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { User, Note, Transaction } from '../types';
-import { pbService } from '../services/pocketbase';
+import { supabaseService } from '../services/supabaseService';
 import { PWAInstallButton } from './PWAInstallButton';
-import { Heart, Bookmark, Edit3, Settings, Camera, CheckCircle2, History, ArrowDownLeft, ArrowUpRight, Trophy, Coins, Sparkles, ShoppingBag, Clock, AlertCircle, Filter } from 'lucide-react';
+import {
+  Heart,
+  CheckCircle2,
+  History,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Trophy,
+  Coins,
+  Sparkles,
+  ShoppingBag,
+  Clock,
+  Filter,
+  Loader2,
+  AlertCircle,
+} from 'lucide-react';
 
 interface ProfileViewProps {
-  currentUser: User;
+  currentUser: User | null;
   onUpdateUser: (user: User) => void;
   onSelectNote: (note: Note) => void;
+  onRequireAuth?: () => void;
 }
 
-export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateUser, onSelectNote }) => {
+export const ProfileView: React.FC<ProfileViewProps> = ({
+  currentUser,
+  onUpdateUser,
+  onSelectNote,
+  onRequireAuth,
+}) => {
   const [profileTab, setProfileTab] = useState<'notes' | 'saves' | 'likes' | 'transactions'>('notes');
   const [txFilter, setTxFilter] = useState<'all' | 'deposit' | 'game_win' | 'game_fee' | 'admin_grant' | 'market_purchase'>('all');
   const [isEditing, setIsEditing] = useState(false);
-  const [name, setName] = useState(currentUser.name);
-  const [bio, setBio] = useState(currentUser.bio);
-  const [avatar, setAvatar] = useState(currentUser.avatar);
+  const [name, setName] = useState(currentUser?.name || '');
+  const [bio, setBio] = useState(currentUser?.bio || '');
+  const [avatar, setAvatar] = useState(currentUser?.avatar || '');
   const [successMsg, setSuccessMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const allNotes = pbService.getNotes();
+  const [allNotes, setAllNotes] = useState<Note[]>([]);
+  const [userTransactions, setUserTransactions] = useState<Transaction[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setName(currentUser?.name || '');
+    setBio(currentUser?.bio || '');
+    setAvatar(currentUser?.avatar || '');
+  }, [currentUser]);
+
+  useEffect(() => {
+    const loadProfileData = async () => {
+      if (!currentUser) {
+        setAllNotes([]);
+        setUserTransactions([]);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      try {
+        const [notesData, txData] = await Promise.all([
+          supabaseService.getNotes(),
+          supabaseService.getTransactions(currentUser.id),
+        ]);
+        setAllNotes(notesData);
+        setUserTransactions(txData);
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadProfileData();
+  }, [currentUser?.id, profileTab]);
+
+  if (!currentUser) {
+    return (
+      <div className="w-full max-w-3xl mx-auto px-4 pb-24 pt-6 text-white">
+        <div className="mb-6">
+          <PWAInstallButton />
+        </div>
+        <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-10 text-center space-y-4">
+          <h3 className="text-lg font-bold">Sign in to view your Profile & Transactions</h3>
+          <p className="text-xs text-zinc-400">Your profile, balance, notes, and transaction logs are stored privately in Supabase.</p>
+          <button
+            onClick={onRequireAuth}
+            className="px-6 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-bold rounded-xl"
+          >
+            Sign In / Create Account
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const myNotes = allNotes.filter(n => n.userId === currentUser.id);
   const savedNotes = allNotes.filter(n => n.isSaved);
   const likedNotes = allNotes.filter(n => n.isLiked);
 
-  // Transactions for current user
-  const userTransactions = pbService.getTransactions(currentUser.id);
   const filteredTransactions = userTransactions.filter(tx => {
     if (txFilter === 'all') return true;
     return tx.type === txFilter;
   });
 
-  // Calculate user financial analytics
   const totalDepositedPkr = userTransactions
     .filter(t => t.type === 'deposit' && t.status === 'completed')
     .reduce((sum, t) => sum + Math.abs(t.amountPkr), 0);
@@ -44,25 +115,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
     .filter(t => t.type === 'game_fee' && t.status === 'completed')
     .reduce((sum, t) => sum + Math.abs(t.amountPkr), 0);
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const updated: User = {
-      ...currentUser,
-      name,
-      bio,
-      avatar,
-    };
-    pbService.updateUser(updated);
-    onUpdateUser(updated);
-    setIsEditing(false);
-    setSuccessMsg('Profile updated successfully!');
-    setTimeout(() => setSuccessMsg(''), 2000);
+    setSaving(true);
+    setErrorMsg('');
+    try {
+      const updated = await supabaseService.updateProfile(currentUser.id, { name, bio, avatar });
+      onUpdateUser(updated);
+      setIsEditing(false);
+      setSuccessMsg('Profile updated in Supabase!');
+      setTimeout(() => setSuccessMsg(''), 2000);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update profile.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="w-full max-w-5xl mx-auto px-4 pb-24 pt-2 text-white">
-      
-      {/* PWA Install Button on Profile Page */}
       <div className="mb-6">
         <PWAInstallButton />
       </div>
@@ -89,9 +160,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
             <p className="text-xs text-zinc-300 max-w-md mb-4 leading-relaxed">{currentUser.bio}</p>
 
             <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 sm:gap-6 text-xs text-zinc-400 mb-4">
-              <div><strong className="text-white">{currentUser.followingCount}</strong> Following</div>
-              <div><strong className="text-white">{currentUser.followersCount}</strong> Followers</div>
-              <div><strong className="text-white">{currentUser.likesCount}</strong> Likes</div>
+              <div>
+                <strong className="text-white">{currentUser.followingCount}</strong> Following
+              </div>
+              <div>
+                <strong className="text-white">{currentUser.followersCount}</strong> Followers
+              </div>
+              <div>
+                <strong className="text-white">{currentUser.likesCount}</strong> Likes
+              </div>
               <div className="bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-xl text-left">
                 <span className="text-[10px] text-zinc-400 block uppercase font-medium">Balance</span>
                 <strong className="text-amber-400 font-bold">Rs. {(currentUser.coins * 10).toLocaleString()} PKR</strong>
@@ -121,6 +198,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
           <div className="relative w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl">
             <h3 className="text-xl font-bold mb-4">Edit Profile</h3>
+
+            {errorMsg && (
+              <div className="mb-3 p-2.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-300 text-xs">
+                <AlertCircle className="w-4 h-4" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
 
             <form onSubmit={handleSaveProfile} className="space-y-4">
               <div>
@@ -164,9 +248,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-xs font-semibold rounded-xl shadow"
+                  disabled={saving}
+                  className="flex-1 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-xs font-semibold rounded-xl shadow disabled:opacity-50"
                 >
-                  Save Changes
+                  {saving ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
@@ -203,8 +288,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
         </button>
       </div>
 
-      {/* TAB 1: TRANSACTIONS HISTORY LOG */}
-      {profileTab === 'transactions' && (
+      {loading ? (
+        <div className="flex items-center justify-center py-12 text-zinc-400 text-xs gap-2">
+          <Loader2 className="w-5 h-5 animate-spin text-[#FF2442]" />
+          <span>Loading from Supabase...</span>
+        </div>
+      ) : profileTab === 'transactions' ? (
         <div className="space-y-6">
           {/* Financial Overview Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -274,7 +363,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
               <History className="w-10 h-10 text-zinc-600 mx-auto mb-3" />
               <h4 className="text-sm font-bold text-zinc-300">No transactions recorded yet</h4>
               <p className="text-xs text-zinc-500 mt-1 max-w-sm mx-auto">
-                Play the 20 Rs Ludo Star match or deposit credits via Easypaisa to see your balance changes live here!
+                Play the 20 Rs Ludo Star match or deposit credits via Easypaisa to see your balance changes live here.
               </p>
             </div>
           ) : (
@@ -332,18 +421,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
                               minute: '2-digit',
                             })}
                           </span>
-                          <span>•</span>
-                          <span className="font-mono text-zinc-500 text-[10px]">{tx.id}</span>
                         </div>
                       </div>
                     </div>
 
                     <div className="text-right sm:pl-4 sm:border-l sm:border-zinc-800">
-                      <p
-                        className={`text-sm font-black tracking-tight ${
-                          isPositive ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
-                      >
+                      <p className={`text-sm font-black tracking-tight ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
                         {isPositive ? '+' : ''}
                         Rs. {Math.abs(tx.amountPkr).toLocaleString()} PKR
                       </p>
@@ -358,10 +441,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
             </div>
           )}
         </div>
-      )}
-
-      {/* Grid of Notes for other tabs */}
-      {profileTab !== 'transactions' && (
+      ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           {(profileTab === 'notes' ? myNotes : profileTab === 'saves' ? savedNotes : likedNotes).map(note => (
             <div
@@ -370,12 +450,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
               className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden cursor-pointer group hover:border-zinc-700 transition-all flex flex-col"
             >
               <div className="relative h-48 bg-black">
-                <img src={note.images?.[0] || 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80'} alt={note.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                <img
+                  src={note.images?.[0] || 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80'}
+                  alt={note.title}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                />
               </div>
               <div className="p-3">
                 <h4 className="font-bold text-xs line-clamp-1 mb-1">{note.title}</h4>
                 <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                  <span className="flex items-center gap-1"><Heart className="w-3.5 h-3.5 text-[#FF2442] fill-[#FF2442]" /> {note.likes}</span>
+                  <span className="flex items-center gap-1">
+                    <Heart className="w-3.5 h-3.5 text-[#FF2442] fill-[#FF2442]" /> {note.likes}
+                  </span>
                   <span>{note.commentsCount} comments</span>
                 </div>
               </div>
@@ -383,7 +469,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ currentUser, onUpdateU
           ))}
         </div>
       )}
-
     </div>
   );
 };

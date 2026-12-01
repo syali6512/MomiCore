@@ -75,7 +75,7 @@ export interface GameScore {
   userId: string;
   username: string;
   avatar: string;
-  gameName: 'memory' | 'speed' | 'quiz';
+  gameName: 'memory' | 'speed' | 'quiz' | 'ludo';
   score: number;
   coinsEarned: number;
   createdAt: string;
@@ -93,6 +93,7 @@ export interface Message {
 
 export interface NotificationItem {
   id: string;
+  userId: string;
   type: 'like' | 'follow' | 'comment' | 'system';
   title: string;
   description: string;
@@ -113,3 +114,30 @@ export interface Transaction {
   status: 'completed' | 'pending';
 }
 
+export interface EasypaisaDeposit {
+  id: string;
+  userId: string;
+  username: string;
+  name: string;
+  amountPkr: number;
+  tid: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+}
+
+export interface NoteComment {
+  id: string;
+  noteId: string;
+  userId: string;
+  name: string;
+  avatar: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface ChatProfile {
+  id: string;
+  username: string;
+  name: string;
+  avatar: string;
+}

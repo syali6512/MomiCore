@@ -1,10 +1,10 @@
 import React from 'react';
 import { User } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
-import { Settings as SettingsIcon, Shield, Smartphone, Bell, HelpCircle } from 'lucide-react';
+import { Settings as SettingsIcon, Smartphone } from 'lucide-react';
 
 interface SettingsViewProps {
-  currentUser: User;
+  currentUser: User | null;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
@@ -33,15 +33,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
         <div className="space-y-3">
           <div className="flex items-center justify-between p-3 bg-zinc-950 border border-zinc-800 rounded-2xl">
             <span className="text-xs font-medium">Username</span>
-            <span className="text-xs text-zinc-400">@{currentUser.username}</span>
+            <span className="text-xs text-zinc-400">{currentUser ? `@${currentUser.username}` : 'Not signed in'}</span>
           </div>
           <div className="flex items-center justify-between p-3 bg-zinc-950 border border-zinc-800 rounded-2xl">
             <span className="text-xs font-medium">Account Role</span>
-            <span className="text-xs text-[#FF2442] font-bold">{currentUser.isAdmin ? 'Administrator' : 'Creator'}</span>
+            <span className="text-xs text-[#FF2442] font-bold">
+              {currentUser ? (currentUser.isAdmin ? 'Administrator' : 'Creator') : 'Guest'}
+            </span>
           </div>
         </div>
       </div>
-
     </div>
   );
 };

@@ -1,0 +1,819 @@
+-- ==============================================================================
+-- MoMi App - Complete Supabase PostgreSQL Schema & Row-Level Security (RLS)
+-- Run this entire script in your Supabase Dashboard -> SQL Editor
+-- ==============================================================================
+
+-- Extensions
+create extension if not exists "pgcrypto";
+
+-- ------------------------------------------------------------------------------
+-- 1. PROFILES TABLE (1:1 with auth.users)
+-- ------------------------------------------------------------------------------
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username text unique not null,
+  name text not null,
+  avatar text not null default 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+  bio text not null default 'Exploring MoMi world ✨',
+  is_admin boolean not null default false,
+  is_banned boolean not null default false,
+  coins integer not null default 0 check (coins >= 0),
+  followers_count integer not null default 0,
+  following_count integer not null default 0,
+  likes_count integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+-- Security-definer helper to check admin status without RLS recursion
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and is_admin = true and is_banned = false
+  );
+$$;
+
+-- Prevent non-admin users from altering is_admin, is_banned, or coins via raw UPDATE
+create or replace function public.protect_profile_sensitive_columns()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null and not public.is_admin() then
+    new.is_admin := old.is_admin;
+    new.is_banned := old.is_banned;
+    new.coins := old.coins;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_profile_columns on public.profiles;
+create trigger trg_protect_profile_columns
+  before update on public.profiles
+  for each row execute function public.protect_profile_sensitive_columns();
+
+-- Automatically create profile on Supabase Auth sign-up
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  base_username text;
+  final_username text;
+  display_name text;
+begin
+  base_username := coalesce(
+    nullif(trim(new.raw_user_meta_data->>'username'), ''),
+    split_part(coalesce(new.email, 'user'), '@', 1)
+  );
+  base_username := regexp_replace(lower(base_username), '[^a-z0-9_]', '_', 'g');
+  final_username := base_username;
+
+  if exists (select 1 from public.profiles where username = final_username) then
+    final_username := base_username || '_' || substr(replace(new.id::text, '-', ''), 1, 4);
+  end if;
+
+  display_name := coalesce(
+    nullif(trim(new.raw_user_meta_data->>'name'), ''),
+    final_username
+  );
+
+  insert into public.profiles (id, username, name, avatar, is_admin)
+  values (
+    new.id,
+    final_username,
+    display_name,
+    coalesce(nullif(new.raw_user_meta_data->>'avatar', ''), 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80'),
+    -- Make the very first account admin automatically (or promote via SQL later)
+    not exists (select 1 from public.profiles)
+  )
+  on conflict (id) do nothing;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+alter table public.profiles enable row level security;
+
+drop policy if exists "Users can view own profile or admin can view all" on public.profiles;
+create policy "Users can view own profile or admin can view all"
+  on public.profiles for select
+  using (auth.uid() = id or public.is_admin());
+
+drop policy if exists "Users can insert own profile" on public.profiles;
+create policy "Users can insert own profile"
+  on public.profiles for insert
+  with check (auth.uid() = id);
+
+drop policy if exists "Users can update own profile or admin can update any" on public.profiles;
+create policy "Users can update own profile or admin can update any"
+  on public.profiles for update
+  using (auth.uid() = id or public.is_admin())
+  with check (auth.uid() = id or public.is_admin());
+
+-- Minimal safe chat contacts lookup (never exposes coins, is_admin, or banned state)
+create or replace function public.get_chat_contacts()
+returns table (id uuid, username text, name text, avatar text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.id, p.username, p.name, p.avatar
+  from public.profiles p
+  where auth.uid() is not null and p.id <> auth.uid() and p.is_banned = false
+  order by p.created_at desc;
+$$;
+
+-- ------------------------------------------------------------------------------
+-- 2. NOTES, INTERACTIONS & COMMENTS
+-- ------------------------------------------------------------------------------
+create table if not exists public.notes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  author_name text not null,
+  author_username text not null,
+  author_avatar text not null default '',
+  title text not null,
+  content text not null,
+  images text[] not null default '{}',
+  video_url text,
+  likes integer not null default 0,
+  saves integer not null default 0,
+  comments_count integer not null default 0,
+  tags text[] not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+alter table public.notes enable row level security;
+
+-- Note: Strictly scoped so users only see their own notes (change USING to (auth.role() = 'authenticated') to share public feed)
+drop policy if exists "Users can view own notes" on public.notes;
+create policy "Users can view own notes"
+  on public.notes for select
+  using (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Users can create own notes" on public.notes;
+create policy "Users can create own notes"
+  on public.notes for insert
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can update own notes" on public.notes;
+create policy "Users can update own notes"
+  on public.notes for update
+  using (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Users can delete own notes or admin" on public.notes;
+create policy "Users can delete own notes or admin"
+  on public.notes for delete
+  using (auth.uid() = user_id or public.is_admin());
+
+create table if not exists public.note_interactions (
+  id uuid primary key default gen_random_uuid(),
+  note_id uuid not null references public.notes(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  is_liked boolean not null default false,
+  is_saved boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (note_id, user_id)
+);
+
+alter table public.note_interactions enable row level security;
+
+drop policy if exists "Users manage own note interactions" on public.note_interactions;
+create policy "Users manage own note interactions"
+  on public.note_interactions for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+create table if not exists public.note_comments (
+  id uuid primary key default gen_random_uuid(),
+  note_id uuid not null references public.notes(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  author_name text not null,
+  author_avatar text not null default '',
+  text text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.note_comments enable row level security;
+
+drop policy if exists "Users can view own note comments" on public.note_comments;
+create policy "Users can view own note comments"
+  on public.note_comments for select
+  using (
+    auth.uid() = user_id
+    or exists (select 1 from public.notes n where n.id = note_id and n.user_id = auth.uid())
+    or public.is_admin()
+  );
+
+drop policy if exists "Users can insert own note comments" on public.note_comments;
+create policy "Users can insert own note comments"
+  on public.note_comments for insert
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users can delete own note comments" on public.note_comments;
+create policy "Users can delete own note comments"
+  on public.note_comments for delete
+  using (auth.uid() = user_id or public.is_admin());
+
+-- ------------------------------------------------------------------------------
+-- 3. LONG VIDEOS
+-- ------------------------------------------------------------------------------
+create table if not exists public.long_videos (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  author_name text not null,
+  author_username text not null,
+  author_avatar text not null default '',
+  title text not null,
+  description text not null default '',
+  video_url text not null,
+  thumbnail_url text not null default '',
+  duration integer not null default 0,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  likes integer not null default 0,
+  saves integer not null default 0,
+  comments_count integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+alter table public.long_videos enable row level security;
+
+drop policy if exists "Users can view own long videos or admin" on public.long_videos;
+create policy "Users can view own long videos or admin"
+  on public.long_videos for select
+  using (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Users can upload own long videos" on public.long_videos;
+create policy "Users can upload own long videos"
+  on public.long_videos for insert
+  with check (auth.uid() = user_id and status = 'pending');
+
+drop policy if exists "Admin can moderate long videos" on public.long_videos;
+create policy "Admin can moderate long videos"
+  on public.long_videos for update
+  using (public.is_admin());
+
+-- ------------------------------------------------------------------------------
+-- 4. MARKET PRODUCTS & USER CART ITEMS
+-- ------------------------------------------------------------------------------
+create table if not exists public.products (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  price numeric(10,2) not null check (price >= 0),
+  original_price numeric(10,2) not null check (original_price >= 0),
+  image text not null default '',
+  category text not null,
+  sales_count integer not null default 0,
+  rating numeric(3,2) not null default 5.0,
+  description text not null default '',
+  created_at timestamptz not null default now()
+);
+
+alter table public.products enable row level security;
+
+drop policy if exists "Authenticated users can browse products" on public.products;
+create policy "Authenticated users can browse products"
+  on public.products for select
+  using (auth.role() = 'authenticated');
+
+drop policy if exists "Admins manage products" on public.products;
+create policy "Admins manage products"
+  on public.products for all
+  using (public.is_admin())
+  with check (public.is_admin());
+
+create table if not exists public.cart_items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  product_id uuid not null references public.products(id) on delete cascade,
+  quantity integer not null default 1 check (quantity > 0),
+  created_at timestamptz not null default now(),
+  unique (user_id, product_id)
+);
+
+alter table public.cart_items enable row level security;
+
+drop policy if exists "Users manage own cart items" on public.cart_items;
+create policy "Users manage own cart items"
+  on public.cart_items for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- ------------------------------------------------------------------------------
+-- 5. EASYPAISA DEPOSITS & TRANSACTIONS LEDGER
+-- ------------------------------------------------------------------------------
+create table if not exists public.easypaisa_deposits (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  username text not null,
+  name text not null,
+  amount_pkr integer not null check (amount_pkr > 0),
+  tid text not null,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  created_at timestamptz not null default now()
+);
+
+alter table public.easypaisa_deposits enable row level security;
+
+drop policy if exists "Users view own deposits or admin" on public.easypaisa_deposits;
+create policy "Users view own deposits or admin"
+  on public.easypaisa_deposits for select
+  using (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Users submit own pending deposits" on public.easypaisa_deposits;
+create policy "Users submit own pending deposits"
+  on public.easypaisa_deposits for insert
+  with check (auth.uid() = user_id and status = 'pending');
+
+drop policy if exists "Admin updates deposits" on public.easypaisa_deposits;
+create policy "Admin updates deposits"
+  on public.easypaisa_deposits for update
+  using (public.is_admin());
+
+create table if not exists public.transactions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  username text not null,
+  type text not null check (type in ('deposit', 'game_win', 'game_fee', 'market_purchase', 'admin_grant')),
+  amount_coins integer not null,
+  amount_pkr integer not null,
+  description text not null,
+  status text not null default 'completed' check (status in ('completed', 'pending')),
+  created_at timestamptz not null default now()
+);
+
+alter table public.transactions enable row level security;
+
+drop policy if exists "Users view own transactions or admin" on public.transactions;
+create policy "Users view own transactions or admin"
+  on public.transactions for select
+  using (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Users insert own pending deposit log or admin" on public.transactions;
+create policy "Users insert own pending deposit log or admin"
+  on public.transactions for insert
+  with check ((auth.uid() = user_id and status = 'pending') or public.is_admin());
+
+-- ------------------------------------------------------------------------------
+-- 6. GAME SCORES, MESSAGES & NOTIFICATIONS
+-- ------------------------------------------------------------------------------
+create table if not exists public.game_scores (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  username text not null,
+  avatar text not null default '',
+  game_name text not null check (game_name in ('memory', 'speed', 'quiz', 'ludo')),
+  score integer not null default 0,
+  coins_earned integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+alter table public.game_scores enable row level security;
+
+drop policy if exists "Users view own game scores or admin" on public.game_scores;
+create policy "Users view own game scores or admin"
+  on public.game_scores for select
+  using (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Users insert own game scores" on public.game_scores;
+create policy "Users insert own game scores"
+  on public.game_scores for insert
+  with check (auth.uid() = user_id);
+
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  sender_id uuid not null references auth.users(id) on delete cascade,
+  receiver_id uuid not null references auth.users(id) on delete cascade,
+  text text not null,
+  sender_name text not null,
+  sender_avatar text not null default '',
+  created_at timestamptz not null default now()
+);
+
+alter table public.messages enable row level security;
+
+drop policy if exists "Users read only messages they sent or received" on public.messages;
+create policy "Users read only messages they sent or received"
+  on public.messages for select
+  using (auth.uid() = sender_id or auth.uid() = receiver_id);
+
+drop policy if exists "Users send messages as themselves" on public.messages;
+create policy "Users send messages as themselves"
+  on public.messages for insert
+  with check (auth.uid() = sender_id);
+
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  type text not null check (type in ('like', 'follow', 'comment', 'system')),
+  title text not null,
+  description text not null,
+  read boolean not null default false,
+  avatar text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.notifications enable row level security;
+
+drop policy if exists "Users view own notifications" on public.notifications;
+create policy "Users view own notifications"
+  on public.notifications for select
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users update own notifications" on public.notifications;
+create policy "Users update own notifications"
+  on public.notifications for update
+  using (auth.uid() = user_id);
+
+-- ------------------------------------------------------------------------------
+-- 7. ATOMIC RPC FUNCTIONS (Secure Wallet, Ludo, Checkout & Admin Actions)
+-- ------------------------------------------------------------------------------
+
+-- Toggle Note Like
+create or replace function public.toggle_note_like(p_note_id uuid)
+returns table (is_liked boolean, likes integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_current boolean := false;
+  v_next boolean;
+  v_likes integer;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select ni.is_liked into v_current
+  from public.note_interactions ni
+  where ni.note_id = p_note_id and ni.user_id = v_uid;
+
+  v_next := not coalesce(v_current, false);
+
+  insert into public.note_interactions (note_id, user_id, is_liked)
+  values (p_note_id, v_uid, v_next)
+  on conflict (note_id, user_id)
+  do update set is_liked = v_next;
+
+  update public.notes
+  set likes = greatest(0, public.notes.likes + case when v_next then 1 else -1 end)
+  where id = p_note_id
+  returning public.notes.likes into v_likes;
+
+  return query select v_next, coalesce(v_likes, 0);
+end;
+$$;
+
+-- Toggle Note Save
+create or replace function public.toggle_note_save(p_note_id uuid)
+returns table (is_saved boolean, saves integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_current boolean := false;
+  v_next boolean;
+  v_saves integer;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select ni.is_saved into v_current
+  from public.note_interactions ni
+  where ni.note_id = p_note_id and ni.user_id = v_uid;
+
+  v_next := not coalesce(v_current, false);
+
+  insert into public.note_interactions (note_id, user_id, is_saved)
+  values (p_note_id, v_uid, v_next)
+  on conflict (note_id, user_id)
+  do update set is_saved = v_next;
+
+  update public.notes
+  set saves = greatest(0, public.notes.saves + case when v_next then 1 else -1 end)
+  where id = p_note_id
+  returning public.notes.saves into v_saves;
+
+  return query select v_next, coalesce(v_saves, 0);
+end;
+$$;
+
+-- Add Comment & Increment Counter
+create or replace function public.add_note_comment(p_note_id uuid, p_text text)
+returns public.note_comments
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_profile public.profiles;
+  v_comment public.note_comments;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select * into v_profile from public.profiles where id = v_uid;
+
+  insert into public.note_comments (note_id, user_id, author_name, author_avatar, text)
+  values (p_note_id, v_uid, coalesce(v_profile.name, 'Creator'), coalesce(v_profile.avatar, ''), trim(p_text))
+  returning * into v_comment;
+
+  update public.notes
+  set comments_count = comments_count + 1
+  where id = p_note_id;
+
+  return v_comment;
+end;
+$$;
+
+-- Ludo Star Paid Room Entry (20 Rs = 2 Coins)
+create or replace function public.enter_ludo_paid_room(p_room_name text, p_entry_fee_pkr integer)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_profile public.profiles;
+  v_fee_coins integer := greatest(1, floor(p_entry_fee_pkr / 10));
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select * into v_profile from public.profiles where id = v_uid for update;
+  if v_profile.coins < v_fee_coins then
+    raise exception 'Insufficient PKR balance';
+  end if;
+
+  update public.profiles
+  set coins = coins - v_fee_coins
+  where id = v_uid
+  returning coins into v_profile.coins;
+
+  insert into public.transactions (user_id, username, type, amount_coins, amount_pkr, description, status)
+  values (
+    v_uid,
+    v_profile.username,
+    'game_fee',
+    -v_fee_coins,
+    -p_entry_fee_pkr,
+    'Ludo Star Room Entry Fee - ' || p_room_name,
+    'completed'
+  );
+
+  return v_profile.coins;
+end;
+$$;
+
+-- Award Game Score & Prize Coins
+create or replace function public.award_game_reward(
+  p_game_name text,
+  p_score integer,
+  p_coins integer,
+  p_description text
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_profile public.profiles;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select * into v_profile from public.profiles where id = v_uid for update;
+
+  if p_coins > 0 then
+    update public.profiles
+    set coins = coins + p_coins
+    where id = v_uid
+    returning coins into v_profile.coins;
+
+    insert into public.transactions (user_id, username, type, amount_coins, amount_pkr, description, status)
+    values (
+      v_uid,
+      v_profile.username,
+      'game_win',
+      p_coins,
+      p_coins * 10,
+      p_description,
+      'completed'
+    );
+  end if;
+
+  insert into public.game_scores (user_id, username, avatar, game_name, score, coins_earned)
+  values (v_uid, v_profile.username, v_profile.avatar, p_game_name, p_score, greatest(0, p_coins));
+
+  return v_profile.coins;
+end;
+$$;
+
+-- Market Cart Checkout
+create or replace function public.checkout_cart()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_profile public.profiles;
+  v_total_coins integer;
+  v_summary text;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select
+    coalesce(floor(sum(p.price * ci.quantity) * 10), 0)::integer,
+    coalesce(string_agg(ci.quantity || 'x ' || p.title, ', '), '')
+  into v_total_coins, v_summary
+  from public.cart_items ci
+  join public.products p on p.id = ci.product_id
+  where ci.user_id = v_uid;
+
+  if v_total_coins <= 0 then
+    raise exception 'Cart is empty';
+  end if;
+
+  select * into v_profile from public.profiles where id = v_uid for update;
+  if v_profile.coins < v_total_coins then
+    raise exception 'Not enough coins in wallet';
+  end if;
+
+  update public.profiles
+  set coins = coins - v_total_coins
+  where id = v_uid
+  returning coins into v_profile.coins;
+
+  insert into public.transactions (user_id, username, type, amount_coins, amount_pkr, description, status)
+  values (
+    v_uid,
+    v_profile.username,
+    'market_purchase',
+    -v_total_coins,
+    -(v_total_coins * 10),
+    'Market Order: ' || v_summary,
+    'completed'
+  );
+
+  delete from public.cart_items where user_id = v_uid;
+
+  return v_profile.coins;
+end;
+$$;
+
+-- Admin Approve Easypaisa Deposit
+create or replace function public.admin_approve_deposit(p_deposit_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_dep public.easypaisa_deposits;
+  v_coins integer;
+begin
+  if not public.is_admin() then
+    raise exception 'Admin privileges required';
+  end if;
+
+  select * into v_dep from public.easypaisa_deposits where id = p_deposit_id for update;
+  if v_dep is null or v_dep.status <> 'pending' then
+    return;
+  end if;
+
+  v_coins := floor(v_dep.amount_pkr / 10);
+
+  update public.easypaisa_deposits
+  set status = 'approved'
+  where id = p_deposit_id;
+
+  update public.profiles
+  set coins = coins + v_coins
+  where id = v_dep.user_id;
+
+  insert into public.transactions (user_id, username, type, amount_coins, amount_pkr, description, status)
+  values (
+    v_dep.user_id,
+    v_dep.username,
+    'deposit',
+    v_coins,
+    v_dep.amount_pkr,
+    'Approved Easypaisa Topup (TID: ' || v_dep.tid || ')',
+    'completed'
+  );
+
+  insert into public.notifications (user_id, type, title, description)
+  values (
+    v_dep.user_id,
+    'system',
+    'Easypaisa Deposit Approved',
+    'Rs. ' || v_dep.amount_pkr || ' PKR (' || v_coins || ' coins) added to your wallet.'
+  );
+end;
+$$;
+
+-- Admin Grant Unlimited Credits
+create or replace function public.admin_grant_credits(p_target_identifier text, p_amount_coins integer)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_target public.profiles;
+begin
+  if not public.is_admin() then
+    raise exception 'Admin privileges required';
+  end if;
+
+  if p_amount_coins <= 0 then
+    raise exception 'Credit amount must be positive';
+  end if;
+
+  select * into v_target
+  from public.profiles
+  where id::text = trim(p_target_identifier) or username = trim(p_target_identifier)
+  limit 1;
+
+  if v_target is null then
+    raise exception 'Target user not found';
+  end if;
+
+  update public.profiles
+  set coins = coins + p_amount_coins
+  where id = v_target.id;
+
+  insert into public.transactions (user_id, username, type, amount_coins, amount_pkr, description, status)
+  values (
+    v_target.id,
+    v_target.username,
+    'admin_grant',
+    p_amount_coins,
+    p_amount_coins * 10,
+    'Admin Grant: Added Credits (+' || p_amount_coins || ' Coins)',
+    'completed'
+  );
+end;
+$$;
+
+-- ------------------------------------------------------------------------------
+-- 8. REALTIME PUBLICATION & STORE CATALOG ITEMS
+-- ------------------------------------------------------------------------------
+insert into public.products (id, title, price, original_price, image, category, sales_count, rating, description)
+values
+  (
+    '11111111-1111-1111-1111-111111111101',
+    'MoMi Limited Edition Noir Crossbody Leather Bag',
+    199.00,
+    299.00,
+    '/src/assets/images/market_product_bag_1795994626770.jpg',
+    'Fashion',
+    1420,
+    4.9,
+    'Crafted from premium Italian calfskin with signature crimson hardware and secure magnetic clasp.'
+  ),
+  (
+    '11111111-1111-1111-1111-111111111102',
+    'MoMi Creator Studio Mechanical Keyboard',
+    129.00,
+    179.00,
+    '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
+    'Tech',
+    860,
+    4.8,
+    'Custom hot-swappable tactile switches with crimson ambient backlight and CNC aluminum frame.'
+  )
+on conflict (id) do nothing;

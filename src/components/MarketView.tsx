@@ -1,29 +1,59 @@
-import React, { useState } from 'react';
-import { Product, User } from '../types';
-import { pbService } from '../services/pocketbase';
-import { ShoppingBag, ShoppingCart, Search, Star, Tag, Wallet, CheckCircle2, CreditCard } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Product, User, CartItem } from '../types';
+import { supabaseService } from '../services/supabaseService';
+import { ShoppingBag, ShoppingCart, Search, Star, Wallet, CheckCircle2, CreditCard, AlertCircle, Loader2 } from 'lucide-react';
 
 interface MarketViewProps {
-  currentUser: User;
+  currentUser: User | null;
   onUpdateUser: (user: User) => void;
+  onRequireAuth?: () => void;
 }
 
-export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUser }) => {
-  const products = pbService.getProducts();
+export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUser, onRequireAuth }) => {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
-  const [cart, setCart] = useState(pbService.getCart());
   const [showCartModal, setShowCartModal] = useState(false);
   const [checkoutSuccess, setCheckoutSuccess] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   // Easypaisa Deposit modal state
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [depositAmount, setDepositAmount] = useState(500);
   const [depositTid, setDepositTid] = useState('');
   const [depositSuccess, setDepositSuccess] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const categories = ['All', 'Fashion', 'Tech', 'Lifestyle'];
+
+  const loadMarketData = async () => {
+    setLoading(true);
+    try {
+      const prods = await supabaseService.getProducts();
+      setProducts(prods);
+      if (currentUser) {
+        const userCart = await supabaseService.getCart(currentUser.id);
+        setCart(userCart);
+      } else {
+        setCart([]);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadMarketData();
+  }, [currentUser?.id]);
+
+  const showNotice = (type: 'error' | 'success', text: string) => {
+    setStatusMessage({ type, text });
+    setTimeout(() => setStatusMessage(null), 3500);
+  };
 
   const filtered = products.filter(p => {
     const matchCat = selectedCategory === 'All' || p.category === selectedCategory;
@@ -31,57 +61,73 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
     return matchCat && matchSearch;
   });
 
-  const handleAddToCart = (product: Product) => {
-    pbService.addToCart(product);
-    setCart([...pbService.getCart()]);
-    alert(`Added "${product.title}" to Cart!`);
+  const handleAddToCart = async (product: Product) => {
+    if (!currentUser) {
+      onRequireAuth?.();
+      return;
+    }
+    try {
+      await supabaseService.addToCart(currentUser.id, product);
+      const updatedCart = await supabaseService.getCart(currentUser.id);
+      setCart(updatedCart);
+      showNotice('success', `Added "${product.title}" to cart.`);
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Failed to add to cart.');
+    }
   };
 
-  const handleCheckout = () => {
+  const handleCheckout = async () => {
+    if (!currentUser) {
+      onRequireAuth?.();
+      return;
+    }
     const total = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
-    const coinsDeducted = Math.floor(total * 10);
-    if (currentUser.coins < coinsDeducted) {
-      alert('Not enough coins in wallet! Deposit via Easypaisa or play games to earn credits.');
+    if (currentUser.coins < Math.floor(total * 10)) {
+      showNotice('error', 'Not enough coins in wallet! Deposit via Easypaisa or play games to earn credits.');
       return;
     }
-    currentUser.coins -= coinsDeducted;
-    pbService.updateUser(currentUser);
-    onUpdateUser({ ...currentUser });
-
-    pbService.addTransaction({
-      userId: currentUser.id,
-      username: currentUser.username,
-      type: 'market_purchase',
-      amountCoins: -coinsDeducted,
-      amountPkr: -coinsDeducted * 10,
-      description: `Market Order: ${cart.map(c => `${c.quantity}x ${c.product.title}`).join(', ')}`,
-      status: 'completed',
-    });
-
-    pbService.clearCart();
-    setCart([]);
-    setCheckoutSuccess(true);
-    setTimeout(() => setCheckoutSuccess(false), 3000);
+    setSubmitting(true);
+    try {
+      const newBalance = await supabaseService.checkoutCart();
+      onUpdateUser({ ...currentUser, coins: newBalance });
+      setCart([]);
+      setCheckoutSuccess(true);
+      setTimeout(() => setCheckoutSuccess(false), 3000);
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Checkout failed.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleDepositSubmit = (e: React.FormEvent) => {
+  const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!depositTid.trim()) {
-      alert('Please enter your Easypaisa Transaction ID (TID)');
+    if (!currentUser) {
+      onRequireAuth?.();
       return;
     }
-    pbService.submitDeposit(Number(depositAmount), depositTid.trim());
-    setDepositSuccess(true);
-    setTimeout(() => {
-      setDepositSuccess(false);
-      setShowDepositModal(false);
-      setDepositTid('');
-    }, 2000);
+    if (!depositTid.trim()) {
+      showNotice('error', 'Please enter your Easypaisa Transaction ID (TID)');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await supabaseService.submitDeposit(currentUser, Number(depositAmount), depositTid.trim());
+      setDepositSuccess(true);
+      setTimeout(() => {
+        setDepositSuccess(false);
+        setShowDepositModal(false);
+        setDepositTid('');
+      }, 2000);
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Could not submit deposit.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 pb-24 pt-2 text-white">
-      
       {/* Market Header Banner */}
       <div className="bg-gradient-to-r from-zinc-900 via-zinc-950 to-black border border-zinc-800 rounded-3xl p-6 mb-6 flex flex-col md:flex-row items-center justify-between gap-6 shadow-xl">
         <div>
@@ -93,17 +139,19 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
           <p className="text-xs text-zinc-400">Transfer funds to admin Easypaisa account and get instant wallet credits.</p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="bg-zinc-900 border border-zinc-800 rounded-2xl px-4 py-3 flex items-center gap-3">
             <Wallet className="w-5 h-5 text-amber-400" />
             <div>
               <p className="text-[10px] text-zinc-400 uppercase font-medium">Wallet Balance</p>
-              <p className="text-sm font-bold text-amber-400">Rs. {(currentUser.coins * 10).toLocaleString()} PKR</p>
+              <p className="text-sm font-bold text-amber-400">
+                Rs. {((currentUser?.coins ?? 0) * 10).toLocaleString()} PKR
+              </p>
             </div>
           </div>
 
           <button
-            onClick={() => setShowDepositModal(true)}
+            onClick={() => (currentUser ? setShowDepositModal(true) : onRequireAuth?.())}
             className="px-4 py-3 bg-emerald-600 hover:bg-emerald-500 rounded-2xl flex items-center gap-2 font-semibold text-xs shadow-lg shadow-emerald-600/30 transition-all"
           >
             <CreditCard className="w-4 h-4" />
@@ -111,7 +159,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
           </button>
 
           <button
-            onClick={() => setShowCartModal(true)}
+            onClick={() => (currentUser ? setShowCartModal(true) : onRequireAuth?.())}
             className="relative px-4 py-3 bg-[#FF2442] hover:bg-[#e01d3a] rounded-2xl flex items-center gap-2 font-semibold text-xs shadow-lg shadow-[#FF2442]/30 transition-all"
           >
             <ShoppingCart className="w-4 h-4" />
@@ -119,6 +167,19 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
           </button>
         </div>
       </div>
+
+      {statusMessage && (
+        <div
+          className={`mb-4 p-3 rounded-xl flex items-center gap-2 text-xs font-medium border ${
+            statusMessage.type === 'error'
+              ? 'bg-red-500/15 border-red-500/40 text-red-300'
+              : 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
+          }`}
+        >
+          {statusMessage.type === 'error' ? <AlertCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+          <span>{statusMessage.text}</span>
+        </div>
+      )}
 
       {/* Easypaisa Deposit Modal */}
       {showDepositModal && (
@@ -136,13 +197,15 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
                 ₨
               </div>
               <h3 className="text-xl font-bold">Easypaisa Direct Topup</h3>
-              <p className="text-xs text-zinc-400 mt-1">Transfer amount to Admin Easypaisa: <strong className="text-white">0300-1234567</strong></p>
+              <p className="text-xs text-zinc-400 mt-1">
+                Transfer amount to Admin Easypaisa: <strong className="text-white">0300-1234567</strong>
+              </p>
             </div>
 
             {depositSuccess ? (
               <div className="p-4 bg-emerald-500/20 border border-emerald-500/50 rounded-2xl text-emerald-400 text-xs font-medium text-center">
                 <CheckCircle2 className="w-6 h-6 mx-auto mb-1" />
-                Deposit submitted! Admin will verify your TID and credit your wallet.
+                Deposit submitted to Supabase! Admin will verify your TID and credit your wallet.
               </div>
             ) : (
               <form onSubmit={handleDepositSubmit} className="space-y-4">
@@ -174,9 +237,10 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
 
                 <button
                   type="submit"
-                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-lg"
+                  disabled={submitting}
+                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-lg disabled:opacity-50"
                 >
-                  Submit Deposit Request
+                  {submitting ? 'Submitting...' : 'Submit Deposit Request'}
                 </button>
               </form>
             )}
@@ -211,58 +275,71 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
       </div>
 
       {/* Product Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-        {filtered.map(product => (
-          <div
-            key={product.id}
-            onClick={() => setActiveProduct(product)}
-            className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden cursor-pointer hover:border-zinc-700 transition-all group flex flex-col"
-          >
-            <div className="relative h-60 bg-black overflow-hidden">
-              <img
-                src={product.image}
-                alt={product.title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                referrerPolicy="no-referrer"
-              />
-              <span className="absolute top-3 left-3 px-2.5 py-1 bg-black/60 backdrop-blur-md rounded-full text-[10px] font-semibold text-white">
-                {product.category}
-              </span>
-            </div>
-
-            <div className="p-4 flex flex-col justify-between flex-1">
-              <div>
-                <h4 className="font-bold text-sm text-zinc-100 line-clamp-2 mb-2">{product.title}</h4>
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="flex items-center text-amber-400 text-xs font-bold gap-1">
-                    <Star className="w-3.5 h-3.5 fill-amber-400" />
-                    <span>{product.rating}</span>
-                  </div>
-                  <span className="text-zinc-500 text-xs">·</span>
-                  <span className="text-xs text-zinc-400">{product.salesCount}+ sold</span>
-                </div>
+      {loading ? (
+        <div className="flex items-center justify-center py-16 text-zinc-400 text-xs gap-2">
+          <Loader2 className="w-5 h-5 animate-spin text-[#FF2442]" />
+          <span>Loading products from Supabase...</span>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-10 text-center text-xs text-zinc-400">
+          {!currentUser
+            ? 'Sign in to browse the MoMi catalog and manage your wallet.'
+            : 'No products found in this category.'}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+          {filtered.map(product => (
+            <div
+              key={product.id}
+              onClick={() => setActiveProduct(product)}
+              className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden cursor-pointer hover:border-zinc-700 transition-all group flex flex-col"
+            >
+              <div className="relative h-60 bg-black overflow-hidden">
+                <img
+                  src={product.image}
+                  alt={product.title}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  referrerPolicy="no-referrer"
+                />
+                <span className="absolute top-3 left-3 px-2.5 py-1 bg-black/60 backdrop-blur-md rounded-full text-[10px] font-semibold text-white">
+                  {product.category}
+                </span>
               </div>
 
-              <div className="flex items-center justify-between pt-3 border-t border-zinc-800 mt-auto">
+              <div className="p-4 flex flex-col justify-between flex-1">
                 <div>
-                  <span className="text-base font-black text-[#FF2442]">${product.price.toFixed(2)}</span>
-                  <span className="text-xs text-zinc-500 line-through ml-2">${product.originalPrice.toFixed(2)}</span>
+                  <h4 className="font-bold text-sm text-zinc-100 line-clamp-2 mb-2">{product.title}</h4>
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="flex items-center text-amber-400 text-xs font-bold gap-1">
+                      <Star className="w-3.5 h-3.5 fill-amber-400" />
+                      <span>{product.rating}</span>
+                    </div>
+                    <span className="text-zinc-500 text-xs">·</span>
+                    <span className="text-xs text-zinc-400">{product.salesCount}+ sold</span>
+                  </div>
                 </div>
 
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleAddToCart(product);
-                  }}
-                  className="px-3.5 py-2 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-semibold rounded-xl shadow transition-all"
-                >
-                  Add to Cart
-                </button>
+                <div className="flex items-center justify-between pt-3 border-t border-zinc-800 mt-auto">
+                  <div>
+                    <span className="text-base font-black text-[#FF2442]">${product.price.toFixed(2)}</span>
+                    <span className="text-xs text-zinc-500 line-through ml-2">${product.originalPrice.toFixed(2)}</span>
+                  </div>
+
+                  <button
+                    onClick={e => {
+                      e.stopPropagation();
+                      handleAddToCart(product);
+                    }}
+                    className="px-3.5 py-2 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-semibold rounded-xl shadow transition-all"
+                  >
+                    Add to Cart
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
       {/* Cart Modal */}
       {showCartModal && (
@@ -273,7 +350,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
             {checkoutSuccess && (
               <div className="mb-4 p-3 bg-emerald-500/20 border border-emerald-500/50 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
                 <CheckCircle2 className="w-5 h-5" />
-                <span>Order placed successfully! Wallet coins deducted.</span>
+                <span>Order placed successfully! Wallet coins deducted & transaction logged.</span>
               </div>
             )}
 
@@ -287,7 +364,9 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
                       <img src={item.product.image} alt={item.product.title} className="w-12 h-12 rounded-xl object-cover" />
                       <div>
                         <h4 className="text-xs font-bold line-clamp-1">{item.product.title}</h4>
-                        <p className="text-[10px] text-zinc-400">Qty: {item.quantity} × ${item.product.price}</p>
+                        <p className="text-[10px] text-zinc-400">
+                          Qty: {item.quantity} × ${item.product.price}
+                        </p>
                       </div>
                     </div>
                     <span className="text-xs font-bold text-[#FF2442]">${(item.product.price * item.quantity).toFixed(2)}</span>
@@ -306,9 +385,10 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
                 </div>
                 <button
                   onClick={handleCheckout}
-                  className="px-6 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white font-semibold text-xs rounded-xl shadow-lg shadow-[#FF2442]/30 transition-all"
+                  disabled={submitting}
+                  className="px-6 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white font-semibold text-xs rounded-xl shadow-lg shadow-[#FF2442]/30 transition-all disabled:opacity-50"
                 >
-                  Checkout with Wallet
+                  {submitting ? 'Processing...' : 'Checkout with Wallet'}
                 </button>
               </div>
             )}
@@ -354,7 +434,6 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
           </div>
         </div>
       )}
-
     </div>
   );
 };

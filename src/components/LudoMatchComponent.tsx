@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { User } from '../types';
-import { pbService } from '../services/pocketbase';
-import { Dices, Trophy, Users, ArrowLeft, Coins, Award, Zap } from 'lucide-react';
+import { supabaseService } from '../services/supabaseService';
+import { Dices, Users, ArrowLeft, Coins, AlertCircle } from 'lucide-react';
 
 interface LudoMatchComponentProps {
   currentUser: User;
@@ -12,16 +12,18 @@ interface LudoMatchComponentProps {
 export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentUser, onUpdateUser, onBack }) => {
   const [step, setStep] = useState<'rooms' | 'matching' | 'playing' | 'result'>('rooms');
   const [selectedRoom, setSelectedRoom] = useState<{ name: string; entryFee: number; prize: number; isPaid: boolean } | null>(null);
-  
+  const [errorMsg, setErrorMsg] = useState('');
+  const [entering, setEntering] = useState(false);
+
   // Matchmaking
   const [matchmakingTimer, setMatchmakingTimer] = useState(3);
-  
+
   // Gameplay State
   const [diceRoll, setDiceRoll] = useState<number>(6);
   const [isRolling, setIsRolling] = useState(false);
   const [turnIndex, setTurnIndex] = useState(0); // 0: You (Red), 1: Green, 2: Yellow, 3: Blue
   const [gameMessage, setGameMessage] = useState('Match started! Roll the dice.');
-  
+
   // Scores / Earnings per player for highest earner determination
   const [scores, setScores] = useState({
     red: 0,
@@ -50,29 +52,28 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
     { name: 'Pro PKR Room (20 Rs)', entryFee: 20, prize: 1000, isPaid: true },
   ];
 
-  const handleSelectRoom = (room: any) => {
+  const handleSelectRoom = async (room: (typeof rooms)[number]) => {
+    setErrorMsg('');
     if (room.isPaid && currentUser.coins < room.entryFee / 10) {
-      alert(`Insufficient PKR balance! You need Rs. ${room.entryFee} PKR to enter. Please deposit via Easypaisa.`);
+      setErrorMsg(`Insufficient PKR balance! You need Rs. ${room.entryFee} PKR to enter. Please deposit via Easypaisa.`);
       return;
     }
 
     if (room.isPaid) {
-      const feeCoins = Math.floor(room.entryFee / 10);
-      currentUser.coins -= feeCoins;
-      pbService.updateUser(currentUser);
-      onUpdateUser({ ...currentUser });
-
-      pbService.addTransaction({
-        userId: currentUser.id,
-        username: currentUser.username,
-        type: 'game_fee',
-        amountCoins: -feeCoins,
-        amountPkr: -room.entryFee,
-        description: `Ludo Star Room Entry Fee - ${room.name}`,
-        status: 'completed',
-      });
+      setEntering(true);
+      try {
+        const newCoins = await supabaseService.enterLudoPaidRoom(room.name, room.entryFee);
+        onUpdateUser({ ...currentUser, coins: newCoins });
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Could not enter paid room.');
+        setEntering(false);
+        return;
+      } finally {
+        setEntering(false);
+      }
     }
 
+    setHighestEarner(null);
     setSelectedRoom(room);
     setStep('matching');
     setMatchmakingTimer(3);
@@ -116,7 +117,7 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
 
     if (pos === -1) {
       if (diceRoll === 6) {
-        newPos = 0; // Exit base on 6
+        newPos = 0;
       } else {
         setGameMessage('You need a 6 to open a token from base!');
         return;
@@ -134,19 +135,17 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
     setTokens(nextTokens);
     setScores(nextScores);
 
-    // Check if player completed all 4 tokens or reached high score
     if (updatedRed.every(p => p === 57) || newScore >= 500) {
-      finalizeWinner('red', nextScores);
+      finalizeWinner('red');
       return;
     }
 
-    // Bot 1 turn (Green)
     setTurnIndex(1);
     setGameMessage("Green player's turn...");
     setTimeout(() => runBotTurn(1, nextTokens, nextScores), 900);
   };
 
-  const runBotTurn = (botIdx: number, currentTokens: any, currentScores: any) => {
+  const runBotTurn = (botIdx: number, currentTokens: typeof tokens, currentScores: typeof scores) => {
     if (highestEarner) return;
     const colors = ['green', 'yellow', 'blue'] as const;
     const colorKey = colors[botIdx - 1];
@@ -178,7 +177,6 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
         setGameMessage(`${colors[nextIdx - 1].toUpperCase()} player's turn...`);
         setTimeout(() => runBotTurn(nextIdx, updatedTokens, updatedScores), 900);
       } else {
-        // Check highest earner among all 4 after full round
         const allScores = [
           { name: 'You (Red)', score: updatedScores.red, color: 'red' },
           { name: 'Bot 1 (Green)', score: updatedScores.green, color: 'green' },
@@ -188,7 +186,7 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
         const maxScore = Math.max(...allScores.map(s => s.score));
         if (maxScore >= 450) {
           const topEarner = allScores.find(s => s.score === maxScore)!;
-          finalizeWinner(topEarner.color, updatedScores);
+          finalizeWinner(topEarner.color);
         } else {
           setTurnIndex(0);
           setGameMessage('Your turn! Roll the dice.');
@@ -197,31 +195,26 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
     }, 800);
   };
 
-  const finalizeWinner = (color: string, _finalScores: any) => {
+  const finalizeWinner = (color: string) => {
     setHighestEarner(color);
     setStep('result');
     if (color === 'red') {
       const prizePkr = selectedRoom ? selectedRoom.prize : 500;
       const coinReward = Math.floor(prizePkr / 10);
-      currentUser.coins += coinReward;
-      pbService.updateUser(currentUser);
-      onUpdateUser({ ...currentUser });
-
-      pbService.addTransaction({
-        userId: currentUser.id,
-        username: currentUser.username,
-        type: 'game_win',
-        amountCoins: coinReward,
-        amountPkr: prizePkr,
-        description: `Ludo Star Champion: Highest Earner (${selectedRoom?.name || 'Arena'})`,
-        status: 'completed',
-      });
+      supabaseService
+        .saveGameReward(
+          'ludo',
+          2000,
+          coinReward,
+          `Ludo Star Champion: Highest Earner (${selectedRoom?.name || 'Arena'})`
+        )
+        .then(newCoins => onUpdateUser({ ...currentUser, coins: newCoins }))
+        .catch(console.error);
     }
   };
 
   return (
     <div className="w-full max-w-4xl mx-auto px-4 pb-24 pt-2 text-white">
-      
       {/* Top Bar */}
       <div className="flex items-center justify-between mb-6">
         <button
@@ -237,6 +230,13 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
         </div>
       </div>
 
+      {errorMsg && (
+        <div className="mb-4 p-3 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-300 text-xs">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
       {/* STEP 1: TWO ROOMS SELECTOR */}
       {step === 'rooms' && (
         <div className="space-y-6 max-w-2xl mx-auto">
@@ -247,17 +247,28 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {rooms.map((room, idx) => (
-              <div key={idx} className="bg-zinc-900 border border-amber-500/30 rounded-3xl p-6 flex flex-col justify-between shadow-xl hover:border-amber-400 transition-all">
+              <div
+                key={idx}
+                className="bg-zinc-900 border border-amber-500/30 rounded-3xl p-6 flex flex-col justify-between shadow-xl hover:border-amber-400 transition-all"
+              >
                 <div>
                   <div className="flex items-center justify-between mb-3">
-                    <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase ${room.isPaid ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-400'}`}>
+                    <span
+                      className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase ${
+                        room.isPaid ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-400'
+                      }`}
+                    >
                       {room.isPaid ? 'Paid Room (20 Rs)' : 'Free Room'}
                     </span>
-                    <span className="text-xs text-zinc-400 flex items-center gap-1"><Users className="w-3.5 h-3.5" /> 4 Players</span>
+                    <span className="text-xs text-zinc-400 flex items-center gap-1">
+                      <Users className="w-3.5 h-3.5" /> 4 Players
+                    </span>
                   </div>
 
                   <h3 className="text-lg font-bold mb-1">{room.name}</h3>
-                  <p className="text-xs text-zinc-400 mb-4">Entry Fee: <strong className="text-white">Rs. {room.entryFee} PKR</strong></p>
+                  <p className="text-xs text-zinc-400 mb-4">
+                    Entry Fee: <strong className="text-white">Rs. {room.entryFee} PKR</strong>
+                  </p>
                 </div>
 
                 <div className="pt-4 border-t border-zinc-800 flex items-center justify-between">
@@ -268,7 +279,8 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
 
                   <button
                     onClick={() => handleSelectRoom(room)}
-                    className="px-6 py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-emerald-950 font-bold text-xs rounded-xl shadow-lg shadow-amber-500/30 transition-all"
+                    disabled={entering}
+                    className="px-6 py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-emerald-950 font-bold text-xs rounded-xl shadow-lg shadow-amber-500/30 transition-all disabled:opacity-50"
                   >
                     Enter Room
                   </button>
@@ -287,12 +299,12 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
           </div>
           <div>
             <h3 className="text-xl font-bold mb-1">Finding Online Opponents...</h3>
-            <p className="text-xs text-amber-400">{selectedRoom.name} • Entry: Rs. {selectedRoom.entryFee} PKR</p>
+            <p className="text-xs text-amber-400">
+              {selectedRoom.name} • Entry: Rs. {selectedRoom.entryFee} PKR
+            </p>
           </div>
 
-          <div className="text-4xl font-black text-amber-400">
-            {matchmakingTimer}s
-          </div>
+          <div className="text-4xl font-black text-amber-400">{matchmakingTimer}s</div>
 
           <p className="text-xs text-zinc-400">Matching with live players from Lahore, Karachi & Islamabad...</p>
         </div>
@@ -318,12 +330,14 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
 
           {/* Authentic Ludo Board */}
           <div className="relative w-full max-w-lg mx-auto aspect-square bg-[#0c1017] border-4 border-amber-500/60 rounded-3xl overflow-hidden shadow-2xl p-4 flex flex-col justify-between">
-            
             <div className="grid grid-cols-2 gap-4 h-1/3">
               <div className="bg-emerald-600 rounded-2xl p-4 border-2 border-white/20 flex items-center justify-center relative shadow-inner">
                 <div className="bg-white rounded-xl p-3 grid grid-cols-2 gap-2 shadow">
                   {tokens.green.map((p, idx) => (
-                    <div key={idx} className="w-7 h-7 rounded-full bg-emerald-600 border-2 border-white flex items-center justify-center text-[10px] font-bold shadow">
+                    <div
+                      key={idx}
+                      className="w-7 h-7 rounded-full bg-emerald-600 border-2 border-white flex items-center justify-center text-[10px] font-bold shadow"
+                    >
                       {p === -1 ? '' : p}
                     </div>
                   ))}
@@ -333,7 +347,10 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
               <div className="bg-amber-400 rounded-2xl p-4 border-2 border-white/20 flex items-center justify-center relative shadow-inner">
                 <div className="bg-white rounded-xl p-3 grid grid-cols-2 gap-2 shadow">
                   {tokens.yellow.map((p, idx) => (
-                    <div key={idx} className="w-7 h-7 rounded-full bg-amber-500 border-2 border-white flex items-center justify-center text-[10px] font-bold shadow">
+                    <div
+                      key={idx}
+                      className="w-7 h-7 rounded-full bg-amber-500 border-2 border-white flex items-center justify-center text-[10px] font-bold shadow"
+                    >
                       {p === -1 ? '' : p}
                     </div>
                   ))}
@@ -342,9 +359,9 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
             </div>
 
             <div className="relative w-full aspect-[4/1] bg-zinc-950 rounded-xl overflow-hidden border border-zinc-800 flex items-center justify-center">
-              <img 
-                src="/public/assets/aistudio/unnamed_e2efdf1d.png" 
-                alt="Ludo Board" 
+              <img
+                src="/public/assets/aistudio/unnamed_e2efdf1d.png"
+                alt="Ludo Board"
                 className="absolute inset-0 w-full h-full object-cover opacity-70"
                 referrerPolicy="no-referrer"
               />
@@ -372,14 +389,16 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
               <div className="bg-sky-500 rounded-2xl p-4 border-2 border-white/20 flex items-center justify-center relative shadow-inner">
                 <div className="bg-white rounded-xl p-3 grid grid-cols-2 gap-2 shadow">
                   {tokens.blue.map((p, idx) => (
-                    <div key={idx} className="w-7 h-7 rounded-full bg-sky-500 border-2 border-white flex items-center justify-center text-[10px] font-bold shadow">
+                    <div
+                      key={idx}
+                      className="w-7 h-7 rounded-full bg-sky-500 border-2 border-white flex items-center justify-center text-[10px] font-bold shadow"
+                    >
                       {p === -1 ? '' : p}
                     </div>
                   ))}
                 </div>
               </div>
             </div>
-
           </div>
 
           <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 flex flex-col items-center justify-center shadow-xl">
@@ -426,7 +445,6 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
           </button>
         </div>
       )}
-
     </div>
   );
 };

@@ -42,6 +42,12 @@ export default defineConfig(({ mode }) => {
   const rawMonetagSwUrl = (env.VITE_MONETAG_SW_URL || process.env.VITE_MONETAG_SW_URL || '').trim();
   const monetagSwUrl = rawMonetagSwUrl.startsWith('https://') ? rawMonetagSwUrl : '';
 
+  const runNumber = Number(process.env.GITHUB_RUN_NUMBER || 1);
+  const appVersionCode = Number.isFinite(runNumber) && runNumber > 0 ? runNumber : 1;
+  const appVersion = (env.VITE_APP_VERSION || process.env.VITE_APP_VERSION || `1.0.${appVersionCode}`).trim();
+  const rawAppUpdateUrl = (env.VITE_APP_UPDATE_URL || process.env.VITE_APP_UPDATE_URL || '').trim();
+  const appUpdateUrl = rawAppUpdateUrl.startsWith('https://') ? rawAppUpdateUrl : '';
+
   return {
     define: {
       __SUPABASE_URL__: JSON.stringify(resolvedSupabaseUrl),
@@ -50,6 +56,9 @@ export default defineConfig(({ mode }) => {
       __MONETAG_ZONE_ID__: JSON.stringify(monetagZoneId),
       __MONETAG_SCRIPT_URL__: JSON.stringify(monetagScriptUrl),
       __MONETAG_DIRECT_LINK__: JSON.stringify(monetagDirectLink),
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_VERSION_CODE__: JSON.stringify(appVersionCode),
+      __APP_UPDATE_URL__: JSON.stringify(appUpdateUrl),
     },
     plugins: [
       react(),
@@ -83,13 +92,12 @@ export default defineConfig(({ mode }) => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
-        ...(monetagSwUrl
-          ? {
-              workbox: {
-                importScripts: [monetagSwUrl],
-              },
-            }
-          : {}),
+        workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
+          ...(monetagSwUrl ? { importScripts: [monetagSwUrl] } : {}),
+        },
         manifest: {
           id: '/',
           name: 'MoMi',
@@ -133,6 +141,20 @@ export default defineConfig(({ mode }) => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+          }
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.resolve(distDir, 'version.json'),
+              JSON.stringify(
+                {
+                  version: appVersion,
+                  versionCode: appVersionCode,
+                  builtAt: new Date().toISOString(),
+                },
+                null,
+                2
+              )
+            );
           }
         },
       },

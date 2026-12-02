@@ -37,6 +37,8 @@ jobs:
           VITE_MONETAG_SCRIPT_URL: ${{ secrets.VITE_MONETAG_SCRIPT_URL }}
           VITE_MONETAG_DIRECT_LINK: ${{ secrets.VITE_MONETAG_DIRECT_LINK }}
           VITE_MONETAG_SW_URL: ${{ secrets.VITE_MONETAG_SW_URL }}
+          VITE_APP_UPDATE_URL: ${{ secrets.VITE_APP_UPDATE_URL }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
         run: npm run build
 
       - name: Initialize & sync Capacitor Android project

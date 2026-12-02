@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, lazy, Suspense, useRef } from 
 import { User, Note, Product } from './types';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { initMonetag } from './lib/monetag';
+import { initAutoUpdate, AppUpdateInfo } from './lib/autoUpdate';
 import { supabaseService } from './services/supabaseService';
 import { HomeFeed } from './components/HomeFeed';
 import { AuthModal } from './components/AuthModal';
@@ -31,6 +32,8 @@ import {
   Tv,
   Palette,
   Check,
+  Download,
+  X as CloseIcon,
 } from 'lucide-react';
 
 export type ThemeMode = 'obsidian' | 'crimson_jade' | 'aurelian_emerald' | 'astral_nocturne' | 'ivory_marble';
@@ -104,11 +107,13 @@ export default function App() {
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
 
-  // Modals
+  // Modals & Auto-Update
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<AppUpdateInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -179,8 +184,13 @@ export default function App() {
 
   useEffect(() => {
     initMonetag();
+    const stopAutoUpdate = initAutoUpdate(info => setAvailableUpdate(info));
     loadProducts();
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured) {
+      return () => {
+        stopAutoUpdate();
+      };
+    }
 
     supabase.auth
       .getSession()
@@ -196,10 +206,64 @@ export default function App() {
       }
     });
 
+    // Automatic foreground / reconnect data sync (throttled cleanly)
+    let lastAutoSync = Date.now();
+    const triggerAutoSync = () => {
+      const now = Date.now();
+      if (now - lastAutoSync < 20_000) return;
+      lastAutoSync = now;
+      handleRefresh();
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerAutoSync();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', triggerAutoSync);
+
     return () => {
+      stopAutoUpdate();
       listener.subscription.unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', triggerAutoSync);
     };
   }, [handleRefresh, loadProducts]);
+
+  // Live Supabase Realtime auto-sync for feed notes, market products, and user wallet balance
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        handleRefresh();
+      }, 600);
+    };
+
+    const channel = supabase
+      .channel('momi-live-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, scheduleRefresh);
+
+    if (currentUser?.id) {
+      channel.on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${currentUser.id}` },
+        scheduleRefresh
+      );
+    }
+
+    channel.subscribe();
+
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      supabase.removeChannel(channel);
+    };
+  }, [currentUser?.id, handleRefresh]);
 
   const activeThemeMeta = THEME_OPTIONS.find(t => t.id === theme) || THEME_OPTIONS[0];
 
@@ -359,6 +423,44 @@ export default function App() {
               <code className="font-mono momi-gold">.env</code> and run{' '}
               <code className="font-mono momi-gold">supabase_schema.sql</code> in Supabase SQL Editor to enable sign-in and live queries.
             </span>
+          </div>
+        </div>
+      )}
+
+      {/* Optional APK / Store Update Available Banner */}
+      {availableUpdate && !updateDismissed && (
+        <div className="max-w-7xl mx-auto w-full px-3 sm:px-4 pt-3 relative z-10">
+          <div className="momi-hero rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Download className="w-4 h-4 momi-gold shrink-0" />
+              <div className="min-w-0">
+                <p className="font-semibold momi-text">
+                  MoMi v{availableUpdate.version} Update Available
+                </p>
+                {availableUpdate.notes && (
+                  <p className="text-[11px] momi-muted truncate">{availableUpdate.notes}</p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={availableUpdate.downloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[34px] px-3.5 py-1.5 momi-btn-primary text-xs font-semibold rounded-lg flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Update Now</span>
+              </a>
+              <button
+                type="button"
+                aria-label="Dismiss update banner"
+                onClick={() => setUpdateDismissed(true)}
+                className="w-8 h-8 rounded-lg momi-btn-secondary flex items-center justify-center"
+              >
+                <CloseIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       )}

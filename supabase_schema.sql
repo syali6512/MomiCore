@@ -241,7 +241,7 @@ create table if not exists public.channels (
   handle text unique not null,
   name text not null,
   description text not null default '',
-  avatar text not null default '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+  avatar text not null default '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
   banner_url text not null default '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
   subscribers_count integer not null default 0 check (subscribers_count >= 0),
   created_at timestamptz not null default now()
@@ -998,7 +998,7 @@ values
     'momi_studio',
     'MoMi Studio Official',
     'Long-form creator vlogs, product deep-dives, and aesthetic studio sessions.',
-    '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+    '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
     '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
     12400
   ),
@@ -1033,7 +1033,7 @@ values
     'MoMi Studio Official',
     'MoMi Studio Official',
     'momi_studio',
-    '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+    '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
     'MoMi Creator Studio Full Tour & Aesthetic Workflow (2026)',
     'Full 18-minute walkthrough of the MoMi studio setup, gear showcase, and creator monetization tools.',
     'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',

@@ -32,6 +32,11 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_MONETAG_VERIFICATION: ${{ secrets.VITE_MONETAG_VERIFICATION }}
+          VITE_MONETAG_ZONE_ID: ${{ secrets.VITE_MONETAG_ZONE_ID }}
+          VITE_MONETAG_SCRIPT_URL: ${{ secrets.VITE_MONETAG_SCRIPT_URL }}
+          VITE_MONETAG_DIRECT_LINK: ${{ secrets.VITE_MONETAG_DIRECT_LINK }}
+          VITE_MONETAG_SW_URL: ${{ secrets.VITE_MONETAG_SW_URL }}
         run: npm run build
 
       - name: Initialize & sync Capacitor Android project

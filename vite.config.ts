@@ -27,17 +27,69 @@ export default defineConfig(({ mode }) => {
     ''
   ).trim();
 
+  const rawMonetagVerification = (env.VITE_MONETAG_VERIFICATION || process.env.VITE_MONETAG_VERIFICATION || '').trim();
+  const monetagVerification = /^[a-zA-Z0-9_-]{6,128}$/.test(rawMonetagVerification) ? rawMonetagVerification : '';
+
+  const rawMonetagZoneId = (env.VITE_MONETAG_ZONE_ID || process.env.VITE_MONETAG_ZONE_ID || '').trim();
+  const monetagZoneId = /^\d{4,14}$/.test(rawMonetagZoneId) ? rawMonetagZoneId : '';
+
+  const rawMonetagScriptUrl = (env.VITE_MONETAG_SCRIPT_URL || process.env.VITE_MONETAG_SCRIPT_URL || 'https://alwingulla.com/88/tag.min.js').trim();
+  const monetagScriptUrl = rawMonetagScriptUrl.startsWith('https://') ? rawMonetagScriptUrl : 'https://alwingulla.com/88/tag.min.js';
+
+  const rawMonetagDirectLink = (env.VITE_MONETAG_DIRECT_LINK || process.env.VITE_MONETAG_DIRECT_LINK || '').trim();
+  const monetagDirectLink = rawMonetagDirectLink.startsWith('https://') ? rawMonetagDirectLink : '';
+
+  const rawMonetagSwUrl = (env.VITE_MONETAG_SW_URL || process.env.VITE_MONETAG_SW_URL || '').trim();
+  const monetagSwUrl = rawMonetagSwUrl.startsWith('https://') ? rawMonetagSwUrl : '';
+
   return {
     define: {
       __SUPABASE_URL__: JSON.stringify(resolvedSupabaseUrl),
       __SUPABASE_KEY__: JSON.stringify(resolvedSupabaseKey),
+      __MONETAG_VERIFICATION__: JSON.stringify(monetagVerification),
+      __MONETAG_ZONE_ID__: JSON.stringify(monetagZoneId),
+      __MONETAG_SCRIPT_URL__: JSON.stringify(monetagScriptUrl),
+      __MONETAG_DIRECT_LINK__: JSON.stringify(monetagDirectLink),
     },
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'monetag-html-tags',
+        transformIndexHtml() {
+          const tags: Array<{ tag: string; attrs: Record<string, string | boolean>; injectTo: 'head' }> = [];
+          if (monetagVerification) {
+            tags.push({
+              tag: 'meta',
+              attrs: { name: 'monetag', content: monetagVerification },
+              injectTo: 'head',
+            });
+          }
+          if (monetagZoneId) {
+            tags.push({
+              tag: 'script',
+              attrs: {
+                src: monetagScriptUrl,
+                'data-zone': monetagZoneId,
+                async: true,
+                'data-cfasync': 'false',
+              },
+              injectTo: 'head',
+            });
+          }
+          return tags;
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        ...(monetagSwUrl
+          ? {
+              workbox: {
+                importScripts: [monetagSwUrl],
+              },
+            }
+          : {}),
         manifest: {
           id: '/',
           name: 'MoMi',

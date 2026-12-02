@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense, useRef } from 'react';
 import { User, Note, Product } from './types';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
+import { initMonetag } from './lib/monetag';
 import { supabaseService } from './services/supabaseService';
 import { HomeFeed } from './components/HomeFeed';
 import { AuthModal } from './components/AuthModal';
@@ -177,6 +178,7 @@ export default function App() {
   }, [loadProducts]);
 
   useEffect(() => {
+    initMonetag();
     loadProducts();
     if (!isSupabaseConfigured) return;
 
@@ -239,7 +241,7 @@ export default function App() {
             className="flex items-center gap-2 text-left min-w-0"
           >
             <img
-              src="/assets/aistudio/momi-icon_04bdd4b8.jpg"
+              src="/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg"
               alt="MoMi Logo"
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover border momi-border-strong shadow-md shrink-0"
               referrerPolicy="no-referrer"

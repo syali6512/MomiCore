@@ -20,7 +20,7 @@ function mapProfile(row: any): User {
     id: row.id,
     username: row.username,
     name: row.name,
-    avatar: row.avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+    avatar: row.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
     bio: row.bio || '',
     isAdmin: Boolean(row.is_admin),
     isBanned: Boolean(row.is_banned),
@@ -38,7 +38,7 @@ function mapNote(row: any, interaction?: { is_liked?: boolean; is_saved?: boolea
     author: {
       name: row.author_name,
       username: row.author_username,
-      avatar: row.author_avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+      avatar: row.author_avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
     },
     title: row.title,
     content: row.content,
@@ -61,7 +61,7 @@ function mapChannel(row: any, isSubscribed?: boolean): Channel {
     handle: row.handle,
     name: row.name,
     description: row.description || '',
-    avatar: row.avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+    avatar: row.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
     bannerUrl: row.banner_url || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
     subscribersCount: Number(row.subscribers_count ?? 0),
     isSubscribed: Boolean(isSubscribed),
@@ -78,7 +78,7 @@ function mapLongVideo(row: any): LongVideo {
     author: {
       name: row.author_name,
       username: row.author_username,
-      avatar: row.author_avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+      avatar: row.author_avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
     },
     title: row.title,
     description: row.description || '',
@@ -170,7 +170,7 @@ export const supabaseService = {
         id: authData.user.id,
         username: authData.user.user_metadata?.username || fallbackUsername,
         name: authData.user.user_metadata?.name || emailPrefix,
-        avatar: authData.user.user_metadata?.avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+        avatar: authData.user.user_metadata?.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
       })
       .select()
       .single();
@@ -184,7 +184,7 @@ export const supabaseService = {
 
   async signUp(email: string, password: string, username: string, name: string): Promise<{ user: User | null; needsConfirmation: boolean }> {
     if (!isSupabaseConfigured) {
-      throw new Error('Supabase is not configured. Add VITE_SUPABASE_PUBLISHABLE_KEY to .env first.');
+      throw new Error('Authentication service is not configured yet.');
     }
 
     const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
@@ -195,13 +195,18 @@ export const supabaseService = {
         data: {
           username: cleanUsername,
           name: name.trim() || cleanUsername,
+          app_name: 'MoMi',
         },
       },
     });
 
     if (error) throw error;
 
-    // When email confirmations are enabled in Supabase, session may be null until confirmed
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error('An account with this email already exists. Please sign in or use Email Code.');
+    }
+
+    // Session remains null until the user enters the 6-digit verification code
     if (!data.session) {
       return { user: null, needsConfirmation: true };
     }
@@ -210,9 +215,119 @@ export const supabaseService = {
     return { user: profile, needsConfirmation: false };
   },
 
+  async sendEmailOtp(
+    email: string,
+    metadata?: { username?: string; name?: string }
+  ): Promise<void> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Authentication service is not configured yet.');
+    }
+    const cleanEmail = email.trim();
+    const cleanUsername = metadata?.username
+      ? metadata.username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_')
+      : undefined;
+
+    const { error } = await supabase.auth.signInWithOtp({
+      email: cleanEmail,
+      options: {
+        shouldCreateUser: true,
+        data: {
+          app_name: 'MoMi',
+          ...(cleanUsername
+            ? {
+                username: cleanUsername,
+                name: metadata?.name?.trim() || cleanUsername,
+              }
+            : {}),
+        },
+      },
+    });
+    if (error) throw error;
+  },
+
+  async resendConfirmationOtp(email: string, mode: 'signup' | 'email' | 'recovery' = 'signup'): Promise<void> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Authentication service is not configured yet.');
+    }
+    const cleanEmail = email.trim();
+    if (mode === 'email') {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: cleanEmail,
+        options: {
+          shouldCreateUser: true,
+          data: { app_name: 'MoMi' },
+        },
+      });
+      if (error) throw error;
+      return;
+    }
+
+    if (mode === 'recovery') {
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+      if (error) throw error;
+      return;
+    }
+
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: cleanEmail,
+    });
+    if (error) throw error;
+  },
+
+  async verifyEmailOtp(
+    email: string,
+    token: string,
+    mode: 'signup' | 'email' = 'signup'
+  ): Promise<User> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Authentication service is not configured yet.');
+    }
+    const cleanEmail = email.trim();
+    const cleanToken = token.trim().replace(/\D/g, '');
+
+    if (cleanToken.length !== 6) {
+      throw new Error('Please enter the 6-digit verification code sent to your email.');
+    }
+
+    let { data, error } = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type: mode,
+    });
+
+    if (error) {
+      const altType = mode === 'signup' ? 'email' : 'signup';
+      const fallback = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanToken,
+        type: altType,
+      });
+      if (!fallback.error) {
+        data = fallback.data;
+        error = null;
+      }
+    }
+
+    if (error) throw error;
+    if (!data.session && !data.user) {
+      throw new Error('Verification did not establish a session. Please request a new 6-digit code.');
+    }
+
+    const profile = await this.getCurrentProfile();
+    if (!profile) {
+      throw new Error('Account verified, but could not load member profile.');
+    }
+    if (profile.isBanned) {
+      await supabase.auth.signOut();
+      throw new Error('This account has been suspended by an administrator.');
+    }
+    return profile;
+  },
+
   async signIn(email: string, password: string): Promise<User> {
     if (!isSupabaseConfigured) {
-      throw new Error('Supabase is not configured. Add VITE_SUPABASE_PUBLISHABLE_KEY to .env first.');
+      throw new Error('Authentication service is not configured yet.');
     }
 
     const { error } = await supabase.auth.signInWithPassword({
@@ -223,7 +338,7 @@ export const supabaseService = {
 
     const profile = await this.getCurrentProfile();
     if (!profile) {
-      throw new Error('Signed in, but could not load profile. Ensure the SQL schema has been executed.');
+      throw new Error('Signed in, but could not load member profile.');
     }
     if (profile.isBanned) {
       await supabase.auth.signOut();
@@ -234,12 +349,47 @@ export const supabaseService = {
 
   async resetPassword(email: string): Promise<void> {
     if (!isSupabaseConfigured) {
-      throw new Error('Supabase is not configured.');
+      throw new Error('Authentication service is not configured yet.');
     }
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: window.location.origin,
-    });
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
     if (error) throw error;
+  },
+
+  async verifyRecoveryOtpAndUpdatePassword(
+    email: string,
+    token: string,
+    newPassword: string
+  ): Promise<User> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Authentication service is not configured yet.');
+    }
+    const cleanEmail = email.trim();
+    const cleanToken = token.trim().replace(/\D/g, '');
+    if (cleanToken.length !== 6) {
+      throw new Error('Please enter the 6-digit verification code sent to your email.');
+    }
+
+    const { error: verifyErr } = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type: 'recovery',
+    });
+    if (verifyErr) throw verifyErr;
+
+    const { error: updateErr } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+    if (updateErr) throw updateErr;
+
+    const profile = await this.getCurrentProfile();
+    if (!profile) {
+      throw new Error('Password updated, but could not load member profile.');
+    }
+    if (profile.isBanned) {
+      await supabase.auth.signOut();
+      throw new Error('This account has been suspended by an administrator.');
+    }
+    return profile;
   },
 
   async signOut(): Promise<void> {
@@ -287,7 +437,7 @@ export const supabaseService = {
       id: row.id,
       username: row.username,
       name: row.name,
-      avatar: row.avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+      avatar: row.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
     }));
   },
 
@@ -401,7 +551,7 @@ export const supabaseService = {
       noteId: row.note_id,
       userId: row.user_id,
       name: row.author_name,
-      avatar: row.author_avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+      avatar: row.author_avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
       text: row.text,
       createdAt: row.created_at,
     }));
@@ -418,7 +568,7 @@ export const supabaseService = {
       noteId: data.note_id,
       userId: data.user_id,
       name: data.author_name,
-      avatar: data.author_avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+      avatar: data.author_avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
       text: data.text,
       createdAt: data.created_at,
     };
@@ -746,7 +896,7 @@ export const supabaseService = {
       id: row.id,
       userId: row.user_id,
       username: row.username,
-      avatar: row.avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+      avatar: row.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
       gameName: row.game_name,
       score: Number(row.score),
       coinsEarned: Number(row.coins_earned),
@@ -773,7 +923,7 @@ export const supabaseService = {
       text: row.text,
       createdAt: row.created_at,
       senderName: row.sender_name,
-      senderAvatar: row.sender_avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
+      senderAvatar: row.sender_avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
     }));
   },
 

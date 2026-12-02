@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { User, GameScore } from '../types';
 import { supabaseService } from '../services/supabaseService';
+import { monetagConfig } from '../lib/monetag';
 import { LudoMatchComponent } from './LudoMatchComponent';
-import { Trophy, Gamepad2, Coins, Play, Dices, Brain, Zap, HelpCircle } from 'lucide-react';
+import { Trophy, Gamepad2, Coins, Play, Dices, Brain, Zap, HelpCircle, ExternalLink, Sparkles } from 'lucide-react';
 
 interface GamesHubProps {
   currentUser: User | null;
@@ -229,6 +230,30 @@ export const GamesHub: React.FC<GamesHubProps> = ({ currentUser, onUpdateUser, o
               </button>
             </div>
           </div>
+
+          {monetagConfig.directLinkUrl && (
+            <div className="momi-hero rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-[0.2em] momi-gold font-semibold flex items-center gap-1.5 mb-1">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>Sponsored Partner Showcase</span>
+                </p>
+                <h3 className="font-display text-base font-bold momi-text">Explore Featured Partner Offers</h3>
+                <p className="text-xs momi-muted mt-0.5">
+                  Powered by Monetag direct sponsorship to support free MoMi tournaments.
+                </p>
+              </div>
+              <a
+                href={monetagConfig.directLinkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[42px] px-5 py-2.5 momi-btn-primary text-xs font-semibold rounded-xl flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+              >
+                <span>Open Offer</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            </div>
+          )}
 
           {/* Score History / Leaderboard */}
           <div className="momi-card rounded-2xl p-6">

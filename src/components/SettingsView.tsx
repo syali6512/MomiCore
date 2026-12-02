@@ -62,7 +62,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
             <code className="momi-gold font-mono break-all">ANDROID_KEY_ALIAS</code>,{' '}
             <code className="momi-gold font-mono break-all">ANDROID_KEY_PASSWORD</code>) for Play Console publishing.<br />
             3. Download <code className="text-emerald-400 font-mono break-all">MoMi-Android-Debug-APK</code> or{' '}
-            <code className="text-emerald-400 font-mono break-all">MoMi-PlayStore-AAB</code> from GitHub Actions.
+            <code className="text-emerald-400 font-mono break-all">MoMi-PlayStore-AAB</code> from GitHub Actions.<br />
+            4. For Monetag ad monetization, add <code className="momi-gold font-mono break-all">VITE_MONETAG_VERIFICATION</code>,{' '}
+            <code className="momi-gold font-mono break-all">VITE_MONETAG_ZONE_ID</code>,{' '}
+            <code className="momi-gold font-mono break-all">VITE_MONETAG_SCRIPT_URL</code>, and optional{' '}
+            <code className="momi-gold font-mono break-all">VITE_MONETAG_DIRECT_LINK</code> in <code className="momi-gold font-mono break-all">.env</code> or GitHub Secrets.
           </p>
         </div>
       </div>

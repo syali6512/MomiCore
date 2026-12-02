@@ -61,7 +61,7 @@ function mapChannel(row: any, isSubscribed?: boolean): Channel {
     handle: row.handle,
     name: row.name,
     description: row.description || '',
-    avatar: row.avatar || '/public/assets/aistudio/momi-icon_04bdd4b8.jpg',
+    avatar: row.avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
     bannerUrl: row.banner_url || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
     subscribersCount: Number(row.subscribers_count ?? 0),
     isSubscribed: Boolean(isSubscribed),
@@ -78,7 +78,7 @@ function mapLongVideo(row: any): LongVideo {
     author: {
       name: row.author_name,
       username: row.author_username,
-      avatar: row.author_avatar || '/public/assets/aistudio/momi-icon_04bdd4b8.jpg',
+      avatar: row.author_avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
     },
     title: row.title,
     description: row.description || '',
@@ -420,7 +420,14 @@ export const supabaseService = {
   // ---------------- CHANNELS & LONG VIDEOS ----------------
   async getChannels(): Promise<Channel[]> {
     if (!isSupabaseConfigured) return [];
-    const { data: authData } = await supabase.auth.getUser();
+    let currentUid: string | null = null;
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      currentUid = authData.user?.id ?? null;
+    } catch {
+      currentUid = null;
+    }
+
     const { data, error } = await supabase
       .from('channels')
       .select('*')
@@ -431,11 +438,11 @@ export const supabaseService = {
     }
 
     const subscribedIds = new Set<string>();
-    if (authData.user) {
+    if (currentUid) {
       const { data: subs } = await supabase
         .from('channel_subscriptions')
         .select('channel_id')
-        .eq('user_id', authData.user.id);
+        .eq('user_id', currentUid);
       for (const s of subs || []) {
         subscribedIds.add(s.channel_id);
       }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { User } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { Dices, Users, ArrowLeft, Coins, AlertCircle } from 'lucide-react';
@@ -46,6 +46,15 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
   });
 
   const [highestEarner, setHighestEarner] = useState<string | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      timeoutsRef.current.forEach(clearTimeout);
+    };
+  }, []);
 
   const rooms = [
     { name: 'Free Practice Room', entryFee: 0, prize: 500, isPaid: false },
@@ -53,6 +62,7 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
   ];
 
   const handleSelectRoom = async (room: (typeof rooms)[number]) => {
+    if (entering || step === 'matching') return;
     setErrorMsg('');
     if (room.isPaid && currentUser.coins < room.entryFee / 10) {
       setErrorMsg(`Insufficient PKR balance! You need Rs. ${room.entryFee} PKR to enter. Please deposit via Easypaisa.`);
@@ -78,10 +88,12 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
     setStep('matching');
     setMatchmakingTimer(3);
 
-    const timer = setInterval(() => {
+    if (intervalRef.current) clearInterval(intervalRef.current);
+    intervalRef.current = setInterval(() => {
       setMatchmakingTimer(t => {
         if (t <= 1) {
-          clearInterval(timer);
+          if (intervalRef.current) clearInterval(intervalRef.current);
+          intervalRef.current = null;
           setStep('playing');
           setTokens({
             red: [-1, -1, -1, -1],
@@ -360,7 +372,7 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
 
             <div className="relative w-full aspect-[4/1] bg-zinc-950 rounded-xl overflow-hidden border border-zinc-800 flex items-center justify-center">
               <img
-                src="/public/assets/aistudio/unnamed_e2efdf1d.png"
+                src="/assets/aistudio/unnamed_e2efdf1d.png"
                 alt="Ludo Board"
                 className="absolute inset-0 w-full h-full object-cover opacity-70"
                 referrerPolicy="no-referrer"

@@ -77,7 +77,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
 
         <div className="text-center mb-6">
           <img
-            src="/public/assets/aistudio/momi-icon_04bdd4b8.jpg"
+            src="/assets/aistudio/momi-icon_04bdd4b8.jpg"
             alt="MoMi Logo"
             className="w-16 h-16 rounded-2xl object-cover mx-auto mb-3 border border-amber-400/50 shadow-lg shadow-amber-500/20"
             referrerPolicy="no-referrer"

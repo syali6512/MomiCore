@@ -14,29 +14,64 @@ const supabasePublishableKey = (
   (typeof __SUPABASE_KEY__ !== 'undefined' ? __SUPABASE_KEY__ : '')
 )?.trim();
 
+function isValidHttpUrl(value?: string): value is string {
+  if (!value) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export const isSupabaseConfigured = Boolean(
-  supabaseUrl &&
+  isValidHttpUrl(supabaseUrl) &&
     supabasePublishableKey &&
-    supabaseUrl.startsWith('https://') &&
     !supabaseUrl.includes('your-project-id') &&
     !supabasePublishableKey.includes('PASTE_YOUR') &&
     !supabasePublishableKey.includes('your-')
 );
 
-const clientUrl =
-  supabaseUrl && supabaseUrl.startsWith('http')
-    ? supabaseUrl
-    : 'https://gwwhdxpjxtjquluemldq.supabase.co';
+const clientUrl = isValidHttpUrl(supabaseUrl)
+  ? supabaseUrl
+  : 'https://gwwhdxpjxtjquluemldq.supabase.co';
 
 const clientKey =
   supabasePublishableKey && supabasePublishableKey.length > 0
     ? supabasePublishableKey
     : 'sb_publishable_placeholder';
 
+// Safe storage adapter that never throws SecurityError in restricted iframes / WebViews
+const memoryStorage = new Map<string, string>();
+const safeStorage = {
+  getItem: (key: string): string | null => {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return memoryStorage.get(key) ?? null;
+    }
+  },
+  setItem: (key: string, value: string): void => {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      memoryStorage.set(key, value);
+    }
+  },
+  removeItem: (key: string): void => {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      memoryStorage.delete(key);
+    }
+  },
+};
+
 export const supabase: SupabaseClient = createClient(clientUrl, clientKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
+    storage: safeStorage,
   },
 });

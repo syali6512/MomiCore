@@ -65,6 +65,13 @@ export const GamesHub: React.FC<GamesHubProps> = ({ currentUser, onUpdateUser, o
     };
   }, [tapActive, timeLeft]);
 
+  useEffect(() => {
+    if (activeGame === 'ludo' && !currentUser) {
+      setActiveGame('hub');
+      onRequireAuth?.();
+    }
+  }, [activeGame, currentUser, onRequireAuth]);
+
   const requireLogin = () => {
     if (!currentUser) {
       onRequireAuth?.();
@@ -73,12 +80,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({ currentUser, onUpdateUser, o
     return false;
   };
 
-  if (activeGame === 'ludo') {
-    if (!currentUser) {
-      onRequireAuth?.();
-      setActiveGame('hub');
-      return null;
-    }
+  if (activeGame === 'ludo' && currentUser) {
     return (
       <LudoMatchComponent
         currentUser={currentUser}

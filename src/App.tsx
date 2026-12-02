@@ -76,13 +76,17 @@ export default function App() {
       setNotes([]);
       return;
     }
-    const profile = await supabaseService.getCurrentProfile();
-    setCurrentUser(profile);
-    if (profile) {
-      const latestNotes = await supabaseService.getNotes();
-      setNotes(latestNotes);
-    } else {
-      setNotes([]);
+    try {
+      const profile = await supabaseService.getCurrentProfile();
+      setCurrentUser(profile);
+      if (profile) {
+        const latestNotes = await supabaseService.getNotes();
+        setNotes(latestNotes);
+      } else {
+        setNotes([]);
+      }
+    } catch (err) {
+      console.error('Refresh error:', err);
     }
   }, [loadProducts]);
 
@@ -90,9 +94,10 @@ export default function App() {
     loadProducts();
     if (!isSupabaseConfigured) return;
 
-    supabase.auth.getSession().then(() => {
-      handleRefresh();
-    });
+    supabase.auth
+      .getSession()
+      .then(() => handleRefresh())
+      .catch(err => console.error('Session error:', err));
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
@@ -137,11 +142,16 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    await supabaseService.signOut();
-    setCurrentUser(null);
-    setNotes([]);
-    setCurrentView('home');
-    setIsAuthOpen(true);
+    try {
+      await supabaseService.signOut();
+    } catch (err) {
+      console.error('Logout error:', err);
+    } finally {
+      setCurrentUser(null);
+      setNotes([]);
+      setCurrentView('home');
+      setIsAuthOpen(true);
+    }
   };
 
   return (
@@ -165,7 +175,7 @@ export default function App() {
 
           <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => setCurrentView('home')}>
             <img
-              src="/public/assets/aistudio/momi-icon_04bdd4b8.jpg"
+              src="/assets/aistudio/momi-icon_04bdd4b8.jpg"
               alt="MoMi Logo"
               className="w-10 h-10 rounded-xl object-cover border border-amber-400/50 shadow-md shadow-amber-500/20"
               referrerPolicy="no-referrer"

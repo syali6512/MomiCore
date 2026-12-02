@@ -103,7 +103,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
             : c
         )
       );
-      showToast(res.isSubscribed ? 'Subscribed to channel!' : 'Unsubscribed from channel.');
+      showToast(res.isSubscribed ? 'Subscribed to channel.' : 'Unsubscribed from channel.');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Could not update subscription.');
     }
@@ -133,7 +133,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
       setChName('');
       setChHandle('');
       setChDesc('');
-      showToast(`Channel "${created.name}" created in Supabase!`);
+      showToast(`Channel "${created.name}" created in Supabase.`);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Could not create channel.');
     } finally {
@@ -205,32 +205,34 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
   const activeChannel = channels.find(c => c.id === selectedChannelId) || null;
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 pb-24 pt-3 text-white space-y-6">
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 space-y-5 sm:space-y-6 overflow-x-clip">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-zinc-900 via-zinc-950 to-black border border-zinc-800 rounded-3xl p-5 md:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
+      <div className="momi-hero rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#FF2442]/20 text-[#FF2442] text-xs font-semibold rounded-full mb-2">
+          <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold flex items-center gap-2 mb-1.5">
             <Tv className="w-3.5 h-3.5" />
-            <span>MoMi Channels & Long Videos</span>
-          </div>
-          <h2 className="text-xl md:text-2xl font-black tracking-tight">Watch Long Videos & Follow Channels</h2>
-          <p className="text-xs text-zinc-400 mt-1">
-            Stream up to 30+ minute creator videos and explore official & community channels in one place.
+            <span>MoMi Cinema · Channels Network</span>
+          </p>
+          <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text">
+            Long-Form Screening &amp; Channels
+          </h2>
+          <p className="text-xs momi-muted mt-1">
+            Stream 30-minute studio broadcasts and subscribe to flagship channels in one screen.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => (currentUser ? setShowCreateChannel(true) : onRequireAuth?.())}
-            className="px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 border border-zinc-700"
+            className="min-h-[42px] px-4 py-2.5 momi-btn-secondary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap"
           >
-            <Users className="w-4 h-4 text-amber-400" />
+            <Users className="w-4 h-4 momi-gold" />
             <span>Create Channel</span>
           </button>
 
           <button
             onClick={() => (currentUser ? setShowUploadVideo(true) : onRequireAuth?.())}
-            className="px-4 py-2.5 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-lg shadow-[#FF2442]/30"
+            className="min-h-[42px] px-4 py-2.5 momi-btn-primary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Upload Long Video</span>
@@ -239,14 +241,14 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
       </div>
 
       {notice && (
-        <div className="p-3 bg-emerald-500/20 border border-emerald-500/50 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
+        <div className="p-3.5 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{notice}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="p-3 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-300 text-xs">
+        <div className="p-3.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-400 text-xs">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -254,34 +256,36 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
 
       {/* Search Bar */}
       <div className="relative">
-        <Search className="w-4 h-4 text-zinc-500 absolute left-4 top-3" />
+        <Search className="w-4 h-4 momi-muted absolute left-4 top-3" />
         <input
           type="text"
           value={searchQuery}
           onChange={e => setSearchQuery(e.target.value)}
-          placeholder="Search channels, creators, or long videos..."
-          className="w-full bg-zinc-900 border border-zinc-800 rounded-2xl pl-11 pr-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+          placeholder="Search channels, broadcasts, or creators..."
+          className="w-full momi-input rounded-xl pl-11 pr-4 py-2.5 text-xs"
         />
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-16 text-zinc-400 text-xs gap-2">
-          <Loader2 className="w-5 h-5 animate-spin text-[#FF2442]" />
-          <span>Loading Channels & Long Videos from Supabase...</span>
+        <div className="flex items-center justify-center py-16 momi-muted text-xs gap-2">
+          <Loader2 className="w-5 h-5 animate-spin momi-gold" />
+          <span>Loading Channels &amp; Broadcasts from Supabase...</span>
         </div>
       ) : (
         <>
-          {/* CHANNELS PLACE (Top Section in the same screen) */}
+          {/* CHANNELS PLACE */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-amber-400" />
-                <h3 className="text-sm md:text-base font-bold">Channels Place ({filteredChannels.length})</h3>
+                <Users className="w-4 h-4 momi-gold" />
+                <h3 className="font-display text-base font-bold tracking-wide momi-text">
+                  Channels Directory ({filteredChannels.length})
+                </h3>
               </div>
               {selectedChannelId !== 'all' && (
                 <button
                   onClick={() => setSelectedChannelId('all')}
-                  className="text-xs font-semibold text-[#FF2442] hover:underline"
+                  className="text-xs font-semibold momi-gold hover:underline whitespace-nowrap"
                 >
                   Show All Channels
                 </button>
@@ -289,48 +293,44 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
             </div>
 
             {filteredChannels.length === 0 ? (
-              <div className="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-6 text-center text-xs text-zinc-400">
-                No channels found yet. Run the updated <code className="text-amber-300">supabase_schema.sql</code> or create the first channel above!
+              <div className="momi-card rounded-2xl p-6 text-center text-xs momi-muted">
+                No channels found yet. Run the updated <code className="momi-gold font-mono">supabase_schema.sql</code> or create the first channel above.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {filteredChannels.map(ch => {
                   const isSelected = selectedChannelId === ch.id;
                   return (
                     <div
                       key={ch.id}
                       onClick={() => setSelectedChannelId(isSelected ? 'all' : ch.id)}
-                      className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between gap-3 ${
-                        isSelected
-                          ? 'bg-[#FF2442]/10 border-[#FF2442] shadow-lg shadow-[#FF2442]/10'
-                          : 'bg-zinc-900/80 border-zinc-800 hover:border-zinc-700'
+                      className={`p-4 rounded-2xl cursor-pointer transition-all flex items-center justify-between gap-3 ${
+                        isSelected ? 'momi-hero' : 'momi-card hover:border-[var(--momi-gold)]'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <img
                           src={ch.avatar}
                           alt={ch.name}
-                          className="w-12 h-12 rounded-2xl object-cover border border-zinc-700 shrink-0"
+                          className="w-12 h-12 rounded-xl object-cover border momi-border-strong shrink-0"
                           referrerPolicy="no-referrer"
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <h4 className="text-sm font-bold truncate">{ch.name}</h4>
-                            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                            <h4 className="text-sm font-semibold momi-text truncate">{ch.name}</h4>
+                            <Sparkles className="w-3.5 h-3.5 momi-gold shrink-0" />
                           </div>
-                          <p className="text-[11px] text-zinc-400 truncate">
-                            @{ch.handle} · {ch.subscribersCount.toLocaleString()} subscribers
+                          <p className="text-[11px] momi-muted truncate font-mono-tabular">
+                            @{ch.handle} · {ch.subscribersCount.toLocaleString()} subs
                           </p>
-                          <p className="text-[10px] text-zinc-500 line-clamp-1 mt-0.5">{ch.description}</p>
+                          <p className="text-[10px] momi-muted line-clamp-1 mt-0.5">{ch.description}</p>
                         </div>
                       </div>
 
                       <button
                         onClick={e => handleSubscribeToggle(e, ch.id)}
-                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold shrink-0 transition-colors ${
-                          ch.isSubscribed
-                            ? 'bg-zinc-800 text-zinc-300 border border-zinc-700 hover:bg-zinc-700'
-                            : 'bg-[#FF2442] text-white hover:bg-[#e01d3a]'
+                        className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-semibold shrink-0 transition-colors whitespace-nowrap ${
+                          ch.isSubscribed ? 'momi-btn-secondary' : 'momi-btn-primary'
                         }`}
                       >
                         {ch.isSubscribed ? 'Subscribed' : 'Subscribe'}
@@ -344,7 +344,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
 
           {/* INLINE LONG VIDEO THEATER PLAYER */}
           {activeVideo && (
-            <section className="bg-zinc-900/90 border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl">
+            <section className="momi-card rounded-2xl overflow-hidden">
               <div className="aspect-video bg-black relative">
                 <video
                   key={activeVideo.id}
@@ -357,26 +357,30 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
               </div>
               <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-2.5 py-0.5 bg-[#FF2442]/20 text-[#FF2442] rounded-full text-[10px] font-bold">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="uppercase tracking-[0.16em] momi-gold font-semibold">
                       {activeVideo.channelName || activeVideo.author.name}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                    <span className="momi-muted">·</span>
+                    <span className="inline-flex items-center gap-1 momi-muted font-mono-tabular">
                       <Clock className="w-3 h-3" /> {formatDuration(activeVideo.duration)}
                     </span>
                     {activeVideo.status !== 'approved' && (
-                      <span className="px-2 py-0.5 bg-amber-500/20 text-amber-400 rounded-full text-[10px] font-bold uppercase">
-                        {activeVideo.status}
-                      </span>
+                      <>
+                        <span className="momi-muted">·</span>
+                        <span className="text-amber-400 uppercase font-semibold tracking-wider text-[10px]">
+                          {activeVideo.status}
+                        </span>
+                      </>
                     )}
                   </div>
-                  <h3 className="text-base md:text-lg font-black">{activeVideo.title}</h3>
-                  <p className="text-xs text-zinc-400 max-w-3xl">{activeVideo.description}</p>
+                  <h3 className="font-display text-base md:text-lg font-bold momi-text">{activeVideo.title}</h3>
+                  <p className="text-xs momi-muted max-w-3xl leading-relaxed">{activeVideo.description}</p>
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0">
-                  <div className="flex items-center gap-1.5 px-3 py-2 bg-zinc-950 border border-zinc-800 rounded-xl text-xs font-semibold text-zinc-300">
-                    <Heart className="w-4 h-4 text-[#FF2442]" />
+                  <div className="flex items-center gap-1.5 px-3.5 py-2 momi-surface-elevated rounded-xl text-xs font-semibold momi-text font-mono-tabular">
+                    <Heart className="w-4 h-4 text-[#e11d48]" />
                     <span>{activeVideo.likes}</span>
                   </div>
                 </div>
@@ -384,22 +388,20 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
             </section>
           )}
 
-          {/* LONG VIDEOS LIST / FEED (Same Screen) */}
+          {/* LONG VIDEOS LIST */}
           <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Video className="w-4 h-4 text-[#FF2442]" />
-                <h3 className="text-sm md:text-base font-bold">
-                  {activeChannel ? `${activeChannel.name} — Long Videos` : 'All Long Videos'} ({filteredVideos.length})
-                </h3>
-              </div>
+            <div className="flex items-center gap-2">
+              <Video className="w-4 h-4 momi-gold" />
+              <h3 className="font-display text-base font-bold tracking-wide momi-text">
+                {activeChannel ? `${activeChannel.name} — Broadcasts` : 'All Long Videos'} ({filteredVideos.length})
+              </h3>
             </div>
 
             {filteredVideos.length === 0 ? (
-              <div className="bg-zinc-900/60 border border-zinc-800 rounded-3xl p-10 text-center space-y-3">
-                <Video className="w-9 h-9 text-zinc-600 mx-auto" />
-                <p className="text-sm font-bold">No long videos in this channel yet</p>
-                <p className="text-xs text-zinc-400">Upload a long video or switch back to All Channels above.</p>
+              <div className="momi-card rounded-2xl p-10 text-center space-y-3">
+                <Video className="w-9 h-9 momi-muted mx-auto opacity-60" />
+                <p className="text-sm font-semibold momi-text">No long videos in this channel yet</p>
+                <p className="text-xs momi-muted">Upload a long video or switch back to All Channels above.</p>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -409,50 +411,50 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                     <div
                       key={video.id}
                       onClick={() => setActiveVideo(video)}
-                      className={`bg-zinc-900/80 border rounded-2xl overflow-hidden cursor-pointer transition-all group flex flex-col ${
-                        isPlaying ? 'border-[#FF2442] ring-1 ring-[#FF2442]/40' : 'border-zinc-800 hover:border-zinc-700'
+                      className={`momi-card rounded-2xl overflow-hidden cursor-pointer transition-all group flex flex-col ${
+                        isPlaying ? 'border-[var(--momi-gold)]' : 'hover:border-[var(--momi-gold)]'
                       }`}
                     >
                       <div className="relative h-48 bg-black overflow-hidden">
                         <img
                           src={video.thumbnailUrl}
                           alt={video.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                           referrerPolicy="no-referrer"
                         />
-                        <div className="absolute inset-0 bg-black/30 flex items-center justify-center opacity-90 group-hover:opacity-100">
-                          <div className="w-12 h-12 rounded-full bg-[#FF2442] text-white flex items-center justify-center shadow-lg">
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent flex items-center justify-center">
+                          <div className="w-12 h-12 rounded-full momi-btn-primary flex items-center justify-center shadow-xl group-hover:scale-105 transition-transform">
                             <Play className="w-5 h-5 fill-white ml-0.5" />
                           </div>
                         </div>
-                        <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 bg-black/80 rounded-md text-[10px] font-bold text-white">
+                        <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 bg-black/80 rounded text-[10px] font-semibold text-white font-mono-tabular">
                           {formatDuration(video.duration)}
                         </span>
-                        {video.status !== 'approved' && (
-                          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 bg-amber-500/90 text-zinc-950 rounded-full text-[10px] font-bold uppercase">
-                            {video.status}
-                          </span>
-                        )}
                       </div>
 
                       <div className="p-4 flex-1 flex flex-col justify-between">
                         <div>
-                          <h4 className="font-bold text-sm line-clamp-2 mb-1.5">{video.title}</h4>
-                          <p className="text-xs text-zinc-400 line-clamp-2 mb-3">{video.description}</p>
+                          {video.status !== 'approved' && (
+                            <p className="text-[10px] uppercase tracking-[0.16em] momi-gold font-semibold mb-1">
+                              {video.status}
+                            </p>
+                          )}
+                          <h4 className="font-semibold text-sm line-clamp-2 mb-1.5 momi-text">{video.title}</h4>
+                          <p className="text-xs momi-muted line-clamp-2 mb-3">{video.description}</p>
                         </div>
 
-                        <div className="flex items-center justify-between pt-3 border-t border-zinc-800/80">
+                        <div className="flex items-center justify-between pt-3 border-t momi-border">
                           <div className="flex items-center gap-2 min-w-0">
                             <img
                               src={video.author.avatar}
                               alt={video.author.name}
                               className="w-6 h-6 rounded-full object-cover shrink-0"
                             />
-                            <span className="text-xs text-zinc-300 truncate">
+                            <span className="text-xs momi-text truncate">
                               {video.channelName || video.author.name}
                             </span>
                           </div>
-                          <span className="text-[11px] text-zinc-500">
+                          <span className="text-[11px] momi-muted font-mono-tabular">
                             {new Date(video.createdAt).toLocaleDateString()}
                           </span>
                         </div>
@@ -468,54 +470,54 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
 
       {/* Create Channel Modal */}
       {showCreateChannel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="relative w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
+          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-5 sm:p-6">
             <button
               onClick={() => setShowCreateChannel(false)}
-              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center hover:bg-zinc-700"
+              className="absolute top-4 right-4 w-9 h-9 rounded-xl momi-btn-secondary flex items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>
-            <h3 className="text-lg font-bold mb-1">Create Your Channel</h3>
-            <p className="text-xs text-zinc-400 mb-4">Launch a public channel stored directly in Supabase.</p>
+            <h3 className="font-display text-lg font-bold mb-1 momi-text">Establish a Channel</h3>
+            <p className="text-xs momi-muted mb-4">Launch a public creator channel stored directly in Supabase.</p>
 
             <form onSubmit={handleCreateChannel} className="space-y-4">
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Channel Name</label>
+                <label className="block text-xs momi-muted mb-1">Channel Name</label>
                 <input
                   type="text"
                   required
                   value={chName}
                   onChange={e => setChName(e.target.value)}
                   placeholder="e.g. Ali Gaming Studio"
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Handle</label>
+                <label className="block text-xs momi-muted mb-1">Handle</label>
                 <input
                   type="text"
                   required
                   value={chHandle}
                   onChange={e => setChHandle(e.target.value)}
                   placeholder="e.g. ali_gaming"
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Description</label>
+                <label className="block text-xs momi-muted mb-1">Description</label>
                 <textarea
                   rows={3}
                   value={chDesc}
                   onChange={e => setChDesc(e.target.value)}
-                  placeholder="What kind of long videos do you post?"
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  placeholder="Describe your channel programming..."
+                  className="w-full momi-input rounded-xl p-3 text-xs"
                 />
               </div>
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-bold rounded-xl disabled:opacity-50"
+                className="w-full min-h-[44px] py-3 momi-btn-primary text-xs font-semibold rounded-xl disabled:opacity-50"
               >
                 {submitting ? 'Creating Channel...' : 'Create Channel'}
               </button>
@@ -526,24 +528,24 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
 
       {/* Upload Long Video Modal */}
       {showUploadVideo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="relative w-full max-w-lg bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-5 sm:p-6">
             <button
               onClick={() => setShowUploadVideo(false)}
-              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center hover:bg-zinc-700"
+              className="absolute top-4 right-4 w-9 h-9 rounded-xl momi-btn-secondary flex items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>
-            <h3 className="text-lg font-bold mb-1">Upload Long Video</h3>
-            <p className="text-xs text-zinc-400 mb-4">Publish a long video (up to 30 mins) to your channel.</p>
+            <h3 className="font-display text-lg font-bold mb-1 momi-text">Upload Long Broadcast</h3>
+            <p className="text-xs momi-muted mb-4">Publish a long-form video (up to 30 minutes) to your channel.</p>
 
             <form onSubmit={handleUploadVideo} className="space-y-4">
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Select Channel</label>
+                <label className="block text-xs momi-muted mb-1">Select Channel</label>
                 <select
                   value={vidChannelId}
                   onChange={e => setVidChannelId(e.target.value)}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                 >
                   <option value="">Personal Creator Profile</option>
                   {channels.map(c => (
@@ -554,52 +556,52 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Video Title</label>
+                <label className="block text-xs momi-muted mb-1">Video Title</label>
                 <input
                   type="text"
                   required
                   value={vidTitle}
                   onChange={e => setVidTitle(e.target.value)}
-                  placeholder="e.g. Complete Ludo Tournament Episode 1"
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  placeholder="e.g. Complete Ludo Championship Episode 1"
+                  className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Video MP4 URL</label>
+                <label className="block text-xs momi-muted mb-1">Video MP4 URL</label>
                 <input
                   type="url"
                   required
                   value={vidUrl}
                   onChange={e => setVidUrl(e.target.value)}
                   placeholder="https://.../video.mp4"
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  className="w-full momi-input rounded-xl px-4 py-2.5 text-xs font-mono"
                 />
               </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Description</label>
+                <label className="block text-xs momi-muted mb-1">Description</label>
                 <textarea
                   rows={2}
                   value={vidDesc}
                   onChange={e => setVidDesc(e.target.value)}
                   placeholder="Describe your video..."
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  className="w-full momi-input rounded-xl p-3 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Duration: {vidDurationMins} mins</label>
+                <label className="block text-xs momi-muted mb-1 font-mono-tabular">Duration: {vidDurationMins} mins</label>
                 <input
                   type="range"
                   min={1}
                   max={30}
                   value={vidDurationMins}
                   onChange={e => setVidDurationMins(Number(e.target.value))}
-                  className="w-full accent-[#FF2442]"
+                  className="w-full accent-[var(--momi-gold)]"
                 />
               </div>
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-bold rounded-xl disabled:opacity-50"
+                className="w-full min-h-[44px] py-3 momi-btn-primary text-xs font-semibold rounded-xl disabled:opacity-50"
               >
                 {submitting ? 'Uploading...' : 'Submit Video'}
               </button>

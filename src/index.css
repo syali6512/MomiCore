@@ -1,1 +1,263 @@
 @import "tailwindcss";
+
+:root,
+[data-theme="obsidian"] {
+  --momi-bg: linear-gradient(155deg, #050508 0%, #0d0e15 48%, #140810 100%);
+  --momi-aurora: radial-gradient(ellipse 75% 45% at 50% -10%, rgba(200, 30, 58, 0.24), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 90% 10%, rgba(212, 175, 55, 0.14), transparent 65%);
+  --momi-surface: rgba(15, 16, 23, 0.78);
+  --momi-surface-elevated: rgba(23, 24, 34, 0.88);
+  --momi-surface-solid: #101118;
+  --momi-header: rgba(8, 9, 13, 0.86);
+  --momi-nav: rgba(8, 9, 13, 0.92);
+  --momi-border: rgba(255, 255, 255, 0.09);
+  --momi-border-strong: rgba(212, 175, 55, 0.38);
+  --momi-text: #f5f2eb;
+  --momi-text-muted: #a6a3b0;
+  --momi-accent: #e11d48;
+  --momi-accent-gradient: linear-gradient(135deg, #d91b42 0%, #9f1239 52%, #b45309 100%);
+  --momi-accent-contrast: #ffffff;
+  --momi-gold: #e5c158;
+  --momi-card-gradient: linear-gradient(145deg, rgba(22, 23, 33, 0.9) 0%, rgba(12, 13, 19, 0.94) 100%);
+  --momi-hero-gradient: linear-gradient(125deg, #16101b 0%, #0d0e15 45%, #230913 100%);
+  --momi-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.75);
+}
+
+[data-theme="crimson_jade"] {
+  --momi-bg: linear-gradient(150deg, #1d050c 0%, #071e19 52%, #0a0b10 100%);
+  --momi-aurora: radial-gradient(ellipse 75% 45% at 25% 0%, rgba(190, 24, 54, 0.34), transparent 65%),
+    radial-gradient(ellipse 70% 45% at 85% 5%, rgba(16, 185, 129, 0.2), transparent 65%),
+    radial-gradient(ellipse 50% 35% at 50% 25%, rgba(226, 184, 87, 0.14), transparent 70%);
+  --momi-surface: rgba(17, 13, 18, 0.76);
+  --momi-surface-elevated: rgba(27, 21, 28, 0.88);
+  --momi-surface-solid: #150e14;
+  --momi-header: rgba(24, 7, 13, 0.86);
+  --momi-nav: rgba(14, 10, 14, 0.92);
+  --momi-border: rgba(226, 184, 87, 0.2);
+  --momi-border-strong: rgba(226, 184, 87, 0.55);
+  --momi-text: #fbf6ea;
+  --momi-text-muted: #cbbba2;
+  --momi-accent: #e2b857;
+  --momi-accent-gradient: linear-gradient(135deg, #881337 0%, #9f1239 42%, #c99733 100%);
+  --momi-accent-contrast: #ffffff;
+  --momi-gold: #f0cf7b;
+  --momi-card-gradient: linear-gradient(145deg, rgba(35, 12, 20, 0.85) 0%, rgba(7, 30, 24, 0.88) 100%);
+  --momi-hero-gradient: linear-gradient(125deg, #3b0716 0%, #062b22 55%, #121016 100%);
+  --momi-shadow: 0 22px 54px -12px rgba(0, 0, 0, 0.82);
+}
+
+[data-theme="aurelian_emerald"] {
+  --momi-bg: linear-gradient(155deg, #021812 0%, #053227 48%, #090d14 100%);
+  --momi-aurora: radial-gradient(ellipse 75% 45% at 50% -10%, rgba(16, 185, 129, 0.24), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 85% 10%, rgba(212, 175, 55, 0.2), transparent 65%);
+  --momi-surface: rgba(5, 31, 24, 0.78);
+  --momi-surface-elevated: rgba(8, 46, 36, 0.88);
+  --momi-surface-solid: #05221a;
+  --momi-header: rgba(3, 24, 18, 0.88);
+  --momi-nav: rgba(3, 20, 16, 0.94);
+  --momi-border: rgba(52, 211, 153, 0.16);
+  --momi-border-strong: rgba(226, 184, 87, 0.48);
+  --momi-text: #eefaf4;
+  --momi-text-muted: #98c7b6;
+  --momi-accent: #d4af37;
+  --momi-accent-gradient: linear-gradient(135deg, #0f766e 0%, #047857 45%, #ca9d36 100%);
+  --momi-accent-contrast: #ffffff;
+  --momi-gold: #f0cf7b;
+  --momi-card-gradient: linear-gradient(145deg, rgba(6, 44, 34, 0.88) 0%, rgba(5, 22, 19, 0.94) 100%);
+  --momi-hero-gradient: linear-gradient(125deg, #042f24 0%, #064e3b 50%, #111827 100%);
+  --momi-shadow: 0 20px 50px -12px rgba(1, 16, 12, 0.85);
+}
+
+[data-theme="astral_nocturne"] {
+  --momi-bg: linear-gradient(155deg, #050816 0%, #0f1733 50%, #150d26 100%);
+  --momi-aurora: radial-gradient(ellipse 75% 45% at 45% -10%, rgba(99, 102, 241, 0.28), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 85% 15%, rgba(56, 189, 248, 0.16), transparent 65%);
+  --momi-surface: rgba(13, 19, 41, 0.78);
+  --momi-surface-elevated: rgba(20, 28, 58, 0.88);
+  --momi-surface-solid: #0d1329;
+  --momi-header: rgba(8, 12, 27, 0.88);
+  --momi-nav: rgba(7, 10, 24, 0.94);
+  --momi-border: rgba(148, 163, 184, 0.16);
+  --momi-border-strong: rgba(165, 180, 252, 0.42);
+  --momi-text: #f1f5f9;
+  --momi-text-muted: #a2b1cc;
+  --momi-accent: #818cf8;
+  --momi-accent-gradient: linear-gradient(135deg, #312e81 0%, #4f46e5 50%, #0284c7 100%);
+  --momi-accent-contrast: #ffffff;
+  --momi-gold: #e2e8f0;
+  --momi-card-gradient: linear-gradient(145deg, rgba(19, 27, 56, 0.88) 0%, rgba(10, 14, 32, 0.94) 100%);
+  --momi-hero-gradient: linear-gradient(125deg, #171e46 0%, #0e142d 50%, #24133e 100%);
+  --momi-shadow: 0 22px 50px -12px rgba(2, 4, 14, 0.85);
+}
+
+[data-theme="ivory_marble"] {
+  --momi-bg: linear-gradient(155deg, #f7f4ee 0%, #ece6dc 52%, #e3dbd0 100%);
+  --momi-aurora: radial-gradient(ellipse 75% 45% at 50% -10%, rgba(166, 22, 46, 0.08), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 85% 10%, rgba(154, 116, 32, 0.1), transparent 65%);
+  --momi-surface: rgba(255, 253, 249, 0.9);
+  --momi-surface-elevated: #f3efe7;
+  --momi-surface-solid: #fcfaf6;
+  --momi-header: rgba(250, 247, 241, 0.9);
+  --momi-nav: rgba(250, 247, 241, 0.94);
+  --momi-border: rgba(28, 25, 23, 0.12);
+  --momi-border-strong: rgba(154, 116, 32, 0.45);
+  --momi-text: #161518;
+  --momi-text-muted: #5b5752;
+  --momi-accent: #a6162e;
+  --momi-accent-gradient: linear-gradient(135deg, #881337 0%, #a6162e 55%, #8f6818 100%);
+  --momi-accent-contrast: #ffffff;
+  --momi-gold: #8f6818;
+  --momi-card-gradient: linear-gradient(145deg, rgba(255, 254, 251, 0.96) 0%, rgba(244, 239, 230, 0.96) 100%);
+  --momi-hero-gradient: linear-gradient(125deg, #fdfbf7 0%, #f3ede2 52%, #ebe2d4 100%);
+  --momi-shadow: 0 18px 40px -14px rgba(32, 26, 18, 0.14);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--momi-bg);
+    color: var(--momi-text);
+  }
+}
+
+.font-display {
+  font-family: "Cinzel", Georgia, serif;
+}
+
+.font-mono-tabular {
+  font-family: "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.momi-shell {
+  background: var(--momi-bg);
+  color: var(--momi-text);
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.momi-aurora {
+  background: var(--momi-aurora);
+}
+
+.momi-header {
+  background: var(--momi-header);
+  border-color: var(--momi-border);
+  color: var(--momi-text);
+}
+
+.momi-nav {
+  background: var(--momi-nav);
+  border-color: var(--momi-border);
+  color: var(--momi-text-muted);
+}
+
+.momi-card {
+  background: var(--momi-card-gradient);
+  border: 1px solid var(--momi-border);
+  color: var(--momi-text);
+  box-shadow: var(--momi-shadow);
+}
+
+.momi-hero {
+  background: var(--momi-hero-gradient);
+  border: 1px solid var(--momi-border-strong);
+  color: var(--momi-text);
+  box-shadow: var(--momi-shadow);
+}
+
+.momi-surface {
+  background: var(--momi-surface);
+  border: 1px solid var(--momi-border);
+  color: var(--momi-text);
+}
+
+.momi-surface-elevated {
+  background: var(--momi-surface-elevated);
+  border: 1px solid var(--momi-border);
+  color: var(--momi-text);
+}
+
+.momi-modal {
+  background: var(--momi-surface-solid);
+  border: 1px solid var(--momi-border-strong);
+  color: var(--momi-text);
+  box-shadow: var(--momi-shadow);
+}
+
+.momi-input {
+  background: var(--momi-surface-elevated);
+  border: 1px solid var(--momi-border);
+  color: var(--momi-text);
+}
+
+.momi-input::placeholder {
+  color: var(--momi-text-muted);
+  opacity: 0.75;
+}
+
+.momi-input:focus {
+  outline: none;
+  border-color: var(--momi-gold);
+}
+
+.momi-btn-primary {
+  background: var(--momi-accent-gradient);
+  color: var(--momi-accent-contrast);
+  box-shadow: 0 10px 26px -8px rgba(190, 24, 54, 0.45);
+}
+
+.momi-btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.momi-btn-secondary {
+  background: var(--momi-surface-elevated);
+  border: 1px solid var(--momi-border);
+  color: var(--momi-text);
+}
+
+.momi-btn-secondary:hover {
+  border-color: var(--momi-border-strong);
+}
+
+.momi-text {
+  color: var(--momi-text);
+}
+
+.momi-muted {
+  color: var(--momi-text-muted);
+}
+
+.momi-gold {
+  color: var(--momi-gold);
+}
+
+.momi-accent {
+  color: var(--momi-accent);
+}
+
+.momi-border {
+  border-color: var(--momi-border);
+}
+
+.momi-border-strong {
+  border-color: var(--momi-border-strong);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

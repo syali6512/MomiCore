@@ -1,7 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Note, Product, User } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { PWAInstallButton } from './PWAInstallButton';
 import {
   Heart,
   Search,
@@ -146,117 +145,107 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className="w-full max-w-7xl mx-auto px-4 pb-24 pt-2 relative"
+      className="w-full max-w-7xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 relative space-y-5 sm:space-y-6 overflow-x-clip"
     >
-      {/* Prominent Pull-to-Refresh Visual Spinner & Progress Indicator */}
+      {/* Pull-to-Refresh Indicator */}
       {(pullDistance > 0 || isRefreshing) && (
         <div
-          style={{ height: `${isRefreshing ? 70 : Math.max(pullDistance, 20)}px` }}
-          className="flex flex-col items-center justify-center overflow-hidden transition-all duration-300 bg-zinc-900/80 border border-zinc-800 rounded-2xl mb-4 shadow-lg backdrop-blur-md"
+          style={{ height: `${isRefreshing ? 68 : Math.max(pullDistance, 24)}px` }}
+          className="flex items-center justify-center overflow-hidden transition-all duration-300 momi-card rounded-2xl backdrop-blur-md"
         >
-          <div className="flex items-center gap-3 text-[#FF2442]">
-            <div className="p-2 bg-[#FF2442]/10 rounded-full">
-              <Loader2 className="w-6 h-6 animate-spin text-[#FF2442]" />
-            </div>
+          <div className="flex items-center gap-3">
+            <Loader2 className="w-5 h-5 animate-spin momi-gold" />
             <div className="flex flex-col text-left">
-              <span className="text-xs font-bold text-white">
-                {isRefreshing ? 'Reloading Latest Feed...' : pullDistance > 55 ? 'Release to Reload Feed' : 'Pull down further to reload'}
+              <span className="text-xs font-semibold momi-text">
+                {isRefreshing ? 'Synchronizing Ledger & Feed...' : pullDistance > 55 ? 'Release to Refresh' : 'Pull down to refresh'}
               </span>
-              <span className="text-[10px] text-zinc-400">
-                {isRefreshing ? 'Syncing with Supabase...' : `${Math.round((pullDistance / 55) * 100)}% progress`}
+              <span className="text-[10px] momi-muted font-mono-tabular">
+                {isRefreshing ? 'Supabase live stream' : `${Math.round((pullDistance / 55) * 100)}%`}
               </span>
             </div>
           </div>
         </div>
       )}
 
-      {/* 1-Tap Install Button on Home Screen Top */}
-      <div className="mb-4">
-        <PWAInstallButton />
-      </div>
-
-      {/* Top Header Tabs & Search Bar */}
-      <div className="flex items-center justify-between mb-5 gap-4">
+      {/* Top Editorial Feed Navigation & Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b momi-border pb-3">
         <div className="flex items-center gap-6">
-          <button
-            onClick={() => setSubTab('following')}
-            className={`text-sm font-semibold transition-colors pb-1 border-b-2 ${subTab === 'following' ? 'border-[#FF2442]' : 'border-transparent text-zinc-400 hover:opacity-80'}`}
-          >
-            Following
-          </button>
-          <button
-            onClick={() => setSubTab('explore')}
-            className={`text-sm font-semibold transition-colors pb-1 border-b-2 ${subTab === 'explore' ? 'border-[#FF2442]' : 'border-transparent text-zinc-400 hover:opacity-80'}`}
-          >
-            Explore
-          </button>
-          <button
-            onClick={() => setSubTab('nearby')}
-            className={`text-sm font-semibold transition-colors pb-1 border-b-2 ${subTab === 'nearby' ? 'border-[#FF2442]' : 'border-transparent text-zinc-400 hover:opacity-80'}`}
-          >
-            Nearby
-          </button>
+          {(['following', 'explore', 'nearby'] as const).map(tab => (
+            <button
+              key={tab}
+              onClick={() => setSubTab(tab)}
+              className={`min-h-[40px] text-xs sm:text-sm font-semibold tracking-wide capitalize transition-colors pb-1 border-b-2 whitespace-nowrap ${
+                subTab === tab
+                  ? 'momi-text border-[var(--momi-gold)]'
+                  : 'momi-muted border-transparent hover:opacity-90'
+              }`}
+            >
+              {tab}
+            </button>
+          ))}
         </div>
 
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-3.5 top-2.5 w-4 h-4 text-zinc-500" />
+        <div className="relative flex-1 sm:max-w-xs">
+          <Search className="absolute left-3.5 top-3 w-4 h-4 momi-muted" />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search products, notes & tags..."
-            className="w-full bg-zinc-900/40 border border-zinc-800 rounded-full pl-10 pr-4 py-2 text-xs focus:outline-none focus:border-[#FF2442]"
+            placeholder="Search atelier, notes & tags..."
+            className="w-full momi-input rounded-xl pl-10 pr-4 py-2.5 text-xs"
           />
         </div>
       </div>
 
       {cartNotice && (
         <div
-          className={`mb-4 p-3 rounded-xl flex items-center gap-2 text-xs font-medium border ${
+          className={`p-3.5 rounded-xl flex items-center gap-2 text-xs font-medium border ${
             cartNotice.type === 'error'
-              ? 'bg-red-500/15 border-red-500/40 text-red-300'
-              : 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
+              ? 'bg-red-500/15 border-red-500/40 text-red-400'
+              : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
           }`}
         >
-          {cartNotice.type === 'error' ? <AlertCircle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+          {cartNotice.type === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
           <span>{cartNotice.text}</span>
         </div>
       )}
 
       {/* Supabase Live Products Section */}
-      <section className="mb-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#FF2442]/15 text-[#FF2442] flex items-center justify-center">
-              <ShoppingBag className="w-4 h-4" />
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl momi-hero flex items-center justify-center shrink-0">
+              <ShoppingBag className="w-4 h-4 momi-gold" />
             </div>
             <div>
-              <h3 className="text-sm md:text-base font-bold leading-tight">MoMi Featured Store</h3>
-              <p className="text-[11px] text-zinc-400">Loaded live from Supabase products table</p>
+              <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold">Live Catalog</p>
+              <h3 className="font-display text-base md:text-lg font-bold tracking-wide momi-text">
+                MoMi Featured Store
+              </h3>
             </div>
           </div>
 
           {onNavigateMarket && (
             <button
               onClick={onNavigateMarket}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FF2442] hover:underline"
+              className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-semibold momi-gold hover:underline whitespace-nowrap"
             >
-              <span>Open Full Market</span>
+              <span>Enter Full Market</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
         {products.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-2">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {productCategories.map(cat => (
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
                   selectedCategory === cat
-                    ? 'bg-[#FF2442] text-white shadow-md shadow-[#FF2442]/25'
-                    : 'bg-zinc-900/70 text-zinc-400 hover:text-white border border-zinc-800'
+                    ? 'momi-btn-primary'
+                    : 'momi-btn-secondary'
                 }`}
               >
                 {cat}
@@ -266,58 +255,55 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
         )}
 
         {productsLoading ? (
-          <div className="bg-zinc-900/60 border border-zinc-800 rounded-3xl p-8 flex items-center justify-center gap-2 text-xs text-zinc-400">
-            <Loader2 className="w-5 h-5 animate-spin text-[#FF2442]" />
+          <div className="momi-card rounded-2xl p-10 flex items-center justify-center gap-2.5 text-xs momi-muted">
+            <Loader2 className="w-5 h-5 animate-spin momi-gold" />
             <span>Loading products from Supabase...</span>
           </div>
         ) : productsError ? (
-          <div className="bg-red-500/10 border border-red-500/30 rounded-3xl p-6 text-center space-y-2 text-xs text-red-300">
-            <AlertCircle className="w-6 h-6 mx-auto text-red-400" />
-            <p className="font-bold">Could not load products from Supabase</p>
-            <p className="text-red-300/80">{productsError}</p>
+          <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-6 text-center space-y-2 text-xs text-red-400">
+            <AlertCircle className="w-6 h-6 mx-auto" />
+            <p className="font-semibold">Could not load products from Supabase</p>
+            <p className="opacity-80">{productsError}</p>
           </div>
         ) : filteredProducts.length === 0 ? (
-          <div className="bg-zinc-900/60 border border-zinc-800 rounded-3xl p-8 text-center text-xs text-zinc-400">
+          <div className="momi-card rounded-2xl p-8 text-center text-xs momi-muted">
             {products.length === 0
-              ? 'No products found in Supabase yet. Run the products SQL seed in your Supabase SQL Editor.'
+              ? 'No products found in Supabase yet. Run supabase_schema.sql in your Supabase SQL Editor.'
               : 'No products matched your filter.'}
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4 md:gap-5">
             {filteredProducts.map(product => (
               <div
                 key={product.id}
                 onClick={() => setActiveProduct(product)}
-                className="bg-zinc-900/70 border border-zinc-800/90 rounded-2xl overflow-hidden cursor-pointer hover:border-zinc-700 transition-all group flex flex-col shadow-sm"
+                className="momi-card rounded-2xl overflow-hidden cursor-pointer hover:border-[var(--momi-gold)] transition-all group flex flex-col min-w-0"
               >
-                <div className="relative h-44 md:h-52 bg-black overflow-hidden">
+                <div className="relative h-36 sm:h-44 md:h-52 bg-black overflow-hidden">
                   <img
                     src={product.imageUrl}
                     alt={product.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                     referrerPolicy="no-referrer"
                   />
-                  <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 bg-black/70 backdrop-blur-md rounded-full text-[10px] font-semibold text-white">
-                    {product.category}
-                  </span>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
                 </div>
 
-                <div className="p-3 flex flex-col justify-between flex-1">
-                  <div>
-                    <h4 className="font-bold text-xs md:text-sm line-clamp-2 mb-1.5 leading-snug text-white">
+                <div className="p-2.5 sm:p-3.5 flex flex-col justify-between flex-1 min-w-0">
+                  <div className="min-w-0">
+                    <p className="text-[10px] uppercase tracking-[0.12em] sm:tracking-[0.16em] momi-muted font-semibold mb-1 truncate">
+                      {product.category} · <span className="momi-gold">{product.rating.toFixed(1)} ★</span>
+                    </p>
+                    <h4 className="font-semibold text-xs md:text-sm line-clamp-2 mb-2.5 leading-snug momi-text">
                       {product.name}
                     </h4>
-                    <div className="flex items-center gap-1.5 text-[11px] text-amber-400 font-semibold mb-2">
-                      <Star className="w-3.5 h-3.5 fill-amber-400" />
-                      <span>{product.rating.toFixed(1)}</span>
-                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-zinc-800/70 mt-auto gap-2">
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-sm font-black text-[#FF2442]">${product.price.toFixed(2)}</span>
+                  <div className="flex flex-wrap items-center justify-between pt-2 border-t momi-border mt-auto gap-1.5">
+                    <div className="flex flex-wrap items-baseline gap-1 font-mono-tabular min-w-0">
+                      <span className="text-xs sm:text-sm font-bold momi-gold">${product.price.toFixed(2)}</span>
                       {product.oldPrice > product.price && (
-                        <span className="text-[10px] text-zinc-500 line-through">${product.oldPrice.toFixed(2)}</span>
+                        <span className="text-[10px] momi-muted line-through">${product.oldPrice.toFixed(2)}</span>
                       )}
                     </div>
 
@@ -326,7 +312,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         e.stopPropagation();
                         handleAddToCart(product);
                       }}
-                      className="px-2.5 py-1.5 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-[11px] font-semibold rounded-lg shadow transition-all shrink-0"
+                      className="min-h-[32px] px-2.5 sm:px-3 py-1 momi-btn-primary text-[11px] font-semibold rounded-lg transition-all shrink-0 whitespace-nowrap"
                     >
                       Add
                     </button>
@@ -339,66 +325,69 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
       </section>
 
       {subTab === 'nearby' && (
-        <div className="mb-4 p-3 bg-zinc-900/50 border border-zinc-800 rounded-2xl flex items-center gap-3 text-xs">
-          <MapPin className="w-4 h-4 text-[#FF2442] shrink-0" />
-          <span>Showing your saved notes synced from Supabase.</span>
+        <div className="p-3.5 momi-surface rounded-xl flex items-center gap-3 text-xs momi-text">
+          <MapPin className="w-4 h-4 momi-gold shrink-0" />
+          <span>Displaying curated notes synchronized from Supabase.</span>
         </div>
       )}
 
       {/* Community Notes Feed */}
-      <section>
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#FF2442]" />
-            <h3 className="text-sm md:text-base font-bold">Creator Notes</h3>
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="w-4 h-4 momi-gold" />
+            <h3 className="font-display text-base md:text-lg font-bold tracking-wide momi-text">
+              Creator Dispatches
+            </h3>
           </div>
           {currentUser && onOpenCreate && (
             <button
               onClick={onOpenCreate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs font-semibold rounded-xl text-white"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 momi-btn-secondary text-xs font-semibold rounded-xl whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5 text-[#FF2442]" />
-              <span>New Note</span>
+              <Plus className="w-3.5 h-3.5 momi-gold" />
+              <span>Compose Note</span>
             </button>
           )}
         </div>
 
         {!currentUser ? (
-          <div className="bg-zinc-900/70 border border-zinc-800 rounded-3xl p-8 text-center space-y-3">
-            <Sparkles className="w-8 h-8 text-[#FF2442] mx-auto" />
-            <h3 className="text-base font-bold text-white">Sign in for Private Notes, Wallet & Ludo</h3>
-            <p className="text-xs text-zinc-400 max-w-md mx-auto">
-              Products above are publicly readable, while your personal notes, wallet balance, messages, and transactions stay protected with Row-Level Security.
+          <div className="momi-hero rounded-2xl p-8 md:p-10 text-center space-y-3.5">
+            <Sparkles className="w-8 h-8 momi-gold mx-auto" />
+            <h3 className="font-display text-lg font-bold tracking-wide momi-text">
+              Sign In to MoMi Studio
+            </h3>
+            <p className="text-xs momi-muted max-w-md mx-auto leading-relaxed">
+              The storefront is open for browsing. Sign in to unlock private creator dispatches, your PKR wallet ledger, channels, and Ludo Star rooms.
             </p>
             <button
               onClick={onRequireAuth}
-              className="px-6 py-2.5 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-bold rounded-xl shadow-lg shadow-[#FF2442]/30"
+              className="min-h-[44px] px-6 py-2.5 momi-btn-primary text-xs font-semibold tracking-wide rounded-xl"
             >
               Sign In / Create Account
             </button>
           </div>
         ) : filteredNotes.length === 0 ? (
-          <div className="bg-zinc-900/70 border border-zinc-800 rounded-3xl p-8 text-center space-y-3">
-            <Sparkles className="w-8 h-8 text-amber-400 mx-auto" />
-            <h3 className="text-base font-bold text-white">No notes yet</h3>
-            <p className="text-xs text-zinc-400 max-w-md mx-auto">
+          <div className="momi-card rounded-2xl p-8 text-center space-y-3">
+            <Sparkles className="w-8 h-8 momi-gold mx-auto" />
+            <h3 className="font-display text-base font-bold momi-text">No Dispatches Yet</h3>
+            <p className="text-xs momi-muted max-w-md mx-auto">
               {searchQuery
                 ? 'No notes matched your search query.'
-                : 'Create your first note to see it stored live in your Supabase database.'}
+                : 'Publish your first studio note to see it live across your Supabase feed.'}
             </p>
             {!searchQuery && onOpenCreate && (
               <button
                 onClick={onOpenCreate}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-bold rounded-xl shadow-lg"
+                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 momi-btn-primary text-xs font-semibold rounded-xl"
               >
                 <Plus className="w-4 h-4" />
-                Create Your First Note
+                Create First Note
               </button>
             )}
           </div>
         ) : (
-          /* 2-Column Masonry Grid */
-          <div className="grid grid-cols-2 gap-3 md:gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 md:gap-5">
             {filteredNotes.map((note, index) => {
               const isTall = index % 3 === 0;
               const isVideo = Boolean(note.videoUrl);
@@ -407,9 +396,9 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                 <div
                   key={note.id}
                   onClick={() => onSelectNote(note)}
-                  className="bg-zinc-900/60 border border-zinc-800/80 rounded-2xl overflow-hidden cursor-pointer hover:border-zinc-700 transition-all group flex flex-col shadow-sm"
+                  className="momi-card rounded-2xl overflow-hidden cursor-pointer hover:border-[var(--momi-gold)] transition-all group flex flex-col"
                 >
-                  <div className={`relative w-full ${isTall ? 'h-72 md:h-96' : 'h-48 md:h-64'} bg-black overflow-hidden`}>
+                  <div className={`relative w-full ${isTall ? 'h-64 md:h-80' : 'h-48 md:h-60'} bg-black overflow-hidden`}>
                     {isVideo && playingVideoId === note.id ? (
                       <video
                         src={note.videoUrl}
@@ -423,17 +412,18 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                         <img
                           src={note.images?.[0] || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg'}
                           alt={note.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                           referrerPolicy="no-referrer"
                         />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent" />
                         {isVideo && (
-                          <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                          <div className="absolute inset-0 flex items-center justify-center">
                             <button
                               onClick={e => {
                                 e.stopPropagation();
                                 setPlayingVideoId(note.id);
                               }}
-                              className="w-12 h-12 rounded-full bg-[#FF2442] text-white flex items-center justify-center shadow-lg hover:scale-110 transition-transform"
+                              className="w-12 h-12 rounded-full momi-btn-primary flex items-center justify-center shadow-xl hover:scale-110 transition-transform"
                             >
                               <Play className="w-5 h-5 fill-white ml-0.5" />
                             </button>
@@ -443,23 +433,23 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                     )}
                   </div>
 
-                  <div className="p-3 flex flex-col justify-between flex-1">
-                    <h4 className="font-bold text-xs md:text-sm line-clamp-2 mb-2 leading-snug">
+                  <div className="p-3.5 flex flex-col justify-between flex-1">
+                    <h4 className="font-semibold text-xs md:text-sm line-clamp-2 mb-2.5 leading-snug momi-text">
                       {note.title}
                     </h4>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-zinc-800/60 mt-auto">
-                      <div className="flex items-center gap-2">
-                        <img src={note.author.avatar} alt={note.author.name} className="w-5 h-5 rounded-full object-cover" />
-                        <span className="text-[11px] opacity-80 truncate max-w-[90px] md:max-w-[120px]">{note.author.name}</span>
+                    <div className="flex items-center justify-between pt-2.5 border-t momi-border mt-auto">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <img src={note.author.avatar} alt={note.author.name} className="w-5 h-5 rounded-full object-cover shrink-0" />
+                        <span className="text-[11px] momi-muted truncate">{note.author.name}</span>
                       </div>
 
                       <button
                         onClick={e => handleLikeClick(e, note.id)}
-                        className="flex items-center gap-1 text-xs opacity-80 hover:text-[#FF2442] transition-colors"
+                        className="flex items-center gap-1 text-xs momi-muted hover:momi-accent transition-colors shrink-0"
                       >
-                        <Heart className={`w-4 h-4 ${note.isLiked ? 'fill-[#FF2442] text-[#FF2442]' : ''}`} />
-                        <span className="tabular-nums font-medium">{note.likes}</span>
+                        <Heart className={`w-4 h-4 ${note.isLiked ? 'fill-[#e11d48] text-[#e11d48]' : ''}`} />
+                        <span className="font-mono-tabular font-medium">{note.likes}</span>
                       </button>
                     </div>
                   </div>
@@ -472,36 +462,37 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
 
       {/* Product Detail Modal */}
       {activeProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="relative w-full max-w-lg bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-5 sm:p-6">
             <button
               onClick={() => setActiveProduct(null)}
-              className="absolute top-4 right-4 w-9 h-9 rounded-full bg-zinc-800 flex items-center justify-center hover:bg-zinc-700"
+              aria-label="Close product modal"
+              className="absolute top-4 right-4 w-9 h-9 rounded-xl momi-btn-secondary flex items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>
             <img
               src={activeProduct.imageUrl}
               alt={activeProduct.name}
-              className="w-full h-60 object-cover rounded-2xl mb-4"
+              className="w-full h-60 object-cover rounded-xl mb-4"
               referrerPolicy="no-referrer"
             />
             <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="px-2.5 py-1 bg-zinc-800 rounded-full text-[10px] font-semibold text-zinc-300">
+              <span className="text-[10px] uppercase tracking-[0.18em] momi-gold font-semibold">
                 {activeProduct.category}
               </span>
-              <div className="flex items-center gap-1 text-amber-400 text-xs font-bold">
-                <Star className="w-3.5 h-3.5 fill-amber-400" />
+              <div className="flex items-center gap-1 momi-gold text-xs font-semibold font-mono-tabular">
+                <Star className="w-3.5 h-3.5 fill-current" />
                 <span>{activeProduct.rating.toFixed(1)}</span>
               </div>
             </div>
-            <h3 className="text-lg font-bold mb-2">{activeProduct.name}</h3>
-            <p className="text-xs text-zinc-400 mb-5">{activeProduct.description}</p>
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-2xl font-black text-[#FF2442]">${activeProduct.price.toFixed(2)}</span>
+            <h3 className="font-display text-lg font-bold mb-2 momi-text">{activeProduct.name}</h3>
+            <p className="text-xs momi-muted mb-5 leading-relaxed">{activeProduct.description}</p>
+            <div className="flex items-center justify-between pt-3 border-t momi-border">
+              <div className="font-mono-tabular">
+                <span className="text-xl font-bold momi-gold">${activeProduct.price.toFixed(2)}</span>
                 {activeProduct.oldPrice > activeProduct.price && (
-                  <span className="text-xs text-zinc-500 line-through ml-2">${activeProduct.oldPrice.toFixed(2)}</span>
+                  <span className="text-xs momi-muted line-through ml-2">${activeProduct.oldPrice.toFixed(2)}</span>
                 )}
               </div>
               <button
@@ -509,7 +500,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                   handleAddToCart(activeProduct);
                   setActiveProduct(null);
                 }}
-                className="px-6 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-semibold rounded-xl shadow"
+                className="min-h-[44px] px-6 py-2.5 momi-btn-primary text-xs font-semibold rounded-xl"
               >
                 {currentUser ? 'Add to Cart' : 'Sign In to Buy'}
               </button>

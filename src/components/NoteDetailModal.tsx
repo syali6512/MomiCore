@@ -99,16 +99,17 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-0 md:p-6">
-      <div className="relative w-full max-w-5xl h-full md:h-[88vh] bg-zinc-950 border border-zinc-800 rounded-none md:rounded-3xl flex flex-col md:flex-row overflow-hidden shadow-2xl text-white">
+      <div className="relative w-full max-w-5xl h-[100dvh] md:h-[88dvh] momi-modal rounded-none md:rounded-2xl flex flex-col md:flex-row overflow-hidden">
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 z-20 w-10 h-10 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center hover:bg-black/80 transition-colors"
+          aria-label="Close detail view"
+          className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 w-10 h-10 rounded-xl bg-black/65 backdrop-blur-md flex items-center justify-center hover:bg-black/85 text-white transition-colors"
         >
-          <X className="w-5 h-5 text-white" />
+          <X className="w-5 h-5" />
         </button>
 
         {/* Left: Media Gallery */}
-        <div className="w-full md:w-3/5 bg-black flex items-center justify-center relative overflow-hidden group">
+        <div className="w-full h-52 sm:h-72 md:h-full md:w-3/5 bg-black flex items-center justify-center relative overflow-hidden shrink-0">
           {currentNote.images && currentNote.images.length > 0 ? (
             <img
               src={currentNote.images[0]}
@@ -119,102 +120,97 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
           ) : currentNote.videoUrl ? (
             <video src={currentNote.videoUrl} controls autoPlay className="w-full h-full object-contain" />
           ) : (
-            <div className="w-full h-full bg-zinc-900 flex items-center justify-center text-zinc-500">No Media</div>
+            <div className="w-full h-full bg-zinc-950 flex items-center justify-center momi-muted">No Media</div>
           )}
         </div>
 
         {/* Right: Info & Comments */}
-        <div className="w-full md:w-2/5 flex flex-col bg-zinc-950 border-t md:border-t-0 md:border-l border-zinc-800 h-full">
-          {/* Author Header */}
-          <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <img src={currentNote.author.avatar} alt={currentNote.author.name} className="w-10 h-10 rounded-full object-cover border border-[#FF2442]" />
-              <div>
-                <h4 className="font-bold text-sm">{currentNote.author.name}</h4>
-                <p className="text-xs text-zinc-400">@{currentNote.author.username}</p>
+        <div className="w-full md:w-2/5 flex-1 min-h-0 flex flex-col border-t md:border-t-0 md:border-l momi-border md:h-full">
+          <div className="p-3.5 sm:p-4 border-b momi-border flex items-center justify-between min-w-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <img src={currentNote.author.avatar} alt={currentNote.author.name} className="w-10 h-10 rounded-full object-cover border momi-border-strong shrink-0" />
+              <div className="min-w-0">
+                <h4 className="font-semibold text-sm momi-text truncate">{currentNote.author.name}</h4>
+                <p className="text-xs momi-muted font-mono-tabular truncate">@{currentNote.author.username}</p>
               </div>
             </div>
           </div>
 
-          {/* Title & Content */}
-          <div className="p-4 border-b border-zinc-800 space-y-2 overflow-y-auto max-h-48">
-            <h3 className="font-bold text-base leading-snug">{currentNote.title}</h3>
-            <p className="text-sm text-zinc-300 leading-relaxed">{currentNote.content}</p>
+          <div className="p-3.5 sm:p-4 border-b momi-border space-y-2 overflow-y-auto max-h-40 md:max-h-48 shrink-0">
+            <h3 className="font-display font-bold text-base leading-snug momi-text break-words">{currentNote.title}</h3>
+            <p className="text-xs momi-muted leading-relaxed break-words">{currentNote.content}</p>
             <div className="flex flex-wrap gap-2 pt-1">
               {currentNote.tags?.map((tag, idx) => (
-                <span key={idx} className="text-xs text-[#FF2442] font-medium">{tag}</span>
+                <span key={idx} className="text-xs momi-gold font-medium break-all">{tag}</span>
               ))}
             </div>
-            <p className="text-[10px] text-zinc-500 pt-1">Stored on Supabase • MoMi</p>
           </div>
 
-          {/* Comments List */}
-          <div className="flex-1 p-4 overflow-y-auto space-y-4">
-            <h5 className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Comments ({comments.length})</h5>
+          <div className="flex-1 min-h-0 p-3.5 sm:p-4 overflow-y-auto space-y-4">
+            <h5 className="text-[10px] font-semibold momi-gold uppercase tracking-[0.2em]">Replies ({comments.length})</h5>
             {loadingComments ? (
-              <div className="flex items-center justify-center py-6 text-zinc-500 text-xs gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" /> Loading comments...
+              <div className="flex items-center justify-center py-6 momi-muted text-xs gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> Loading replies...
               </div>
             ) : comments.length === 0 ? (
-              <p className="text-xs text-zinc-500 py-4 text-center">No comments yet. Be the first to leave one!</p>
+              <p className="text-xs momi-muted py-4 text-center">No replies yet. Start the discussion below.</p>
             ) : (
               comments.map(c => (
-                <div key={c.id} className="flex items-start gap-3">
+                <div key={c.id} className="flex items-start gap-3 min-w-0">
                   <img src={c.avatar} alt={c.name} className="w-8 h-8 rounded-full object-cover shrink-0" />
-                  <div className="flex-1 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-zinc-200">{c.name}</span>
-                      <span className="text-[10px] text-zinc-500">
+                  <div className="flex-1 min-w-0 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold momi-text truncate">{c.name}</span>
+                      <span className="text-[10px] momi-muted font-mono-tabular shrink-0">
                         {new Date(c.createdAt).toLocaleDateString()}
                       </span>
                     </div>
-                    <p className="text-zinc-300 mt-1">{c.text}</p>
+                    <p className="momi-muted mt-1 break-words">{c.text}</p>
                   </div>
                 </div>
               ))
             )}
           </div>
 
-          {/* Action Bar & Comment Input */}
-          <div className="p-4 border-t border-zinc-800 bg-zinc-900/50 space-y-3">
+          <div className="p-4 border-t momi-border momi-surface-elevated space-y-3">
             <div className="flex items-center justify-between px-2 relative">
               <button
                 onClick={handleLike}
-                className="flex items-center gap-1.5 text-sm font-semibold hover:text-[#FF2442] transition-colors"
+                className="flex items-center gap-1.5 text-sm font-semibold momi-text hover:opacity-80 transition-opacity"
               >
-                <Heart className={`w-5 h-5 ${currentNote.isLiked ? 'fill-[#FF2442] text-[#FF2442]' : 'text-zinc-300'}`} />
-                <span>{currentNote.likes}</span>
+                <Heart className={`w-5 h-5 ${currentNote.isLiked ? 'fill-[#e11d48] text-[#e11d48]' : ''}`} />
+                <span className="font-mono-tabular">{currentNote.likes}</span>
               </button>
 
               <button
                 onClick={handleSave}
-                className="flex items-center gap-1.5 text-sm font-semibold hover:text-amber-400 transition-colors"
+                className="flex items-center gap-1.5 text-sm font-semibold momi-text hover:opacity-80 transition-opacity"
               >
-                <Bookmark className={`w-5 h-5 ${currentNote.isSaved ? 'fill-amber-400 text-amber-400' : 'text-zinc-300'}`} />
-                <span>{currentNote.saves}</span>
+                <Bookmark className={`w-5 h-5 ${currentNote.isSaved ? 'fill-amber-400 text-amber-400' : ''}`} />
+                <span className="font-mono-tabular">{currentNote.saves}</span>
               </button>
 
-              <button className="flex items-center gap-1.5 text-sm font-semibold text-zinc-300">
+              <button className="flex items-center gap-1.5 text-sm font-semibold momi-muted">
                 <MessageCircle className="w-5 h-5" />
-                <span>{comments.length}</span>
+                <span className="font-mono-tabular">{comments.length}</span>
               </button>
 
               <button
                 onClick={handleShare}
-                className="p-2 hover:bg-zinc-800 rounded-full text-zinc-300 hover:text-white transition-colors flex items-center gap-1 relative"
+                className="p-2 rounded-xl momi-btn-secondary flex items-center gap-1 relative"
                 title="Share Note"
               >
-                {copied ? <Check className="w-5 h-5 text-emerald-400" /> : <Share2 className="w-5 h-5" />}
+                {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
                 {copied && (
-                  <span className="absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 bg-emerald-600 text-white text-[10px] rounded-md shadow whitespace-nowrap">
-                    Link Copied!
+                  <span className="absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 bg-emerald-700 text-white text-[10px] rounded shadow whitespace-nowrap">
+                    Copied
                   </span>
                 )}
               </button>
             </div>
 
             {commentError && (
-              <div className="p-2.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-300 text-xs">
+              <div className="p-2.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-400 text-xs">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{commentError}</span>
               </div>
@@ -226,13 +222,13 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
                   type="text"
                   value={commentText}
                   onChange={e => setCommentText(e.target.value)}
-                  placeholder="Leave a friendly comment..."
-                  className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  placeholder="Write a reply..."
+                  className="flex-1 momi-input rounded-xl px-4 py-2.5 text-xs"
                 />
                 <button
                   type="submit"
                   disabled={submittingComment}
-                  className="p-2.5 bg-[#FF2442] hover:bg-[#e01d3a] text-white rounded-xl shadow transition-all disabled:opacity-50"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center momi-btn-primary rounded-xl disabled:opacity-50"
                 >
                   {submittingComment ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 </button>

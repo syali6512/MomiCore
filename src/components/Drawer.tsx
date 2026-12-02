@@ -43,31 +43,35 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
     { label: 'Community Guidelines', icon: ShieldCheck, view: 'guidelines' },
     { label: 'Scan QR Code', icon: QrCode, view: 'scan' },
     { label: 'Help & Feedback', icon: HelpCircle, view: 'help' },
-    { label: 'Settings & APK', icon: Settings, view: 'settings' },
+    { label: 'Settings & Distribution', icon: Settings, view: 'settings' },
   ];
 
   return (
     <div className="fixed inset-0 z-50 flex">
-      <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+      <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
 
-      <div className="relative w-80 max-w-[85vw] bg-zinc-950 border-r border-zinc-800 h-full flex flex-col z-10 text-white shadow-2xl p-6 overflow-y-auto">
-        <div className="flex items-center justify-between pb-6 border-b border-zinc-800">
+      <div className="relative w-80 max-w-[85vw] momi-modal border-r h-full flex flex-col z-10 p-6 overflow-y-auto">
+        <div className="flex items-center justify-between pb-5 border-b momi-border">
           {currentUser ? (
-            <div className="flex items-center gap-3">
-              <img src={currentUser.avatar} alt={currentUser.name} className="w-12 h-12 rounded-full object-cover border border-[#FF2442]" />
-              <div>
-                <h3 className="font-bold text-sm truncate max-w-[150px]">{currentUser.name}</h3>
-                <p className="text-xs text-zinc-400">@{currentUser.username}</p>
+            <div className="flex items-center gap-3 min-w-0">
+              <img src={currentUser.avatar} alt={currentUser.name} className="w-12 h-12 rounded-xl object-cover border momi-border-strong shrink-0" />
+              <div className="min-w-0">
+                <h3 className="font-display font-bold text-sm truncate momi-text">{currentUser.name}</h3>
+                <p className="text-xs momi-gold font-mono-tabular truncate">@{currentUser.username}</p>
               </div>
             </div>
           ) : (
             <div>
-              <h3 className="font-bold text-sm">Guest Visitor</h3>
-              <p className="text-xs text-zinc-400">Sign in to connect Supabase</p>
+              <h3 className="font-display font-bold text-sm momi-text">Guest Visitor</h3>
+              <p className="text-xs momi-muted">Sign in to connect Supabase</p>
             </div>
           )}
-          <button onClick={onClose} className="p-2 hover:bg-zinc-800 rounded-full">
-            <X className="w-5 h-5 text-zinc-400" />
+          <button
+            onClick={onClose}
+            aria-label="Close drawer"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center momi-btn-secondary rounded-xl shrink-0"
+          >
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -78,10 +82,10 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
                 onNavigate('admin');
                 onClose();
               }}
-              className="w-full py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white font-bold rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-[#FF2442]/30 transition-all"
+              className="w-full min-h-[44px] py-3 momi-btn-primary font-semibold rounded-xl flex items-center justify-center gap-2 transition-all text-xs tracking-wide"
             >
-              <ShieldAlert className="w-5 h-5" />
-              Admin Dashboard
+              <ShieldAlert className="w-4 h-4" />
+              Admin Console
             </button>
           </div>
         )}
@@ -96,23 +100,23 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
                   onNavigate(item.view);
                   onClose();
                 }}
-                className="w-full flex items-center gap-4 px-4 py-3 rounded-xl hover:bg-zinc-900 text-zinc-300 hover:text-white transition-colors text-sm font-medium"
+                className="w-full min-h-[44px] flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl hover:bg-white/5 momi-text transition-colors text-xs font-medium text-left"
               >
-                <Icon className="w-5 h-5 text-[#FF2442]" />
+                <Icon className="w-4 h-4 momi-gold shrink-0" />
                 <span>{item.label}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="pt-4 border-t border-zinc-800">
+        <div className="pt-4 border-t momi-border">
           {currentUser ? (
             <button
               onClick={() => {
                 onLogout();
                 onClose();
               }}
-              className="w-full py-3 bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-red-400 rounded-xl flex items-center justify-center gap-2 font-medium text-sm transition-colors"
+              className="w-full min-h-[44px] py-3 momi-btn-secondary hover:text-red-400 rounded-xl flex items-center justify-center gap-2 font-semibold text-xs transition-colors"
             >
               <LogOut className="w-4 h-4" />
               Sign Out
@@ -123,7 +127,7 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
                 onOpenAuth();
                 onClose();
               }}
-              className="w-full py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white rounded-xl flex items-center justify-center gap-2 font-semibold text-sm transition-colors"
+              className="w-full min-h-[44px] py-3 momi-btn-primary rounded-xl flex items-center justify-center gap-2 font-semibold text-xs transition-colors"
             >
               <LogIn className="w-4 h-4" />
               Sign In

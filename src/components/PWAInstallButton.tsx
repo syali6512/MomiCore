@@ -1,33 +1,51 @@
 import React, { useEffect, useState } from 'react';
-import { Download, CheckCircle2, Smartphone } from 'lucide-react';
+import { Download, Smartphone } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+export function isInstalledOrNativeApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const win = window as unknown as {
+    Capacitor?: { isNativePlatform?: () => boolean };
+    navigator: Navigator & { standalone?: boolean };
+  };
+  if (win.Capacitor?.isNativePlatform?.()) return true;
+  if (window.matchMedia('(display-mode: standalone)').matches) return true;
+  if (win.navigator.standalone === true) return true;
+  if (document.referrer?.startsWith('android-app://')) return true;
+  const ua = window.navigator.userAgent || '';
+  if (/\bwv\b|Capacitor/i.test(ua)) return true;
+  return false;
+}
+
 export const PWAInstallButton: React.FC<{ className?: string }> = ({ className = '' }) => {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [hideBanner, setHideBanner] = useState(true);
   const [isIOS, setIsIOS] = useState(false);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
 
   useEffect(() => {
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(isStandalone);
+    if (isInstalledOrNativeApp()) {
+      setHideBanner(true);
+      return;
+    }
 
     const userAgent = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(userAgent));
+    const iosBrowser = /iphone|ipad|ipod/.test(userAgent);
+    setIsIOS(iosBrowser);
+    setHideBanner(!iosBrowser);
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
+      setHideBanner(false);
     };
 
     const handleAppInstalled = () => {
-      setIsInstalled(true);
+      setHideBanner(true);
       setDeferredPrompt(null);
     };
 
@@ -40,62 +58,49 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
     };
   }, []);
 
+  if (hideBanner) {
+    return null;
+  }
+
   const handleInstall = async () => {
     if (deferredPrompt) {
       await deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
       if (outcome === 'accepted') {
-        setIsInstalled(true);
+        setHideBanner(true);
         setDeferredPrompt(null);
       }
-    } else {
+    } else if (isIOS) {
       setShowInstallGuide(true);
     }
   };
-
-  if (isInstalled) {
-    return (
-      <div className={`flex items-center justify-center gap-2 py-3 px-6 bg-zinc-900 border border-zinc-800 rounded-2xl text-emerald-400 text-xs font-bold ${className}`}>
-        <CheckCircle2 className="w-4 h-4" />
-        <span>App Installed ✓</span>
-      </div>
-    );
-  }
 
   return (
     <>
       <button
         onClick={handleInstall}
-        className={`w-full py-3 px-6 bg-[#FF2442] hover:bg-[#e01d3a] text-white font-bold text-xs rounded-2xl shadow-lg shadow-[#FF2442]/30 flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${className}`}
+        className={`w-full min-h-[44px] py-3 px-6 momi-btn-primary font-semibold text-xs tracking-wide rounded-xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${className}`}
       >
         <Download className="w-4 h-4" />
-        <span>Install Momi App</span>
+        <span>Add Web App to Home Screen</span>
       </button>
 
       {showInstallGuide && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-3xl p-6 text-white shadow-2xl">
+          <div className="w-full max-w-sm momi-modal rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-3">
-              <Smartphone className="w-5 h-5 text-[#FF2442]" />
-              <h3 className="text-lg font-bold">
-                {isIOS ? 'Install MoMi on iOS' : 'Install MoMi App'}
-              </h3>
+              <Smartphone className="w-5 h-5 momi-gold" />
+              <h3 className="font-display text-lg font-bold">Install MoMi on iOS</h3>
             </div>
-            {isIOS ? (
-              <p className="text-xs text-zinc-300 mb-4 leading-relaxed">
-                1. Tap the <strong>Share</strong> button in Safari toolbar.<br />
-                2. Scroll down and tap <strong>Add to Home Screen</strong>.
-              </p>
-            ) : (
-              <p className="text-xs text-zinc-300 mb-4 leading-relaxed">
-                Open your browser menu (<strong>⋮</strong>) and tap <strong>Install App</strong> or <strong>Add to Home Screen</strong>, or use the GitHub Actions Android APK workflow in Settings.
-              </p>
-            )}
+            <p className="text-xs momi-muted mb-5 leading-relaxed">
+              1. Tap the <strong className="momi-text">Share</strong> icon in Safari.<br />
+              2. Select <strong className="momi-text">Add to Home Screen</strong>.
+            </p>
             <button
               onClick={() => setShowInstallGuide(false)}
-              className="w-full py-3 bg-[#FF2442] text-xs font-semibold rounded-xl"
+              className="w-full min-h-[44px] py-3 momi-btn-primary text-xs font-semibold rounded-xl"
             >
-              Got it
+              Close
             </button>
           </div>
         </div>

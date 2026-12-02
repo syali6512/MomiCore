@@ -69,14 +69,16 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
 
   if (!currentUser) {
     return (
-      <div className="w-full max-w-3xl mx-auto px-4 pb-24 pt-6 text-white">
-        <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-10 text-center space-y-4">
-          <MessageCircle className="w-10 h-10 text-[#FF2442] mx-auto" />
-          <h3 className="text-lg font-bold">Sign in to access Messages & Notifications</h3>
-          <p className="text-xs text-zinc-400">Your direct messages and notifications are protected by Supabase Row-Level Security.</p>
+      <div className="w-full max-w-3xl mx-auto px-3 sm:px-4 pb-24 pt-6 overflow-x-clip">
+        <div className="momi-hero rounded-2xl p-6 sm:p-10 text-center space-y-4">
+          <MessageCircle className="w-10 h-10 momi-gold mx-auto" />
+          <h3 className="font-display text-lg font-bold momi-text">Sign in for Communications &amp; Alerts</h3>
+          <p className="text-xs momi-muted max-w-md mx-auto">
+            Direct messages and activity alerts are protected by Supabase Row-Level Security.
+          </p>
           <button
             onClick={onRequireAuth}
-            className="px-6 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-bold rounded-xl"
+            className="min-h-[44px] px-6 py-3 momi-btn-primary text-xs font-semibold rounded-xl"
           >
             Sign In
           </button>
@@ -90,142 +92,146 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
   const commentsCount = notifications.filter(n => (n.type === 'comment' || n.type === 'system') && !n.read).length;
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 pb-24 pt-2 text-white">
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pb-24 pt-4 space-y-6 overflow-x-clip">
       {/* Header Tabs */}
-      <div className="flex items-center justify-between mb-6 border-b border-zinc-800 pb-3">
-        <div className="flex items-center gap-6">
-          <button
-            onClick={() => setActiveTab('notifications')}
-            className={`text-sm font-semibold transition-colors pb-1 border-b-2 ${activeTab === 'notifications' ? 'text-white border-[#FF2442]' : 'text-zinc-400 border-transparent hover:text-white'}`}
-          >
-            Notifications ({notifications.filter(n => !n.read).length})
-          </button>
-          <button
-            onClick={() => setActiveTab('dms')}
-            className={`text-sm font-semibold transition-colors pb-1 border-b-2 ${activeTab === 'dms' ? 'text-white border-[#FF2442]' : 'text-zinc-400 border-transparent hover:text-white'}`}
-          >
-            Direct Messages ({contacts.length})
-          </button>
-        </div>
+      <div className="flex items-center gap-5 sm:gap-8 border-b momi-border pb-3 overflow-x-auto max-w-full">
+        <button
+          onClick={() => setActiveTab('notifications')}
+          className={`min-h-[40px] text-sm font-semibold transition-colors pb-1 border-b-2 whitespace-nowrap shrink-0 ${
+            activeTab === 'notifications'
+              ? 'momi-text border-[var(--momi-gold)]'
+              : 'momi-muted border-transparent hover:opacity-90'
+          }`}
+        >
+          Alerts ({notifications.filter(n => !n.read).length})
+        </button>
+        <button
+          onClick={() => setActiveTab('dms')}
+          className={`min-h-[40px] text-sm font-semibold transition-colors pb-1 border-b-2 whitespace-nowrap ${
+            activeTab === 'dms'
+              ? 'momi-text border-[var(--momi-gold)]'
+              : 'momi-muted border-transparent hover:opacity-90'
+          }`}
+        >
+          Direct Messages ({contacts.length})
+        </button>
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-16 text-zinc-400 text-xs gap-2">
-          <Loader2 className="w-5 h-5 animate-spin text-[#FF2442]" />
+        <div className="flex items-center justify-center py-16 momi-muted text-xs gap-2">
+          <Loader2 className="w-5 h-5 animate-spin momi-gold" />
           <span>Syncing messages from Supabase...</span>
         </div>
       ) : activeTab === 'notifications' ? (
-        <div className="space-y-4 max-w-3xl mx-auto">
-          {/* Notification Categories */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#FF2442]/20 flex items-center justify-center text-[#FF2442]">
-                <Heart className="w-5 h-5 fill-[#FF2442]" />
+        <div className="space-y-5 max-w-3xl mx-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="momi-card rounded-2xl p-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/15 flex items-center justify-center text-rose-400 shrink-0">
+                <Heart className="w-5 h-5 fill-current" />
               </div>
               <div>
-                <h4 className="font-bold text-xs">Likes & Saves</h4>
-                <p className="text-[10px] text-zinc-400">{likesCount} unread</p>
+                <h4 className="font-semibold text-xs momi-text">Likes &amp; Saves</h4>
+                <p className="text-[11px] momi-muted font-mono-tabular">{likesCount} unread</p>
               </div>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-500/20 flex items-center justify-center text-blue-400">
+            <div className="momi-card rounded-2xl p-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-sky-500/15 flex items-center justify-center text-sky-400 shrink-0">
                 <UserPlus className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="font-bold text-xs">Followers</h4>
-                <p className="text-[10px] text-zinc-400">{followsCount} unread</p>
+                <h4 className="font-semibold text-xs momi-text">Followers</h4>
+                <p className="text-[11px] momi-muted font-mono-tabular">{followsCount} unread</p>
               </div>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-purple-500/20 flex items-center justify-center text-purple-400">
+            <div className="momi-card rounded-2xl p-4 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center momi-gold shrink-0">
                 <Bell className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="font-bold text-xs">System & Alerts</h4>
-                <p className="text-[10px] text-zinc-400">{commentsCount} unread</p>
+                <h4 className="font-semibold text-xs momi-text">System Notices</h4>
+                <p className="text-[11px] momi-muted font-mono-tabular">{commentsCount} unread</p>
               </div>
             </div>
           </div>
 
-          {/* Real Activity List */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 space-y-3">
-            <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">Your Notifications</h4>
+          <div className="momi-card rounded-2xl p-5 space-y-3">
+            <h4 className="text-[10px] font-semibold momi-gold uppercase tracking-[0.2em] mb-2">Dispatches &amp; Activity</h4>
 
             {notifications.length === 0 ? (
-              <p className="text-xs text-zinc-500 text-center py-8">
-                No notifications yet. Deposit approvals and activity alerts will appear here automatically.
+              <p className="text-xs momi-muted text-center py-8">
+                No notifications yet. Deposit approvals and match alerts appear here automatically.
               </p>
             ) : (
               notifications.map(n => (
                 <div
                   key={n.id}
                   onClick={() => !n.read && handleMarkRead(n.id)}
-                  className={`flex items-center justify-between p-3 bg-zinc-950 border rounded-2xl cursor-pointer transition-colors ${
-                    n.read ? 'border-zinc-800 opacity-75' : 'border-[#FF2442]/40'
+                  className={`flex items-center justify-between gap-2 p-3 sm:p-3.5 momi-surface-elevated rounded-xl cursor-pointer transition-colors min-w-0 ${
+                    n.read ? 'opacity-70' : 'border-[var(--momi-gold)]'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     {n.avatar ? (
-                      <img src={n.avatar} alt={n.title} className="w-10 h-10 rounded-full object-cover" />
+                      <img src={n.avatar} alt={n.title} className="w-10 h-10 rounded-full object-cover shrink-0" />
                     ) : (
-                      <div className="w-10 h-10 rounded-full bg-[#FF2442]/20 text-[#FF2442] flex items-center justify-center">
+                      <div className="w-10 h-10 rounded-full momi-surface flex items-center justify-center momi-gold shrink-0">
                         <Bell className="w-4 h-4" />
                       </div>
                     )}
-                    <div>
-                      <h4 className="font-bold text-xs">{n.title}</h4>
-                      <p className="text-[10px] text-zinc-400">{n.description}</p>
+                    <div className="min-w-0 flex-1">
+                      <h4 className="font-semibold text-xs momi-text truncate">{n.title}</h4>
+                      <p className="text-[11px] momi-muted break-words">{n.description}</p>
                     </div>
                   </div>
-                  <span className="text-[10px] text-zinc-500">{new Date(n.time).toLocaleDateString()}</span>
+                  <span className="text-[10px] momi-muted font-mono-tabular shrink-0">
+                    {new Date(n.time).toLocaleDateString()}
+                  </span>
                 </div>
               ))
             )}
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-5xl mx-auto h-[65vh]">
-          {/* User List */}
-          <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 overflow-y-auto space-y-2">
-            <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-3">Chats</h4>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-5xl mx-auto md:min-h-[65vh]">
+          <div className="momi-card rounded-2xl p-4 overflow-y-auto space-y-2 max-h-56 md:max-h-none min-w-0">
+            <h4 className="text-[10px] font-semibold momi-gold uppercase tracking-[0.2em] mb-3">Members</h4>
             {contacts.length === 0 ? (
-              <p className="text-xs text-zinc-500 text-center py-6">No other registered users yet.</p>
+              <p className="text-xs momi-muted text-center py-6">No other registered members yet.</p>
             ) : (
               contacts.map(u => (
                 <div
                   key={u.id}
                   onClick={() => setSelectedChatUser(u)}
-                  className={`flex items-center gap-3 p-3 rounded-2xl cursor-pointer transition-all ${
+                  className={`flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-all min-w-0 ${
                     selectedChatUser?.id === u.id
-                      ? 'bg-[#FF2442]/20 border border-[#FF2442]/50'
-                      : 'bg-zinc-950 border border-zinc-800 hover:border-zinc-700'
+                      ? 'momi-hero'
+                      : 'momi-surface-elevated hover:border-[var(--momi-gold)]'
                   }`}
                 >
-                  <img src={u.avatar} alt={u.name} className="w-11 h-11 rounded-full object-cover" />
+                  <img src={u.avatar} alt={u.name} className="w-10 h-10 rounded-full object-cover shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <h4 className="font-bold text-xs truncate">{u.name}</h4>
-                    <p className="text-[10px] text-zinc-400 truncate">@{u.username}</p>
+                    <h4 className="font-semibold text-xs truncate momi-text">{u.name}</h4>
+                    <p className="text-[10px] momi-muted truncate font-mono-tabular">@{u.username}</p>
                   </div>
                 </div>
               ))
             )}
           </div>
 
-          {/* Active Chat Window */}
-          <div className="md:col-span-2 bg-zinc-900 border border-zinc-800 rounded-3xl flex flex-col overflow-hidden">
+          <div className="md:col-span-2 momi-card rounded-2xl flex flex-col overflow-hidden min-h-[380px] md:min-h-[65vh] min-w-0">
             {selectedChatUser ? (
               <>
-                <div className="p-4 border-b border-zinc-800 flex items-center gap-3 bg-zinc-950">
-                  <img src={selectedChatUser.avatar} alt={selectedChatUser.name} className="w-10 h-10 rounded-full object-cover" />
-                  <div>
-                    <h4 className="font-bold text-xs">{selectedChatUser.name}</h4>
-                    <p className="text-[10px] text-zinc-400">@{selectedChatUser.username}</p>
+                <div className="p-3.5 sm:p-4 border-b momi-border flex items-center gap-3 momi-surface-elevated min-w-0">
+                  <img src={selectedChatUser.avatar} alt={selectedChatUser.name} className="w-10 h-10 rounded-full object-cover shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <h4 className="font-semibold text-xs momi-text truncate">{selectedChatUser.name}</h4>
+                    <p className="text-[10px] momi-muted font-mono-tabular truncate">@{selectedChatUser.username}</p>
                   </div>
                 </div>
 
-                <div className="flex-1 p-4 overflow-y-auto space-y-3">
+                <div className="flex-1 p-3.5 sm:p-4 overflow-y-auto space-y-3">
                   {messages
                     .filter(
                       m =>
@@ -236,8 +242,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
                       const isMe = m.senderId === currentUser.id;
                       return (
                         <div key={m.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
-                          <div className={`max-w-[70%] p-3 rounded-2xl text-xs ${isMe ? 'bg-[#FF2442] text-white' : 'bg-zinc-800 text-zinc-200'}`}>
-                            <p>{m.text}</p>
+                          <div
+                            className={`max-w-[82%] sm:max-w-[75%] p-3 rounded-xl text-xs break-words ${
+                              isMe ? 'momi-btn-primary' : 'momi-surface-elevated momi-text'
+                            }`}
+                          >
+                            <p className="break-words">{m.text}</p>
                           </div>
                         </div>
                       );
@@ -245,33 +255,33 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
                 </div>
 
                 {errorMsg && (
-                  <div className="mx-3 mt-2 p-2.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-300 text-xs">
+                  <div className="mx-3 mt-2 p-2.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-400 text-xs">
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{errorMsg}</span>
                   </div>
                 )}
 
-                <form onSubmit={handleSendDm} className="p-3 border-t border-zinc-800 bg-zinc-950 flex items-center gap-2">
+                <form onSubmit={handleSendDm} className="p-3 border-t momi-border momi-surface-elevated flex items-center gap-2">
                   <input
                     type="text"
                     value={dmText}
                     onChange={e => setDmText(e.target.value)}
                     placeholder={`Message ${selectedChatUser.name}...`}
-                    className="flex-1 bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                    className="flex-1 momi-input rounded-xl px-4 py-2.5 text-xs"
                   />
                   <button
                     type="submit"
                     disabled={sending}
-                    className="p-2.5 bg-[#FF2442] hover:bg-[#e01d3a] text-white rounded-xl shadow disabled:opacity-50"
+                    className="min-h-[42px] min-w-[42px] flex items-center justify-center momi-btn-primary rounded-xl disabled:opacity-50"
                   >
                     <Send className="w-4 h-4" />
                   </button>
                 </form>
               </>
             ) : (
-              <div className="flex-1 flex flex-col items-center justify-center text-zinc-500 p-6 text-center">
-                <MessageCircle className="w-12 h-12 mb-2 text-zinc-700" />
-                <p className="text-xs">Select a chat conversation from the left to start messaging.</p>
+              <div className="flex-1 flex flex-col items-center justify-center momi-muted p-6 text-center">
+                <MessageCircle className="w-12 h-12 mb-2 opacity-40" />
+                <p className="text-xs">Select a member conversation from the left to begin messaging.</p>
               </div>
             )}
           </div>

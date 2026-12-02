@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, lazy, Suspense, useRef } from 'react';
 import { User, Note, Product } from './types';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { supabaseService } from './services/supabaseService';
@@ -15,6 +15,7 @@ const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ d
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
 const SettingsView = lazy(() => import('./components/SettingsView').then(m => ({ default: m.SettingsView })));
 const VideosChannelsView = lazy(() => import('./components/VideosChannelsView').then(m => ({ default: m.VideosChannelsView })));
+
 import {
   Menu,
   Home as HomeIcon,
@@ -24,16 +25,72 @@ import {
   MessageCircle,
   User as UserIcon,
   Coins,
-  Sun,
-  Moon,
-  Sparkles,
-  Gem,
   AlertTriangle,
   LogIn,
   Tv,
+  Palette,
+  Check,
 } from 'lucide-react';
 
-type ThemeMode = 'dark' | 'light' | 'emerald' | 'emerald_maroon';
+export type ThemeMode = 'obsidian' | 'crimson_jade' | 'aurelian_emerald' | 'astral_nocturne' | 'ivory_marble';
+
+interface ThemeOption {
+  id: ThemeMode;
+  name: string;
+  subtitle: string;
+  swatch: string;
+  metaColor: string;
+}
+
+const THEME_OPTIONS: ThemeOption[] = [
+  {
+    id: 'obsidian',
+    name: 'Obsidian Noir',
+    subtitle: 'Noir velvet & crimson gold',
+    swatch: 'linear-gradient(135deg, #07070a 0%, #9f1239 55%, #d4af37 100%)',
+    metaColor: '#07070a',
+  },
+  {
+    id: 'crimson_jade',
+    name: 'Crimson & Jade',
+    subtitle: 'Deep garnet, jade & champagne',
+    swatch: 'linear-gradient(135deg, #4c0519 0%, #064e3b 52%, #e2b857 100%)',
+    metaColor: '#1d050c',
+  },
+  {
+    id: 'aurelian_emerald',
+    name: 'Aurelian Emerald',
+    subtitle: 'Royal forest & burnished gold',
+    swatch: 'linear-gradient(135deg, #022c22 0%, #059669 52%, #d4af37 100%)',
+    metaColor: '#021812',
+  },
+  {
+    id: 'astral_nocturne',
+    name: 'Astral Nocturne',
+    subtitle: 'Abyssal sapphire & platinum',
+    swatch: 'linear-gradient(135deg, #080d24 0%, #4338ca 55%, #38bdf8 100%)',
+    metaColor: '#050816',
+  },
+  {
+    id: 'ivory_marble',
+    name: 'Ivory Sanctuary',
+    subtitle: 'Architectural limestone daylight',
+    swatch: 'linear-gradient(135deg, #f7f4ee 0%, #d6cfc2 55%, #a6162e 100%)',
+    metaColor: '#f7f4ee',
+  },
+];
+
+function getInitialTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem('momi_theme') as ThemeMode | null;
+    if (saved && THEME_OPTIONS.some(t => t.id === saved)) {
+      return saved;
+    }
+  } catch {
+    // Ignore storage errors in locked WebViews
+  }
+  return 'crimson_jade';
+}
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -42,13 +99,41 @@ export default function App() {
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState<boolean>(true);
   const [productsError, setProductsError] = useState<string | null>(null);
-  const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
+  const themeMenuRef = useRef<HTMLDivElement>(null);
 
   // Modals
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    const activeTheme = THEME_OPTIONS.find(t => t.id === theme);
+    if (activeTheme) {
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', activeTheme.metaColor);
+    }
+    try {
+      window.localStorage.setItem('momi_theme', theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+        setIsThemeMenuOpen(false);
+      }
+    };
+    if (isThemeMenuOpen) {
+      document.addEventListener('mousedown', handleOutsideClick);
+    }
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isThemeMenuOpen]);
 
   const loadProducts = useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -114,33 +199,7 @@ export default function App() {
     };
   }, [handleRefresh, loadProducts]);
 
-  const cycleTheme = () => {
-    if (theme === 'dark') setTheme('light');
-    else if (theme === 'light') setTheme('emerald');
-    else if (theme === 'emerald') setTheme('emerald_maroon');
-    else setTheme('dark');
-  };
-
-  const getThemeClasses = () => {
-    if (theme === 'light') return 'bg-gradient-to-br from-zinc-100 via-zinc-200 to-zinc-300 text-zinc-900';
-    if (theme === 'emerald') return 'bg-gradient-to-br from-[#022c22] via-[#064e3b] to-[#111827] text-emerald-100';
-    if (theme === 'emerald_maroon') return 'bg-gradient-to-br from-[#450a0a] via-[#064e3b] to-[#18181b] text-amber-100';
-    return 'bg-gradient-to-br from-black via-zinc-950 to-zinc-900 text-white';
-  };
-
-  const getHeaderClasses = () => {
-    if (theme === 'light') return 'bg-white/90 border-zinc-200 text-zinc-900';
-    if (theme === 'emerald') return 'bg-[#064e3b]/90 border-emerald-700/50 text-emerald-100 shadow-lg shadow-amber-500/5';
-    if (theme === 'emerald_maroon') return 'bg-[#450a0a]/85 border-amber-600/40 text-amber-100 shadow-lg shadow-amber-500/10';
-    return 'bg-black/90 border-zinc-900 text-white';
-  };
-
-  const getNavClasses = () => {
-    if (theme === 'light') return 'bg-white/95 border-zinc-200 text-zinc-600';
-    if (theme === 'emerald') return 'bg-[#042f2e]/95 border-emerald-700/50 text-emerald-300 shadow-xl';
-    if (theme === 'emerald_maroon') return 'bg-[#3f0f0f]/95 border-amber-600/40 text-amber-200 shadow-xl';
-    return 'bg-black/95 border-zinc-900 text-zinc-400';
-  };
+  const activeThemeMeta = THEME_OPTIONS.find(t => t.id === theme) || THEME_OPTIONS[0];
 
   const handleLogout = async () => {
     try {
@@ -156,76 +215,130 @@ export default function App() {
   };
 
   return (
-    <div className={`min-h-screen flex flex-col font-sans selection:bg-[#FF2442] selection:text-white transition-colors duration-300 relative overflow-x-hidden ${getThemeClasses()}`}>
-      {theme === 'emerald' && (
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-4xl h-96 bg-gradient-to-r from-emerald-500/10 via-amber-500/15 to-emerald-600/10 rounded-full blur-3xl pointer-events-none" />
-      )}
-      {theme === 'emerald_maroon' && (
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-4xl h-96 bg-gradient-to-r from-rose-600/15 via-amber-500/20 to-emerald-600/15 rounded-full blur-3xl pointer-events-none" />
-      )}
+    <div
+      data-theme={theme}
+      className="min-h-screen w-full max-w-full flex flex-col selection:bg-[#d91b42] selection:text-white transition-colors duration-500 relative overflow-x-clip momi-shell"
+    >
+      {/* Dramatic Cinematic Ambient Chiaroscuro Layer */}
+      <div className="fixed inset-0 momi-aurora pointer-events-none z-0" />
 
-      {/* Top Navigation Bar */}
-      <header className={`sticky top-0 z-40 backdrop-blur-md border-b px-4 py-2.5 flex items-center justify-between transition-colors ${getHeaderClasses()}`}>
-        <div className="flex items-center gap-3">
+      {/* Top Formal Navigation Bar */}
+      <header className="sticky top-0 z-40 w-full backdrop-blur-xl border-b px-2.5 sm:px-6 pt-safe min-h-14 h-auto py-1.5 flex items-center justify-between gap-2 transition-colors momi-header">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
           <button
             onClick={() => setIsDrawerOpen(true)}
-            className={`p-2 rounded-full transition-colors ${theme === 'light' ? 'hover:bg-zinc-100 text-zinc-800' : theme === 'emerald' ? 'hover:bg-emerald-900/60 text-emerald-200' : theme === 'emerald_maroon' ? 'hover:bg-red-950/60 text-amber-200' : 'hover:bg-zinc-900 text-white'}`}
+            aria-label="Open navigation drawer"
+            className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl hover:opacity-80 transition-opacity momi-text shrink-0"
           >
-            <Menu className="w-6 h-6" />
+            <Menu className="w-5 h-5" />
           </button>
 
-          <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => setCurrentView('home')}>
+          <button
+            type="button"
+            onClick={() => setCurrentView('home')}
+            className="flex items-center gap-2 text-left min-w-0"
+          >
             <img
               src="/assets/aistudio/momi-icon_04bdd4b8.jpg"
               alt="MoMi Logo"
-              className="w-10 h-10 rounded-xl object-cover border border-amber-400/50 shadow-md shadow-amber-500/20"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover border momi-border-strong shadow-md shrink-0"
               referrerPolicy="no-referrer"
             />
-            <div className="flex flex-col">
-              <span className={`font-black text-base tracking-tight leading-tight ${theme === 'emerald' ? 'bg-gradient-to-r from-emerald-200 via-amber-300 to-emerald-200 bg-clip-text text-transparent' : theme === 'emerald_maroon' ? 'bg-gradient-to-r from-rose-200 via-amber-300 to-emerald-200 bg-clip-text text-transparent' : ''}`}>
+            <div className="flex flex-col leading-none min-w-0">
+              <span className="font-display font-bold text-sm sm:text-lg tracking-[0.12em] momi-text truncate">
                 MoMi
               </span>
-              <span className="text-[9px] text-amber-400/90 font-medium tracking-wide">Powered by Momi studio</span>
+              <span className="text-[8px] sm:text-[9px] uppercase tracking-[0.14em] sm:tracking-[0.2em] momi-gold font-semibold mt-0.5 truncate">
+                Momi Studio
+              </span>
             </div>
-          </div>
+          </button>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={cycleTheme}
-            title={`Current Theme: ${theme.toUpperCase()}. Click to switch.`}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-semibold transition-colors ${
-              theme === 'light'
-                ? 'bg-zinc-100 border-zinc-300 text-zinc-700 hover:bg-zinc-200'
-                : theme === 'emerald'
-                ? 'bg-gradient-to-r from-emerald-900 to-[#064e3b] border-amber-500/50 text-amber-300 hover:border-amber-400 shadow-md shadow-amber-500/10'
-                : theme === 'emerald_maroon'
-                ? 'bg-gradient-to-r from-[#581c87] via-[#7f1d1d] to-[#064e3b] border-amber-400/60 text-amber-200 hover:border-amber-300 shadow-md shadow-amber-500/20'
-                : 'bg-zinc-900 border-zinc-800 text-amber-400 hover:bg-zinc-800'
-            }`}
-          >
-            {theme === 'light' ? <Sun className="w-3.5 h-3.5" /> : theme === 'emerald' ? <Sparkles className="w-3.5 h-3.5 text-amber-400" /> : theme === 'emerald_maroon' ? <Gem className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5" />}
-            <span className="capitalize hidden sm:inline">{theme === 'emerald' ? 'Emerald & Gold' : theme === 'emerald_maroon' ? 'Emerald & Maroon' : theme}</span>
-          </button>
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {/* Formal Theme Selector Popover */}
+          <div className="relative" ref={themeMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsThemeMenuOpen(v => !v)}
+              title="Select Cinematic Theme"
+              className="min-h-[40px] px-2.5 sm:px-3.5 py-1.5 rounded-xl momi-btn-secondary flex items-center gap-2 text-xs font-semibold transition-all whitespace-nowrap"
+            >
+              <span
+                className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
+                style={{ background: activeThemeMeta.swatch }}
+              />
+              <Palette className="w-3.5 h-3.5 momi-gold sm:hidden" />
+              <span className="hidden sm:inline tracking-wide">{activeThemeMeta.name}</span>
+            </button>
+
+            {isThemeMenuOpen && (
+              <div className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] momi-modal rounded-2xl p-3 z-50 space-y-1.5">
+                <div className="px-2 py-1.5 border-b momi-border flex items-center justify-between">
+                  <span className="text-[10px] uppercase tracking-[0.2em] momi-gold font-bold">
+                    Atmospheric Themes
+                  </span>
+                  <span className="text-[10px] momi-muted">5 Presets</span>
+                </div>
+                {THEME_OPTIONS.map(opt => {
+                  const selected = opt.id === theme;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setTheme(opt.id);
+                        setIsThemeMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-xl text-left transition-all ${
+                        selected
+                          ? 'momi-surface-elevated border momi-border-strong'
+                          : 'hover:bg-white/5 border border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="w-7 h-7 rounded-lg border border-white/25 shadow-inner shrink-0"
+                          style={{ background: opt.swatch }}
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold momi-text truncate">{opt.name}</p>
+                          <p className="text-[10px] momi-muted truncate">{opt.subtitle}</p>
+                        </div>
+                      </div>
+                      {selected && <Check className="w-4 h-4 momi-gold shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {currentUser ? (
             <>
-              <div className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 border rounded-full text-xs font-semibold ${theme === 'light' ? 'bg-white border-zinc-200 text-amber-600 shadow-sm' : theme === 'emerald' ? 'bg-emerald-900/80 border-amber-500/40 text-amber-300 shadow-inner' : theme === 'emerald_maroon' ? 'bg-red-950/80 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-zinc-800 text-amber-400'}`}>
-                <Coins className="w-4 h-4 text-amber-400" />
-                <span>{currentUser.coins}</span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setCurrentView('market')}
+                className="hidden sm:flex items-center gap-1.5 px-3 py-2 momi-surface-elevated rounded-xl text-xs font-semibold momi-gold whitespace-nowrap"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span className="font-mono-tabular">{currentUser.coins.toLocaleString()}</span>
+              </button>
 
               <button
+                type="button"
                 onClick={() => setCurrentView('profile')}
-                className={`w-9 h-9 rounded-full overflow-hidden border ${theme === 'emerald' || theme === 'emerald_maroon' ? 'border-amber-400 ring-2 ring-amber-400/30' : 'border-[#FF2442]'}`}
+                aria-label="Open profile"
+                className="w-10 h-10 rounded-xl overflow-hidden border momi-border-strong shrink-0"
               >
                 <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
               </button>
             </>
           ) : (
             <button
+              type="button"
               onClick={() => setIsAuthOpen(true)}
-              className="flex items-center gap-1.5 px-4 py-2 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-bold rounded-full shadow"
+              className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 momi-btn-primary text-xs font-semibold tracking-wide rounded-xl whitespace-nowrap shrink-0 transition-transform active:scale-[0.98]"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>Sign In</span>
@@ -237,21 +350,23 @@ export default function App() {
       {/* Supabase Key Missing Banner */}
       {!isSupabaseConfigured && (
         <div className="max-w-7xl mx-auto w-full px-4 pt-3 relative z-10">
-          <div className="bg-amber-500/15 border border-amber-500/40 text-amber-200 rounded-2xl p-3 flex items-center gap-3 text-xs">
+          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl p-3 flex items-center gap-3 text-xs momi-text">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
             <span>
-              Paste your <code className="font-mono text-amber-300">VITE_SUPABASE_PUBLISHABLE_KEY</code> in <code className="font-mono text-amber-300">.env</code> and run <code className="font-mono text-amber-300">supabase_schema.sql</code> in Supabase SQL Editor to enable sign-in and live queries.
+              Paste your <code className="font-mono momi-gold">VITE_SUPABASE_PUBLISHABLE_KEY</code> in{' '}
+              <code className="font-mono momi-gold">.env</code> and run{' '}
+              <code className="font-mono momi-gold">supabase_schema.sql</code> in Supabase SQL Editor to enable sign-in and live queries.
             </span>
           </div>
         </div>
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 relative z-10">
+      <main className="flex-1 w-full max-w-full min-w-0 relative z-10">
         <Suspense
           fallback={
-            <div className="flex items-center justify-center py-20 text-xs text-zinc-400">
-              Loading MoMi view...
+            <div className="flex items-center justify-center py-20 text-xs momi-muted tracking-wide">
+              Preparing MoMi Experience...
             </div>
           }
         >
@@ -323,65 +438,78 @@ export default function App() {
       </main>
 
       {/* Bottom Navigation Bar */}
-      <nav className={`fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t grid grid-cols-7 items-center h-16 pb-safe transition-colors ${getNavClasses()}`}>
+      <nav className="fixed bottom-0 left-0 right-0 z-40 w-full backdrop-blur-xl border-t grid grid-cols-7 items-center h-auto min-h-[4rem] pt-1 pb-[calc(env(safe-area-inset-bottom,0px)+0.35rem)] transition-colors momi-nav">
         <button
           onClick={() => setCurrentView('home')}
-          className={`flex flex-col items-center justify-center transition-colors ${currentView === 'home' ? (theme === 'emerald' || theme === 'emerald_maroon' ? 'text-amber-400 font-bold' : 'text-[#FF2442]') : 'opacity-70 hover:opacity-100'}`}
+          className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
+            currentView === 'home' ? 'momi-gold font-semibold' : 'opacity-70 hover:opacity-100'
+          }`}
         >
-          <HomeIcon className="w-5 h-5 mb-1" />
-          <span className="text-[10px] font-medium">Home</span>
+          <HomeIcon className="w-[18px] h-[18px] mb-0.5" />
+          <span className="text-[10px] tracking-tight truncate max-w-full">Home</span>
         </button>
 
         <button
           onClick={() => setCurrentView('market')}
-          className={`flex flex-col items-center justify-center transition-colors ${currentView === 'market' ? (theme === 'emerald' || theme === 'emerald_maroon' ? 'text-amber-400 font-bold' : 'text-[#FF2442]') : 'opacity-70 hover:opacity-100'}`}
+          className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
+            currentView === 'market' ? 'momi-gold font-semibold' : 'opacity-70 hover:opacity-100'
+          }`}
         >
-          <ShoppingBag className="w-5 h-5 mb-1" />
-          <span className="text-[10px] font-medium">Market</span>
+          <ShoppingBag className="w-[18px] h-[18px] mb-0.5" />
+          <span className="text-[10px] tracking-tight truncate max-w-full">Market</span>
         </button>
 
         <button
           onClick={() => setCurrentView('videos')}
-          className={`flex flex-col items-center justify-center transition-colors ${currentView === 'videos' ? (theme === 'emerald' || theme === 'emerald_maroon' ? 'text-amber-400 font-bold' : 'text-[#FF2442]') : 'opacity-70 hover:opacity-100'}`}
+          className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
+            currentView === 'videos' ? 'momi-gold font-semibold' : 'opacity-70 hover:opacity-100'
+          }`}
         >
-          <Tv className="w-5 h-5 mb-1" />
-          <span className="text-[10px] font-medium">Videos</span>
+          <Tv className="w-[18px] h-[18px] mb-0.5" />
+          <span className="text-[10px] tracking-tight truncate max-w-full">Videos</span>
         </button>
 
-        <div className="flex items-center justify-center">
+        <div className="flex items-center justify-center min-w-0">
           <button
             onClick={() => {
               if (!currentUser) setIsAuthOpen(true);
               else setIsCreateOpen(true);
             }}
-            className={`w-11 h-11 rounded-2xl text-white flex items-center justify-center shadow-lg hover:scale-105 transition-all ${theme === 'emerald' || theme === 'emerald_maroon' ? 'bg-gradient-to-br from-amber-400 to-amber-600 text-emerald-950 shadow-amber-500/40 font-bold' : 'bg-[#FF2442] shadow-[#FF2442]/40'}`}
+            aria-label="Create note or upload video"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl momi-btn-primary flex items-center justify-center hover:scale-105 active:scale-95 transition-all shrink-0"
           >
-            <Plus className="w-6 h-6 stroke-[3]" />
+            <Plus className="w-5 h-5 stroke-[2.5]" />
           </button>
         </div>
 
         <button
           onClick={() => setCurrentView('games')}
-          className={`flex flex-col items-center justify-center transition-colors ${currentView === 'games' ? (theme === 'emerald' || theme === 'emerald_maroon' ? 'text-amber-400 font-bold' : 'text-[#FF2442]') : 'opacity-70 hover:opacity-100'}`}
+          className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
+            currentView === 'games' ? 'momi-gold font-semibold' : 'opacity-70 hover:opacity-100'
+          }`}
         >
-          <Gamepad2 className="w-5 h-5 mb-1" />
-          <span className="text-[10px] font-medium">Games</span>
+          <Gamepad2 className="w-[18px] h-[18px] mb-0.5" />
+          <span className="text-[10px] tracking-tight truncate max-w-full">Games</span>
         </button>
 
         <button
           onClick={() => setCurrentView('messages')}
-          className={`flex flex-col items-center justify-center transition-colors ${currentView === 'messages' ? (theme === 'emerald' || theme === 'emerald_maroon' ? 'text-amber-400 font-bold' : 'text-[#FF2442]') : 'opacity-70 hover:opacity-100'}`}
+          className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
+            currentView === 'messages' ? 'momi-gold font-semibold' : 'opacity-70 hover:opacity-100'
+          }`}
         >
-          <MessageCircle className="w-5 h-5 mb-1" />
-          <span className="text-[10px] font-medium">Chat</span>
+          <MessageCircle className="w-[18px] h-[18px] mb-0.5" />
+          <span className="text-[10px] tracking-tight truncate max-w-full">Chat</span>
         </button>
 
         <button
           onClick={() => setCurrentView('profile')}
-          className={`flex flex-col items-center justify-center transition-colors ${currentView === 'profile' ? (theme === 'emerald' || theme === 'emerald_maroon' ? 'text-amber-400 font-bold' : 'text-[#FF2442]') : 'opacity-70 hover:opacity-100'}`}
+          className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
+            currentView === 'profile' ? 'momi-gold font-semibold' : 'opacity-70 hover:opacity-100'
+          }`}
         >
-          <UserIcon className="w-5 h-5 mb-1" />
-          <span className="text-[10px] font-medium">Me</span>
+          <UserIcon className="w-[18px] h-[18px] mb-0.5" />
+          <span className="text-[10px] tracking-tight truncate max-w-full">Me</span>
         </button>
       </nav>
 

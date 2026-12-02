@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User, Note, Transaction } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { PWAInstallButton } from './PWAInstallButton';
 import {
   Heart,
   CheckCircle2,
@@ -76,16 +75,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   if (!currentUser) {
     return (
-      <div className="w-full max-w-3xl mx-auto px-4 pb-24 pt-6 text-white">
-        <div className="mb-6">
-          <PWAInstallButton />
-        </div>
-        <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-10 text-center space-y-4">
-          <h3 className="text-lg font-bold">Sign in to view your Profile & Transactions</h3>
-          <p className="text-xs text-zinc-400">Your profile, balance, notes, and transaction logs are stored privately in Supabase.</p>
+      <div className="w-full max-w-3xl mx-auto px-3 sm:px-4 pb-24 pt-6 overflow-x-clip">
+        <div className="momi-hero rounded-2xl p-6 sm:p-10 text-center space-y-4">
+          <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold">Member Sanctuary</p>
+          <h3 className="font-display text-xl font-bold momi-text">Sign in to view Profile &amp; Financial Ledger</h3>
+          <p className="text-xs momi-muted max-w-md mx-auto leading-relaxed">
+            Your creator dossier, wallet balance, saved notes, and private transaction history are secured in Supabase.
+          </p>
           <button
             onClick={onRequireAuth}
-            className="px-6 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white text-xs font-bold rounded-xl"
+            className="min-h-[44px] px-6 py-3 momi-btn-primary text-xs font-semibold tracking-wide rounded-xl"
           >
             Sign In / Create Account
           </button>
@@ -123,7 +122,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       const updated = await supabaseService.updateProfile(currentUser.id, { name, bio, avatar });
       onUpdateUser(updated);
       setIsEditing(false);
-      setSuccessMsg('Profile updated in Supabase!');
+      setSuccessMsg('Profile updated in Supabase.');
       setTimeout(() => setSuccessMsg(''), 2000);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to update profile.');
@@ -133,52 +132,48 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 pb-24 pt-2 text-white">
-      <div className="mb-6">
-        <PWAInstallButton />
-      </div>
-
-      {/* Profile Header Card */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 md:p-8 mb-6 shadow-xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-[#FF2442]/10 rounded-full blur-3xl pointer-events-none" />
-
+    <div className="w-full max-w-5xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 space-y-5 sm:space-y-6 overflow-x-clip">
+      {/* Formal Profile Header Dossier */}
+      <div className="momi-hero rounded-2xl p-6 md:p-8 relative overflow-hidden">
         <div className="flex flex-col md:flex-row items-center gap-6 relative z-10">
           <img
             src={currentUser.avatar}
             alt={currentUser.name}
-            className="w-24 h-24 md:w-32 md:h-32 rounded-full object-cover border-2 border-[#FF2442] shadow-xl"
+            className="w-24 h-24 md:w-28 md:h-28 rounded-2xl object-cover border-2 momi-border-strong shadow-xl shrink-0"
           />
 
-          <div className="flex-1 text-center md:text-left">
-            <div className="flex flex-col md:flex-row md:items-center gap-3 mb-2">
-              <h2 className="text-xl md:text-2xl font-black">{currentUser.name}</h2>
-              <span className="text-xs px-3 py-1 bg-zinc-800 rounded-full text-zinc-300 w-fit mx-auto md:mx-0">
-                @{currentUser.username} {currentUser.isAdmin && '• 🛡️ Admin'}
+          <div className="flex-1 text-center md:text-left min-w-0">
+            <div className="flex flex-col md:flex-row md:items-baseline gap-2 mb-2">
+              <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text">{currentUser.name}</h2>
+              <span className="text-xs momi-gold font-mono-tabular">
+                @{currentUser.username} {currentUser.isAdmin && '· Administrator'}
               </span>
             </div>
 
-            <p className="text-xs text-zinc-300 max-w-md mb-4 leading-relaxed">{currentUser.bio}</p>
+            <p className="text-xs momi-muted max-w-lg mb-4 leading-relaxed">{currentUser.bio}</p>
 
-            <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 sm:gap-6 text-xs text-zinc-400 mb-4">
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-5 text-xs momi-muted mb-5">
               <div>
-                <strong className="text-white">{currentUser.followingCount}</strong> Following
+                <strong className="momi-text font-mono-tabular">{currentUser.followingCount}</strong> Following
               </div>
               <div>
-                <strong className="text-white">{currentUser.followersCount}</strong> Followers
+                <strong className="momi-text font-mono-tabular">{currentUser.followersCount}</strong> Followers
               </div>
               <div>
-                <strong className="text-white">{currentUser.likesCount}</strong> Likes
+                <strong className="momi-text font-mono-tabular">{currentUser.likesCount}</strong> Likes
               </div>
-              <div className="bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-xl text-left">
-                <span className="text-[10px] text-zinc-400 block uppercase font-medium">Balance</span>
-                <strong className="text-amber-400 font-bold">Rs. {(currentUser.coins * 10).toLocaleString()} PKR</strong>
-                <span className="text-[10px] text-zinc-400 ml-1">({currentUser.coins} Coins)</span>
+              <div className="momi-surface-elevated px-3.5 py-1.5 rounded-xl text-left">
+                <span className="text-[10px] momi-muted block uppercase tracking-[0.16em]">Treasury Balance</span>
+                <strong className="momi-gold font-bold font-mono-tabular">
+                  Rs. {(currentUser.coins * 10).toLocaleString()} PKR
+                </strong>
+                <span className="text-[10px] momi-muted ml-1.5 font-mono-tabular">({currentUser.coins} Coins)</span>
               </div>
             </div>
 
             <button
               onClick={() => setIsEditing(true)}
-              className="px-6 py-2.5 bg-[#FF2442] hover:bg-[#e01d3a] text-white font-semibold text-xs rounded-xl shadow-lg shadow-[#FF2442]/30 transition-all"
+              className="min-h-[42px] px-6 py-2.5 momi-btn-primary font-semibold text-xs tracking-wide rounded-xl transition-all"
             >
               Edit Profile
             </button>
@@ -187,54 +182,54 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       </div>
 
       {successMsg && (
-        <div className="mb-4 p-3 bg-emerald-500/20 border border-emerald-500/50 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
-          <CheckCircle2 className="w-5 h-5" />
+        <div className="p-3.5 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {/* Edit Profile Modal */}
       {isEditing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="relative w-full max-w-md bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl">
-            <h3 className="text-xl font-bold mb-4">Edit Profile</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
+          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-5 sm:p-6">
+            <h3 className="font-display text-xl font-bold mb-4 momi-text">Edit Member Profile</h3>
 
             {errorMsg && (
-              <div className="mb-3 p-2.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-300 text-xs">
-                <AlertCircle className="w-4 h-4" />
+              <div className="mb-3 p-2.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-400 text-xs">
+                <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
             <form onSubmit={handleSaveProfile} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Display Name</label>
+                <label className="block text-xs font-medium momi-muted mb-1">Display Name</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={e => setName(e.target.value)}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Bio</label>
+                <label className="block text-xs font-medium momi-muted mb-1">Bio</label>
                 <textarea
                   rows={3}
                   value={bio}
                   onChange={e => setBio(e.target.value)}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  className="w-full momi-input rounded-xl p-3 text-xs"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Avatar Image URL</label>
+                <label className="block text-xs font-medium momi-muted mb-1">Avatar Image URL</label>
                 <input
                   type="text"
                   value={avatar}
                   onChange={e => setAvatar(e.target.value)}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#FF2442]"
+                  className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                 />
               </div>
 
@@ -242,14 +237,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditing(false)}
-                  className="flex-1 py-3 bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold rounded-xl"
+                  className="flex-1 min-h-[44px] py-2.5 momi-btn-secondary text-xs font-semibold rounded-xl"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex-1 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-xs font-semibold rounded-xl shadow disabled:opacity-50"
+                  className="flex-1 min-h-[44px] py-2.5 momi-btn-primary text-xs font-semibold rounded-xl disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save Changes'}
                 </button>
@@ -259,97 +254,103 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {/* Profile Tabs (Notes / Saves / Likes / Transactions) */}
-      <div className="flex items-center justify-center gap-4 sm:gap-8 mb-6 border-b border-zinc-800 pb-3 overflow-x-auto">
+      {/* Profile Navigation Tabs */}
+      <div className="grid grid-cols-4 sm:flex sm:items-center sm:justify-center gap-1 sm:gap-10 border-b momi-border pb-3">
         <button
           onClick={() => setProfileTab('notes')}
-          className={`text-xs sm:text-sm font-semibold pb-1 border-b-2 transition-colors whitespace-nowrap ${profileTab === 'notes' ? 'text-white border-[#FF2442]' : 'text-zinc-400 border-transparent hover:text-white'}`}
+          className={`min-h-[40px] text-[11px] sm:text-sm font-semibold pb-1 border-b-2 transition-colors truncate px-1 ${
+            profileTab === 'notes' ? 'momi-text border-[var(--momi-gold)]' : 'momi-muted border-transparent hover:opacity-90'
+          }`}
         >
           Notes ({myNotes.length})
         </button>
         <button
           onClick={() => setProfileTab('saves')}
-          className={`text-xs sm:text-sm font-semibold pb-1 border-b-2 transition-colors whitespace-nowrap ${profileTab === 'saves' ? 'text-white border-[#FF2442]' : 'text-zinc-400 border-transparent hover:text-white'}`}
+          className={`min-h-[40px] text-[11px] sm:text-sm font-semibold pb-1 border-b-2 transition-colors truncate px-1 ${
+            profileTab === 'saves' ? 'momi-text border-[var(--momi-gold)]' : 'momi-muted border-transparent hover:opacity-90'
+          }`}
         >
           Saves ({savedNotes.length})
         </button>
         <button
           onClick={() => setProfileTab('likes')}
-          className={`text-xs sm:text-sm font-semibold pb-1 border-b-2 transition-colors whitespace-nowrap ${profileTab === 'likes' ? 'text-white border-[#FF2442]' : 'text-zinc-400 border-transparent hover:text-white'}`}
+          className={`min-h-[40px] text-[11px] sm:text-sm font-semibold pb-1 border-b-2 transition-colors truncate px-1 ${
+            profileTab === 'likes' ? 'momi-text border-[var(--momi-gold)]' : 'momi-muted border-transparent hover:opacity-90'
+          }`}
         >
           Likes ({likedNotes.length})
         </button>
         <button
           onClick={() => setProfileTab('transactions')}
-          className={`text-xs sm:text-sm font-semibold pb-1 border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${profileTab === 'transactions' ? 'text-amber-400 border-amber-400 font-bold' : 'text-zinc-400 border-transparent hover:text-white'}`}
+          className={`min-h-[40px] text-[11px] sm:text-sm font-semibold pb-1 border-b-2 transition-colors flex items-center justify-center gap-1 truncate px-1 ${
+            profileTab === 'transactions' ? 'momi-gold border-[var(--momi-gold)]' : 'momi-muted border-transparent hover:opacity-90'
+          }`}
         >
-          <History className="w-3.5 h-3.5" />
-          <span>Transactions ({userTransactions.length})</span>
+          <History className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+          <span className="truncate">Ledger ({userTransactions.length})</span>
         </button>
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-12 text-zinc-400 text-xs gap-2">
-          <Loader2 className="w-5 h-5 animate-spin text-[#FF2442]" />
-          <span>Loading from Supabase...</span>
+        <div className="flex items-center justify-center py-12 momi-muted text-xs gap-2">
+          <Loader2 className="w-5 h-5 animate-spin momi-gold" />
+          <span>Loading dossier from Supabase...</span>
         </div>
       ) : profileTab === 'transactions' ? (
         <div className="space-y-6">
           {/* Financial Overview Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
-              <span className="text-[10px] uppercase font-bold text-zinc-400 flex items-center gap-1">
-                <Coins className="w-3 h-3 text-amber-400" /> Current Wallet
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5">
+            <div className="momi-card rounded-2xl p-3 sm:p-4 min-w-0">
+              <span className="text-[10px] uppercase tracking-[0.12em] momi-muted flex items-center gap-1">
+                <Coins className="w-3.5 h-3.5 momi-gold shrink-0" /> <span className="truncate">Wallet</span>
               </span>
-              <p className="text-base font-black text-amber-400 mt-1">Rs. {(currentUser.coins * 10).toLocaleString()} PKR</p>
-              <p className="text-[10px] text-zinc-500">{currentUser.coins} Momi Coins</p>
+              <p className="text-sm sm:text-base font-bold momi-gold mt-1.5 font-mono-tabular break-words">Rs. {(currentUser.coins * 10).toLocaleString()} PKR</p>
+              <p className="text-[10px] momi-muted font-mono-tabular">{currentUser.coins} Coins</p>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
-              <span className="text-[10px] uppercase font-bold text-zinc-400 flex items-center gap-1">
-                <ArrowDownLeft className="w-3 h-3 text-emerald-400" /> Total Deposited
+            <div className="momi-card rounded-2xl p-3 sm:p-4 min-w-0">
+              <span className="text-[10px] uppercase tracking-[0.12em] momi-muted flex items-center gap-1">
+                <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> <span className="truncate">Deposited</span>
               </span>
-              <p className="text-base font-black text-emerald-400 mt-1">+Rs. {totalDepositedPkr.toLocaleString()} PKR</p>
-              <p className="text-[10px] text-zinc-500">Easypaisa Verified</p>
+              <p className="text-sm sm:text-base font-bold text-emerald-400 mt-1.5 font-mono-tabular break-words">+Rs. {totalDepositedPkr.toLocaleString()} PKR</p>
+              <p className="text-[10px] momi-muted">Easypaisa</p>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
-              <span className="text-[10px] uppercase font-bold text-zinc-400 flex items-center gap-1">
-                <Trophy className="w-3 h-3 text-amber-400" /> Game Winnings
+            <div className="momi-card rounded-2xl p-3 sm:p-4 min-w-0">
+              <span className="text-[10px] uppercase tracking-[0.12em] momi-muted flex items-center gap-1">
+                <Trophy className="w-3.5 h-3.5 momi-gold shrink-0" /> <span className="truncate">Winnings</span>
               </span>
-              <p className="text-base font-black text-amber-300 mt-1">+Rs. {totalWonPkr.toLocaleString()} PKR</p>
-              <p className="text-[10px] text-zinc-500">Ludo Star & Skill Games</p>
+              <p className="text-sm sm:text-base font-bold momi-gold mt-1.5 font-mono-tabular break-words">+Rs. {totalWonPkr.toLocaleString()} PKR</p>
+              <p className="text-[10px] momi-muted">Arena Matches</p>
             </div>
 
-            <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4">
-              <span className="text-[10px] uppercase font-bold text-zinc-400 flex items-center gap-1">
-                <ArrowUpRight className="w-3 h-3 text-rose-400" /> Entry Fees Paid
+            <div className="momi-card rounded-2xl p-3 sm:p-4 min-w-0">
+              <span className="text-[10px] uppercase tracking-[0.12em] momi-muted flex items-center gap-1">
+                <ArrowUpRight className="w-3.5 h-3.5 text-rose-400 shrink-0" /> <span className="truncate">Entry Fees</span>
               </span>
-              <p className="text-base font-black text-rose-400 mt-1">-Rs. {totalFeesPkr.toLocaleString()} PKR</p>
-              <p className="text-[10px] text-zinc-500">Ludo Star 20 Rs Rooms</p>
+              <p className="text-sm sm:text-base font-bold text-rose-400 mt-1.5 font-mono-tabular break-words">-Rs. {totalFeesPkr.toLocaleString()} PKR</p>
+              <p className="text-[10px] momi-muted">Paid Rooms</p>
             </div>
           </div>
 
-          {/* Transaction Filter Chips */}
+          {/* Transaction Filter Controls */}
           <div className="flex items-center gap-2 overflow-x-auto pb-2">
-            <span className="text-xs text-zinc-400 flex items-center gap-1 mr-1">
-              <Filter className="w-3 h-3" /> Filter:
+            <span className="text-xs momi-muted flex items-center gap-1 mr-1 shrink-0">
+              <Filter className="w-3.5 h-3.5" /> Filter:
             </span>
             {[
               { id: 'all', label: `All (${userTransactions.length})` },
               { id: 'deposit', label: `Deposits (${userTransactions.filter(t => t.type === 'deposit').length})` },
               { id: 'game_win', label: `Winnings (${userTransactions.filter(t => t.type === 'game_win').length})` },
-              { id: 'game_fee', label: `Match Fees (${userTransactions.filter(t => t.type === 'game_fee').length})` },
-              { id: 'admin_grant', label: `Admin Grants (${userTransactions.filter(t => t.type === 'admin_grant').length})` },
+              { id: 'game_fee', label: `Fees (${userTransactions.filter(t => t.type === 'game_fee').length})` },
+              { id: 'admin_grant', label: `Grants (${userTransactions.filter(t => t.type === 'admin_grant').length})` },
               { id: 'market_purchase', label: `Purchases (${userTransactions.filter(t => t.type === 'market_purchase').length})` },
             ].map(f => (
               <button
                 key={f.id}
                 onClick={() => setTxFilter(f.id as any)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
-                  txFilter === f.id
-                    ? 'bg-amber-400 text-zinc-950 shadow-md font-bold'
-                    : 'bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white'
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  txFilter === f.id ? 'momi-btn-primary' : 'momi-btn-secondary'
                 }`}
               >
                 {f.label}
@@ -357,13 +358,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             ))}
           </div>
 
-          {/* Transactions Feed */}
+          {/* Transactions Ledger */}
           {filteredTransactions.length === 0 ? (
-            <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-10 text-center">
-              <History className="w-10 h-10 text-zinc-600 mx-auto mb-3" />
-              <h4 className="text-sm font-bold text-zinc-300">No transactions recorded yet</h4>
-              <p className="text-xs text-zinc-500 mt-1 max-w-sm mx-auto">
-                Play the 20 Rs Ludo Star match or deposit credits via Easypaisa to see your balance changes live here.
+            <div className="momi-card rounded-2xl p-10 text-center">
+              <History className="w-10 h-10 momi-muted mx-auto mb-3 opacity-60" />
+              <h4 className="text-sm font-semibold momi-text">No transactions recorded yet</h4>
+              <p className="text-xs momi-muted mt-1 max-w-sm mx-auto">
+                Enter a Ludo Star room or submit an Easypaisa deposit to view live ledger updates here.
               </p>
             </div>
           ) : (
@@ -373,46 +374,38 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 return (
                   <div
                     key={tx.id}
-                    className="bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-all rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg"
+                    className="momi-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3.5">
                       <div
-                        className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                           tx.type === 'deposit'
-                            ? 'bg-emerald-500/20 text-emerald-400'
+                            ? 'bg-emerald-500/15 text-emerald-400'
                             : tx.type === 'game_win'
-                            ? 'bg-amber-500/20 text-amber-400'
+                            ? 'bg-amber-500/15 text-amber-400'
                             : tx.type === 'game_fee'
-                            ? 'bg-rose-500/20 text-rose-400'
+                            ? 'bg-rose-500/15 text-rose-400'
                             : tx.type === 'admin_grant'
-                            ? 'bg-purple-500/20 text-purple-400'
-                            : 'bg-sky-500/20 text-sky-400'
+                            ? 'bg-purple-500/15 text-purple-400'
+                            : 'bg-sky-500/15 text-sky-400'
                         }`}
                       >
-                        {tx.type === 'deposit' && <ArrowDownLeft className="w-5 h-5" />}
-                        {tx.type === 'game_win' && <Trophy className="w-5 h-5" />}
-                        {tx.type === 'game_fee' && <Coins className="w-5 h-5" />}
-                        {tx.type === 'admin_grant' && <Sparkles className="w-5 h-5" />}
-                        {tx.type === 'market_purchase' && <ShoppingBag className="w-5 h-5" />}
+                        {tx.type === 'deposit' && <ArrowDownLeft className="w-4 h-4" />}
+                        {tx.type === 'game_win' && <Trophy className="w-4 h-4" />}
+                        {tx.type === 'game_fee' && <Coins className="w-4 h-4" />}
+                        {tx.type === 'admin_grant' && <Sparkles className="w-4 h-4" />}
+                        {tx.type === 'market_purchase' && <ShoppingBag className="w-4 h-4" />}
                       </div>
 
                       <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-xs text-white">{tx.description}</h4>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${
-                              tx.status === 'completed'
-                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                            }`}
-                          >
+                        <h4 className="font-semibold text-xs momi-text">{tx.description}</h4>
+                        <div className="flex items-center gap-2 mt-1 text-[11px] momi-muted">
+                          <span className="uppercase tracking-wider text-[10px] font-semibold momi-gold">
                             {tx.status}
                           </span>
-                        </div>
-
-                        <div className="flex items-center gap-3 mt-1 text-[11px] text-zinc-400">
-                          <span className="flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-zinc-500" />
+                          <span>·</span>
+                          <span className="flex items-center gap-1 font-mono-tabular">
+                            <Clock className="w-3 h-3" />
                             {new Date(tx.createdAt).toLocaleString('en-US', {
                               month: 'short',
                               day: 'numeric',
@@ -425,12 +418,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="text-right sm:pl-4 sm:border-l sm:border-zinc-800">
-                      <p className={`text-sm font-black tracking-tight ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    <div className="text-right sm:pl-4 sm:border-l momi-border font-mono-tabular">
+                      <p className={`text-sm font-bold ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
                         {isPositive ? '+' : ''}
                         Rs. {Math.abs(tx.amountPkr).toLocaleString()} PKR
                       </p>
-                      <p className="text-[10px] text-zinc-500">
+                      <p className="text-[10px] momi-muted">
                         {isPositive ? '+' : ''}
                         {tx.amountCoins} Coins
                       </p>
@@ -447,22 +440,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div
               key={note.id}
               onClick={() => onSelectNote(note)}
-              className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden cursor-pointer group hover:border-zinc-700 transition-all flex flex-col"
+              className="momi-card rounded-2xl overflow-hidden cursor-pointer group hover:border-[var(--momi-gold)] transition-all flex flex-col"
             >
-              <div className="relative h-48 bg-black">
+              <div className="relative h-48 bg-black overflow-hidden">
                 <img
-                  src={note.images?.[0] || 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80'}
+                  src={note.images?.[0] || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg'}
                   alt={note.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                 />
               </div>
-              <div className="p-3">
-                <h4 className="font-bold text-xs line-clamp-1 mb-1">{note.title}</h4>
-                <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <div className="p-3.5">
+                <h4 className="font-semibold text-xs line-clamp-1 mb-1.5 momi-text">{note.title}</h4>
+                <div className="flex items-center justify-between text-[11px] momi-muted font-mono-tabular">
                   <span className="flex items-center gap-1">
-                    <Heart className="w-3.5 h-3.5 text-[#FF2442] fill-[#FF2442]" /> {note.likes}
+                    <Heart className="w-3.5 h-3.5 text-[#e11d48] fill-[#e11d48]" /> {note.likes}
                   </span>
-                  <span>{note.commentsCount} comments</span>
+                  <span>{note.commentsCount} replies</span>
                 </div>
               </div>
             </div>

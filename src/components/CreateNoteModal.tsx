@@ -50,7 +50,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
         tags: tags.split(' ').filter(t => t.startsWith('#')),
       });
 
-      setSuccessMsg('Note published to Supabase!');
+      setSuccessMsg('Note published to Supabase.');
       setTitle('');
       setContent('');
       await onNoteCreated();
@@ -85,7 +85,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
         duration: videoDuration,
       });
 
-      setSuccessMsg('Long video uploaded! Sent to Admin review queue (Pending).');
+      setSuccessMsg('Long video uploaded and queued for review.');
       setTitle('');
       setContent('');
       await onNoteCreated();
@@ -101,46 +101,53 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-      <div className="relative w-full max-w-xl max-h-[90vh] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl text-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
+      <div className="relative w-full max-w-xl max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-4 sm:p-6">
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 w-9 h-9 rounded-full bg-zinc-800 flex items-center justify-center hover:bg-zinc-700 transition-colors"
+          aria-label="Close modal"
+          className="absolute top-4 right-4 w-9 h-9 rounded-xl momi-btn-secondary flex items-center justify-center"
         >
-          <X className="w-5 h-5 text-zinc-400" />
+          <X className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center gap-2 mb-6 border-b border-zinc-800 pb-3">
+        <div className="flex items-center gap-2 mb-6 border-b momi-border pb-3 pr-10 overflow-x-auto">
           <button
             onClick={() => setTab('note')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${tab === 'note' ? 'bg-[#FF2442] text-white shadow-lg shadow-[#FF2442]/30' : 'text-zinc-400 hover:text-white'}`}
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+              tab === 'note' ? 'momi-btn-primary' : 'momi-muted hover:opacity-90'
+            }`}
           >
-            Create Note
+            Compose Note
           </button>
           <button
             onClick={() => setTab('long_video')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${tab === 'long_video' ? 'bg-[#FF2442] text-white shadow-lg shadow-[#FF2442]/30' : 'text-zinc-400 hover:text-white'}`}
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+              tab === 'long_video' ? 'momi-btn-primary' : 'momi-muted hover:opacity-90'
+            }`}
           >
-            Long Video (Up to 30 Mins)
+            Long Video (30 Mins)
           </button>
           <button
             onClick={() => setTab('drafts')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${tab === 'drafts' ? 'bg-[#FF2442] text-white shadow-lg shadow-[#FF2442]/30' : 'text-zinc-400 hover:text-white'}`}
+            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+              tab === 'drafts' ? 'momi-btn-primary' : 'momi-muted hover:opacity-90'
+            }`}
           >
-            Info
+            Pipeline Info
           </button>
         </div>
 
         {errorMsg && (
-          <div className="mb-4 p-3 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-300 text-xs">
+          <div className="mb-4 p-3 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-400 text-xs">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {successMsg && (
-          <div className="mb-4 p-3 bg-emerald-500/20 border border-emerald-500/50 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
-            <CheckCircle2 className="w-5 h-5 shrink-0" />
+          <div className="mb-4 p-3 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{successMsg}</span>
           </div>
         )}
@@ -148,42 +155,42 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
         {tab === 'note' && (
           <form onSubmit={handlePublishNote} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">Title</label>
+              <label className="block text-xs font-medium momi-muted mb-1">Title</label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={e => setTitle(e.target.value)}
-                placeholder="Give your note an attractive title..."
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF2442]"
+                placeholder="Compose a headline for your dispatch..."
+                className="w-full momi-input rounded-xl px-4 py-2.5 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">Content / Description</label>
+              <label className="block text-xs font-medium momi-muted mb-1">Content</label>
               <textarea
                 rows={4}
                 required
                 value={content}
                 onChange={e => setContent(e.target.value)}
-                placeholder="Share your thoughts, tips or aesthetic review..."
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-4 text-sm text-white focus:outline-none focus:border-[#FF2442]"
+                placeholder="Share insights, aesthetics, or studio notes..."
+                className="w-full momi-input rounded-xl p-4 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">Tags</label>
+              <label className="block text-xs font-medium momi-muted mb-1">Tags</label>
               <input
                 type="text"
                 value={tags}
                 onChange={e => setTags(e.target.value)}
                 placeholder="#Fashion #Aesthetic #Momi"
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-[#FF2442]"
+                className="w-full momi-input rounded-xl px-4 py-2 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-2">Choose Cover Image</label>
+              <label className="block text-xs font-medium momi-muted mb-2">Cover Artwork</label>
               <div className="grid grid-cols-4 gap-2">
                 {COVER_PRESETS.map(preset => (
                   <button
@@ -191,7 +198,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
                     type="button"
                     onClick={() => setSelectedCover(preset.url)}
                     className={`aspect-square rounded-xl overflow-hidden border-2 transition-all ${
-                      selectedCover === preset.url ? 'border-[#FF2442] scale-[1.03]' : 'border-zinc-800 opacity-75 hover:opacity-100'
+                      selectedCover === preset.url ? 'border-[var(--momi-gold)] scale-[1.03]' : 'momi-border opacity-75 hover:opacity-100'
                     }`}
                   >
                     <img src={preset.url} alt={preset.label} className="w-full h-full object-cover" />
@@ -203,7 +210,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white font-semibold rounded-xl shadow-lg shadow-[#FF2442]/20 transition-all active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-3 momi-btn-primary font-semibold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 text-xs tracking-wide"
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>Publish Note</span>
@@ -213,51 +220,53 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
 
         {tab === 'long_video' && (
           <form onSubmit={handlePublishLongVideo} className="space-y-4">
-            <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl flex items-start gap-3">
-              <Upload className="w-6 h-6 text-[#FF2442] shrink-0 mt-0.5" />
-              <div className="text-xs text-zinc-300">
-                <p className="font-bold text-white mb-1">Long Video Pipeline (Up to 30 Mins)</p>
-                <p className="text-zinc-400">Long videos are saved to Supabase and queued for Admin review.</p>
+            <div className="p-4 momi-surface-elevated rounded-xl flex items-start gap-3">
+              <Upload className="w-5 h-5 momi-gold shrink-0 mt-0.5" />
+              <div className="text-xs">
+                <p className="font-semibold momi-text mb-1">Cinema Broadcast Pipeline (Up to 30 Mins)</p>
+                <p className="momi-muted">Long videos are stored in Supabase and queued for approval.</p>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">Video Title</label>
+              <label className="block text-xs font-medium momi-muted mb-1">Video Title</label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={e => setTitle(e.target.value)}
-                placeholder="e.g. Full Vlog 2026..."
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF2442]"
+                placeholder="e.g. Full Broadcast Episode 2026..."
+                className="w-full momi-input rounded-xl px-4 py-2.5 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">Video URL (MP4 / HTTPS)</label>
+              <label className="block text-xs font-medium momi-muted mb-1">Video URL (MP4 / HTTPS)</label>
               <input
                 type="url"
                 required
                 value={videoUrl}
                 onChange={e => setVideoUrl(e.target.value)}
                 placeholder="https://.../video.mp4"
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF2442]"
+                className="w-full momi-input rounded-xl px-4 py-2.5 text-sm font-mono"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">Description</label>
+              <label className="block text-xs font-medium momi-muted mb-1">Description</label>
               <textarea
                 rows={3}
                 value={content}
                 onChange={e => setContent(e.target.value)}
-                placeholder="Describe your long video..."
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-4 text-sm text-white focus:outline-none focus:border-[#FF2442]"
+                placeholder="Describe your broadcast..."
+                className="w-full momi-input rounded-xl p-4 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1">Duration: {Math.floor(videoDuration / 60)} Mins</label>
+              <label className="block text-xs font-medium momi-muted mb-1 font-mono-tabular">
+                Duration: {Math.floor(videoDuration / 60)} Mins
+              </label>
               <input
                 type="range"
                 min={60}
@@ -265,26 +274,28 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
                 step={60}
                 value={videoDuration}
                 onChange={e => setVideoDuration(Number(e.target.value))}
-                className="w-full accent-[#FF2442]"
+                className="w-full accent-[var(--momi-gold)]"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white font-semibold rounded-xl shadow-lg shadow-[#FF2442]/20 transition-all active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] py-3 momi-btn-primary font-semibold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 text-xs tracking-wide"
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>Upload for Admin Approval</span>
+              <span>Upload for Approval</span>
             </button>
           </form>
         )}
 
         {tab === 'drafts' && (
-          <div className="space-y-4 py-4 text-center">
-            <FileText className="w-12 h-12 text-zinc-600 mx-auto mb-2" />
-            <h4 className="font-bold text-sm text-zinc-300">Direct Supabase Persistence</h4>
-            <p className="text-xs text-zinc-500 max-w-xs mx-auto">All published notes and long videos are stored directly in your Supabase database with Row-Level Security.</p>
+          <div className="space-y-4 py-6 text-center">
+            <FileText className="w-12 h-12 momi-gold mx-auto mb-2 opacity-75" />
+            <h4 className="font-display font-bold text-sm momi-text">Direct Supabase Persistence</h4>
+            <p className="text-xs momi-muted max-w-xs mx-auto leading-relaxed">
+              All published notes and cinema broadcasts persist directly in Supabase with Row-Level Security.
+            </p>
           </div>
         )}
       </div>

@@ -20,7 +20,7 @@ function mapProfile(row: any): User {
     id: row.id,
     username: row.username,
     name: row.name,
-    avatar: row.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+    avatar: row.avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
     bio: row.bio || '',
     isAdmin: Boolean(row.is_admin),
     isBanned: Boolean(row.is_banned),
@@ -38,7 +38,7 @@ function mapNote(row: any, interaction?: { is_liked?: boolean; is_saved?: boolea
     author: {
       name: row.author_name,
       username: row.author_username,
-      avatar: row.author_avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+      avatar: row.author_avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
     },
     title: row.title,
     content: row.content,
@@ -170,7 +170,7 @@ export const supabaseService = {
         id: authData.user.id,
         username: authData.user.user_metadata?.username || fallbackUsername,
         name: authData.user.user_metadata?.name || emailPrefix,
-        avatar: authData.user.user_metadata?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+        avatar: authData.user.user_metadata?.avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
       })
       .select()
       .single();
@@ -287,7 +287,7 @@ export const supabaseService = {
       id: row.id,
       username: row.username,
       name: row.name,
-      avatar: row.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+      avatar: row.avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
     }));
   },
 
@@ -401,7 +401,7 @@ export const supabaseService = {
       noteId: row.note_id,
       userId: row.user_id,
       name: row.author_name,
-      avatar: row.author_avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+      avatar: row.author_avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
       text: row.text,
       createdAt: row.created_at,
     }));
@@ -418,7 +418,7 @@ export const supabaseService = {
       noteId: data.note_id,
       userId: data.user_id,
       name: data.author_name,
-      avatar: data.author_avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+      avatar: data.author_avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
       text: data.text,
       createdAt: data.created_at,
     };
@@ -746,7 +746,7 @@ export const supabaseService = {
       id: row.id,
       userId: row.user_id,
       username: row.username,
-      avatar: row.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+      avatar: row.avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
       gameName: row.game_name,
       score: Number(row.score),
       coinsEarned: Number(row.coins_earned),
@@ -773,7 +773,7 @@ export const supabaseService = {
       text: row.text,
       createdAt: row.created_at,
       senderName: row.sender_name,
-      senderAvatar: row.sender_avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+      senderAvatar: row.sender_avatar || '/assets/aistudio/momi-icon_04bdd4b8.jpg',
     }));
   },
 

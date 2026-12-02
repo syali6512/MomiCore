@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Product, User, CartItem } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { ShoppingBag, ShoppingCart, Search, Star, Wallet, CheckCircle2, CreditCard, AlertCircle, Loader2 } from 'lucide-react';
+import { ShoppingBag, ShoppingCart, Search, Star, Wallet, CheckCircle2, CreditCard, AlertCircle, Loader2, Trash2 } from 'lucide-react';
 
 interface MarketViewProps {
   currentUser: User | null;
@@ -79,6 +79,16 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
       showNotice('success', `Added "${product.name}" to cart.`);
     } catch (err: any) {
       showNotice('error', err?.message || 'Failed to add to cart.');
+    }
+  };
+
+  const handleRemoveFromCart = async (productId: string) => {
+    if (!currentUser) return;
+    try {
+      await supabaseService.removeCartItem(currentUser.id, productId);
+      setCart(prev => prev.filter(item => item.product.id !== productId));
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Failed to remove item.');
     }
   };
 
@@ -369,39 +379,53 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
             ) : (
               <div className="space-y-3 max-h-60 overflow-y-auto mb-4">
                 {cart.map((item, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-3 bg-zinc-950 border border-zinc-800 rounded-2xl">
-                    <div className="flex items-center gap-3">
-                      <img src={item.product.imageUrl} alt={item.product.name} className="w-12 h-12 rounded-xl object-cover" />
-                      <div>
+                  <div key={idx} className="flex items-center justify-between p-3 bg-zinc-950 border border-zinc-800 rounded-2xl gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img src={item.product.imageUrl} alt={item.product.name} className="w-12 h-12 rounded-xl object-cover shrink-0" />
+                      <div className="min-w-0">
                         <h4 className="text-xs font-bold line-clamp-1">{item.product.name}</h4>
                         <p className="text-[10px] text-zinc-400">
                           Qty: {item.quantity} × ${item.product.price}
                         </p>
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-[#FF2442]">${(item.product.price * item.quantity).toFixed(2)}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs font-bold text-[#FF2442]">${(item.product.price * item.quantity).toFixed(2)}</span>
+                      <button
+                        onClick={() => handleRemoveFromCart(item.product.id)}
+                        className="p-1.5 rounded-lg bg-zinc-900 hover:bg-red-500/20 text-zinc-400 hover:text-red-400 transition-colors"
+                        title="Remove from cart"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
 
-            {cart.length > 0 && (
-              <div className="pt-4 border-t border-zinc-800 flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-zinc-400">Total Amount</p>
-                  <p className="text-lg font-black text-white">
-                    ${cart.reduce((s, i) => s + i.product.price * i.quantity, 0).toFixed(2)}
-                  </p>
+            {cart.length > 0 && (() => {
+              const totalUsd = cart.reduce((s, i) => s + i.product.price * i.quantity, 0);
+              const totalCoins = Math.floor(totalUsd * 10);
+              return (
+                <div className="pt-4 border-t border-zinc-800 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-zinc-400">Total Amount</p>
+                    <p className="text-lg font-black text-white">${totalUsd.toFixed(2)}</p>
+                    <p className="text-[10px] text-amber-400 font-semibold">
+                      {totalCoins.toLocaleString()} Coins (Rs. {(totalCoins * 10).toLocaleString()} PKR)
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleCheckout}
+                    disabled={submitting}
+                    className="px-6 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white font-semibold text-xs rounded-xl shadow-lg shadow-[#FF2442]/30 transition-all disabled:opacity-50"
+                  >
+                    {submitting ? 'Processing...' : 'Checkout with Wallet'}
+                  </button>
                 </div>
-                <button
-                  onClick={handleCheckout}
-                  disabled={submitting}
-                  className="px-6 py-3 bg-[#FF2442] hover:bg-[#e01d3a] text-white font-semibold text-xs rounded-xl shadow-lg shadow-[#FF2442]/30 transition-all disabled:opacity-50"
-                >
-                  {submitting ? 'Processing...' : 'Checkout with Wallet'}
-                </button>
-              </div>
-            )}
+              );
+            })()}
 
             <button
               onClick={() => setShowCartModal(false)}

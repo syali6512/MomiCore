@@ -1,6 +1,6 @@
 {
   "name": "Momi",
-  "description": "RedNote-style social, media, and e-commerce app with PocketBase integration",
+  "description": "MoMi — Social notes, long videos & channels, creator store, and Ludo Star arena powered by Supabase.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

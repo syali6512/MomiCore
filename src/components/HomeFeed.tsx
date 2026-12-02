@@ -71,6 +71,9 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
   });
 
   const filteredNotes = notes.filter(n => {
+    if (subTab === 'following' && !n.isLiked && !n.isSaved && n.userId !== currentUser?.id) {
+      return false;
+    }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (

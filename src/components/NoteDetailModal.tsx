@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Note, User, NoteComment } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { X, Heart, Bookmark, MessageCircle, Send, Share2, Check, Loader2 } from 'lucide-react';
+import { X, Heart, Bookmark, MessageCircle, Send, Share2, Check, Loader2, AlertCircle } from 'lucide-react';
 
 interface NoteDetailModalProps {
   note: Note | null;
@@ -18,6 +18,7 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
   const [comments, setComments] = useState<NoteComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [commentError, setCommentError] = useState('');
 
   useEffect(() => {
     setCurrentNote(note);
@@ -82,12 +83,15 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
     e.preventDefault();
     if (!commentText.trim() || !currentUser || submittingComment) return;
     setSubmittingComment(true);
+    setCommentError('');
     try {
       const created = await supabaseService.addNoteComment(currentNote.id, commentText.trim());
       setComments(prev => [created, ...prev]);
       setCurrentNote({ ...currentNote, commentsCount: currentNote.commentsCount + 1 });
       setCommentText('');
       await onRefresh?.();
+    } catch (err: any) {
+      setCommentError(err?.message || 'Could not post comment.');
     } finally {
       setSubmittingComment(false);
     }
@@ -208,6 +212,13 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
                 )}
               </button>
             </div>
+
+            {commentError && (
+              <div className="p-2.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-300 text-xs">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{commentError}</span>
+              </div>
+            )}
 
             {currentUser && (
               <form onSubmit={handleAddComment} className="flex items-center gap-2">

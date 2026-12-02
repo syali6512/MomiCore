@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { User, Message, NotificationItem, ChatProfile } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { Heart, UserPlus, MessageCircle, Send, Bell, Loader2 } from 'lucide-react';
+import { Heart, UserPlus, MessageCircle, Send, Bell, Loader2, AlertCircle } from 'lucide-react';
 
 interface MessagesViewProps {
   currentUser: User | null;
@@ -17,6 +17,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
   const [contacts, setContacts] = useState<ChatProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const loadData = async () => {
     if (!currentUser) {
@@ -49,10 +50,13 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
     e.preventDefault();
     if (!currentUser || !dmText.trim() || !selectedChatUser || sending) return;
     setSending(true);
+    setErrorMsg('');
     try {
       const newMsg = await supabaseService.sendMessage(currentUser, selectedChatUser.id, dmText.trim());
       setMessages(prev => [...prev, newMsg]);
       setDmText('');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to send message.');
     } finally {
       setSending(false);
     }
@@ -239,6 +243,13 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
                       );
                     })}
                 </div>
+
+                {errorMsg && (
+                  <div className="mx-3 mt-2 p-2.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-300 text-xs">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
 
                 <form onSubmit={handleSendDm} className="p-3 border-t border-zinc-800 bg-zinc-950 flex items-center gap-2">
                   <input

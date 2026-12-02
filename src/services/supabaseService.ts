@@ -152,7 +152,14 @@ export const supabaseService = {
       return null;
     }
 
-    if (data) return mapProfile(data);
+    if (data) {
+      const profile = mapProfile(data);
+      if (profile.isBanned) {
+        await supabase.auth.signOut();
+        return null;
+      }
+      return profile;
+    }
 
     // Ensure profile exists if user signed up before trigger ran
     const emailPrefix = (authData.user.email || 'user').split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_');
@@ -597,6 +604,15 @@ export const supabaseService = {
     }
   },
 
+  async removeCartItem(userId: string, productId: string): Promise<void> {
+    const { error } = await supabase
+      .from('cart_items')
+      .delete()
+      .eq('user_id', userId)
+      .eq('product_id', productId);
+    if (error) throw error;
+  },
+
   async checkoutCart(): Promise<number> {
     const { data, error } = await supabase.rpc('checkout_cart');
     if (error) throw error;
@@ -649,6 +665,13 @@ export const supabaseService = {
 
   async adminApproveDeposit(depositId: string): Promise<void> {
     const { error } = await supabase.rpc('admin_approve_deposit', {
+      p_deposit_id: depositId,
+    });
+    if (error) throw error;
+  },
+
+  async adminRejectDeposit(depositId: string): Promise<void> {
+    const { error } = await supabase.rpc('admin_reject_deposit', {
       p_deposit_id: depositId,
     });
     if (error) throw error;

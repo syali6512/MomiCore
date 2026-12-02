@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { User } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { X, Image as ImageIcon, FileText, Upload, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { X, FileText, Upload, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 
 interface CreateNoteModalProps {
   isOpen: boolean;
@@ -10,11 +10,20 @@ interface CreateNoteModalProps {
   onNoteCreated: () => Promise<void> | void;
 }
 
+const COVER_PRESETS = [
+  { label: 'Studio Hero', url: '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg' },
+  { label: 'Fashion Grid', url: '/src/assets/images/rednote_grid_fashion_1795994626965.jpg' },
+  { label: 'Noir Bag', url: '/src/assets/images/market_product_bag_1795994626770.jpg' },
+  { label: 'Ludo Arena', url: '/assets/aistudio/unnamed_e2efdf1d.png' },
+];
+
 export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClose, currentUser, onNoteCreated }) => {
   const [tab, setTab] = useState<'note' | 'long_video' | 'drafts'>('note');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('#Momi #Aesthetic');
+  const [selectedCover, setSelectedCover] = useState(COVER_PRESETS[0].url);
+  const [videoUrl, setVideoUrl] = useState('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
   const [videoDuration, setVideoDuration] = useState(600);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -37,10 +46,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
         },
         title: title.trim(),
         content: content.trim(),
-        images: [
-          '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
-          '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
-        ],
+        images: [selectedCover],
         tags: tags.split(' ').filter(t => t.startsWith('#')),
       });
 
@@ -61,7 +67,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
 
   const handlePublishLongVideo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || !videoUrl.trim()) return;
     setErrorMsg('');
     setLoading(true);
     try {
@@ -73,9 +79,9 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
           avatar: currentUser.avatar,
         },
         title: title.trim(),
-        description: content.trim() || 'Long video upload on Momi',
-        videoUrl: 'https://www.w3schools.com/html/mov_bbb.mp4',
-        thumbnailUrl: '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
+        description: content.trim() || 'Long video upload on MoMi',
+        videoUrl: videoUrl.trim(),
+        thumbnailUrl: selectedCover,
         duration: videoDuration,
       });
 
@@ -96,7 +102,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-      <div className="relative w-full max-w-xl bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl text-white">
+      <div className="relative w-full max-w-xl max-h-[90vh] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-3xl p-6 shadow-2xl text-white">
         <button
           onClick={onClose}
           className="absolute top-4 right-4 w-9 h-9 rounded-full bg-zinc-800 flex items-center justify-center hover:bg-zinc-700 transition-colors"
@@ -176,10 +182,21 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
               />
             </div>
 
-            <div className="grid grid-cols-4 gap-2 py-2">
-              <div className="aspect-square bg-zinc-950 border border-dashed border-zinc-700 rounded-xl flex flex-col items-center justify-center text-zinc-500">
-                <ImageIcon className="w-6 h-6 mb-1 text-[#FF2442]" />
-                <span className="text-[10px]">Cover Ready</span>
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-2">Choose Cover Image</label>
+              <div className="grid grid-cols-4 gap-2">
+                {COVER_PRESETS.map(preset => (
+                  <button
+                    key={preset.url}
+                    type="button"
+                    onClick={() => setSelectedCover(preset.url)}
+                    className={`aspect-square rounded-xl overflow-hidden border-2 transition-all ${
+                      selectedCover === preset.url ? 'border-[#FF2442] scale-[1.03]' : 'border-zinc-800 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <img src={preset.url} alt={preset.label} className="w-full h-full object-cover" />
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -212,6 +229,18 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
                 value={title}
                 onChange={e => setTitle(e.target.value)}
                 placeholder="e.g. Full Vlog 2026..."
+                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF2442]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1">Video URL (MP4 / HTTPS)</label>
+              <input
+                type="url"
+                required
+                value={videoUrl}
+                onChange={e => setVideoUrl(e.target.value)}
+                placeholder="https://.../video.mp4"
                 className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#FF2442]"
               />
             </div>

@@ -27,15 +27,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
         <PWAInstallButton />
       </div>
 
-      {/* Android APK Build Pipeline */}
+      {/* Android APK & Play Store AAB Build Pipeline */}
       <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 space-y-4">
         <div className="flex items-center gap-3">
           <PackageCheck className="w-5 h-5 text-emerald-400" />
           <div>
-            <h3 className="font-bold text-sm">Android APK Build Setup (Capacitor + GitHub Actions)</h3>
+            <h3 className="font-bold text-sm">Android APK &amp; Google Play Store (.aab) Build</h3>
             <p className="text-xs text-zinc-400">
-              Your project includes <code className="text-amber-300">capacitor.config.ts</code> and{' '}
-              <code className="text-amber-300">.github/workflows/android-apk.yml</code> for automated APK generation.
+              Your project includes <code className="text-amber-300">capacitor.config.json</code> and{' '}
+              <code className="text-amber-300">.github/workflows/android-apk.yml</code> for automated APK &amp; Play Store AAB generation.
             </p>
           </div>
         </div>
@@ -43,14 +43,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
         <div className="p-4 bg-zinc-950 border border-zinc-800 rounded-2xl space-y-2 text-xs text-zinc-300">
           <div className="flex items-center gap-2 font-bold text-white">
             <Terminal className="w-4 h-4 text-amber-400" />
-            <span>Build APK via GitHub Actions or Local Android Studio</span>
+            <span>GitHub Actions Play Store Pipeline</span>
           </div>
           <p className="text-zinc-400 leading-relaxed">
-            1. Push this repo to GitHub and add <code className="text-amber-300">VITE_SUPABASE_URL</code> &{' '}
-            <code className="text-amber-300">VITE_SUPABASE_PUBLISHABLE_KEY</code> in GitHub Repository Secrets.<br />
-            2. GitHub Actions automatically builds and attaches <code className="text-emerald-400">MoMi-Android-Debug-APK</code> as a downloadable artifact.<br />
-            3. Locally with Android SDK installed, run:{' '}
-            <code className="text-amber-300">npm run build && npx cap add android && npx cap sync android && cd android && ./gradlew assembleDebug</code>
+            1. Push to GitHub and set <code className="text-amber-300">VITE_SUPABASE_URL</code> &amp;{' '}
+            <code className="text-amber-300">VITE_SUPABASE_PUBLISHABLE_KEY</code> in Repository Secrets.<br />
+            2. Optional for Play Console upload: add <code className="text-amber-300">ANDROID_KEYSTORE_BASE64</code>,{' '}
+            <code className="text-amber-300">ANDROID_KEYSTORE_PASSWORD</code>,{' '}
+            <code className="text-amber-300">ANDROID_KEY_ALIAS</code>, and{' '}
+            <code className="text-amber-300">ANDROID_KEY_PASSWORD</code>.<br />
+            3. Download <code className="text-emerald-400">MoMi-Android-Debug-APK</code> (phone testing) and{' '}
+            <code className="text-emerald-400">MoMi-PlayStore-AAB</code> (Google Play Console) from Actions artifacts.
           </p>
         </div>
       </div>

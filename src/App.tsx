@@ -1,19 +1,20 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { User, Note, Product } from './types';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { supabaseService } from './services/supabaseService';
 import { HomeFeed } from './components/HomeFeed';
-import { MarketView } from './components/MarketView';
-import { GamesHub } from './components/GamesHub';
-import { MessagesView } from './components/MessagesView';
-import { ProfileView } from './components/ProfileView';
-import { AdminDashboard } from './components/AdminDashboard';
-import { SettingsView } from './components/SettingsView';
 import { AuthModal } from './components/AuthModal';
 import { Drawer } from './components/Drawer';
 import { NoteDetailModal } from './components/NoteDetailModal';
 import { CreateNoteModal } from './components/CreateNoteModal';
-import { VideosChannelsView } from './components/VideosChannelsView';
+
+const MarketView = lazy(() => import('./components/MarketView').then(m => ({ default: m.MarketView })));
+const GamesHub = lazy(() => import('./components/GamesHub').then(m => ({ default: m.GamesHub })));
+const MessagesView = lazy(() => import('./components/MessagesView').then(m => ({ default: m.MessagesView })));
+const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ default: m.ProfileView })));
+const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
+const SettingsView = lazy(() => import('./components/SettingsView').then(m => ({ default: m.SettingsView })));
+const VideosChannelsView = lazy(() => import('./components/VideosChannelsView').then(m => ({ default: m.VideosChannelsView })));
 import {
   Menu,
   Home as HomeIcon,
@@ -247,70 +248,78 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 relative z-10">
-        {currentView === 'home' && (
-          <HomeFeed
-            notes={notes}
-            products={products}
-            productsLoading={productsLoading}
-            productsError={productsError}
-            onSelectNote={note => setSelectedNote(note)}
-            currentUser={currentUser}
-            onRefresh={handleRefresh}
-            onRequireAuth={() => setIsAuthOpen(true)}
-            onOpenCreate={() => setIsCreateOpen(true)}
-            onNavigateMarket={() => setCurrentView('market')}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-20 text-xs text-zinc-400">
+              Loading MoMi view...
+            </div>
+          }
+        >
+          {currentView === 'home' && (
+            <HomeFeed
+              notes={notes}
+              products={products}
+              productsLoading={productsLoading}
+              productsError={productsError}
+              onSelectNote={note => setSelectedNote(note)}
+              currentUser={currentUser}
+              onRefresh={handleRefresh}
+              onRequireAuth={() => setIsAuthOpen(true)}
+              onOpenCreate={() => setIsCreateOpen(true)}
+              onNavigateMarket={() => setCurrentView('market')}
+            />
+          )}
 
-        {currentView === 'market' && (
-          <MarketView
-            currentUser={currentUser}
-            onUpdateUser={u => setCurrentUser(u)}
-            onRequireAuth={() => setIsAuthOpen(true)}
-          />
-        )}
+          {currentView === 'market' && (
+            <MarketView
+              currentUser={currentUser}
+              onUpdateUser={u => setCurrentUser(u)}
+              onRequireAuth={() => setIsAuthOpen(true)}
+            />
+          )}
 
-        {currentView === 'videos' && (
-          <VideosChannelsView
-            currentUser={currentUser}
-            onRequireAuth={() => setIsAuthOpen(true)}
-          />
-        )}
+          {currentView === 'videos' && (
+            <VideosChannelsView
+              currentUser={currentUser}
+              onRequireAuth={() => setIsAuthOpen(true)}
+            />
+          )}
 
-        {currentView === 'games' && (
-          <GamesHub
-            currentUser={currentUser}
-            onUpdateUser={u => setCurrentUser(u)}
-            onRequireAuth={() => setIsAuthOpen(true)}
-          />
-        )}
+          {currentView === 'games' && (
+            <GamesHub
+              currentUser={currentUser}
+              onUpdateUser={u => setCurrentUser(u)}
+              onRequireAuth={() => setIsAuthOpen(true)}
+            />
+          )}
 
-        {currentView === 'messages' && (
-          <MessagesView
-            currentUser={currentUser}
-            onRequireAuth={() => setIsAuthOpen(true)}
-          />
-        )}
+          {currentView === 'messages' && (
+            <MessagesView
+              currentUser={currentUser}
+              onRequireAuth={() => setIsAuthOpen(true)}
+            />
+          )}
 
-        {currentView === 'profile' && (
-          <ProfileView
-            currentUser={currentUser}
-            onUpdateUser={u => setCurrentUser(u)}
-            onSelectNote={note => setSelectedNote(note)}
-            onRequireAuth={() => setIsAuthOpen(true)}
-          />
-        )}
+          {currentView === 'profile' && (
+            <ProfileView
+              currentUser={currentUser}
+              onUpdateUser={u => setCurrentUser(u)}
+              onSelectNote={note => setSelectedNote(note)}
+              onRequireAuth={() => setIsAuthOpen(true)}
+            />
+          )}
 
-        {currentView === 'admin' && (
-          <AdminDashboard
-            currentUser={currentUser}
-            onRefresh={handleRefresh}
-          />
-        )}
+          {currentView === 'admin' && (
+            <AdminDashboard
+              currentUser={currentUser}
+              onRefresh={handleRefresh}
+            />
+          )}
 
-        {currentView === 'settings' && (
-          <SettingsView currentUser={currentUser} />
-        )}
+          {currentView === 'settings' && (
+            <SettingsView currentUser={currentUser} />
+          )}
+        </Suspense>
       </main>
 
       {/* Bottom Navigation Bar */}

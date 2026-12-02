@@ -48,9 +48,17 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
   const [highestEarner, setHighestEarner] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const gameEndedRef = useRef(false);
+
+  const scheduleTimeout = (fn: () => void, ms: number) => {
+    const id = setTimeout(fn, ms);
+    timeoutsRef.current.push(id);
+    return id;
+  };
 
   useEffect(() => {
     return () => {
+      gameEndedRef.current = true;
       if (intervalRef.current) clearInterval(intervalRef.current);
       timeoutsRef.current.forEach(clearTimeout);
     };
@@ -83,6 +91,9 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
       }
     }
 
+    gameEndedRef.current = false;
+    timeoutsRef.current.forEach(clearTimeout);
+    timeoutsRef.current = [];
     setHighestEarner(null);
     setSelectedRoom(room);
     setStep('matching');
@@ -112,9 +123,10 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
   };
 
   const handleRollDice = () => {
-    if (isRolling || turnIndex !== 0 || highestEarner) return;
+    if (isRolling || turnIndex !== 0 || highestEarner || gameEndedRef.current) return;
     setIsRolling(true);
-    setTimeout(() => {
+    scheduleTimeout(() => {
+      if (gameEndedRef.current) return;
       const roll = Math.floor(Math.random() * 6) + 1;
       setDiceRoll(roll);
       setIsRolling(false);
@@ -123,7 +135,7 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
   };
 
   const handleMoveToken = (tokenIdx: number) => {
-    if (turnIndex !== 0 || highestEarner || isRolling) return;
+    if (turnIndex !== 0 || highestEarner || isRolling || gameEndedRef.current) return;
     const pos = tokens.red[tokenIdx];
     let newPos = pos;
 
@@ -154,18 +166,19 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
 
     setTurnIndex(1);
     setGameMessage("Green player's turn...");
-    setTimeout(() => runBotTurn(1, nextTokens, nextScores), 900);
+    scheduleTimeout(() => runBotTurn(1, nextTokens, nextScores), 900);
   };
 
   const runBotTurn = (botIdx: number, currentTokens: typeof tokens, currentScores: typeof scores) => {
-    if (highestEarner) return;
+    if (gameEndedRef.current || highestEarner) return;
     const colors = ['green', 'yellow', 'blue'] as const;
     const colorKey = colors[botIdx - 1];
     const roll = Math.floor(Math.random() * 6) + 1;
     setDiceRoll(roll);
     setGameMessage(`${colorKey.toUpperCase()} rolled a ${roll}!`);
 
-    setTimeout(() => {
+    scheduleTimeout(() => {
+      if (gameEndedRef.current) return;
       const botArr = [...currentTokens[colorKey]];
       const movable = botArr.findIndex((p: number) => p !== 57 && (p !== -1 || roll === 6));
       if (movable !== -1) {
@@ -187,7 +200,7 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
         const nextIdx = botIdx + 1;
         setTurnIndex(nextIdx);
         setGameMessage(`${colors[nextIdx - 1].toUpperCase()} player's turn...`);
-        setTimeout(() => runBotTurn(nextIdx, updatedTokens, updatedScores), 900);
+        scheduleTimeout(() => runBotTurn(nextIdx, updatedTokens, updatedScores), 900);
       } else {
         const allScores = [
           { name: 'You (Red)', score: updatedScores.red, color: 'red' },
@@ -208,6 +221,10 @@ export const LudoMatchComponent: React.FC<LudoMatchComponentProps> = ({ currentU
   };
 
   const finalizeWinner = (color: string) => {
+    if (gameEndedRef.current) return;
+    gameEndedRef.current = true;
+    timeoutsRef.current.forEach(clearTimeout);
+    timeoutsRef.current = [];
     setHighestEarner(color);
     setStep('result');
     if (color === 'red') {

@@ -99,6 +99,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
     }
   };
 
+  const handleRejectDeposit = async (depId: string) => {
+    try {
+      await supabaseService.adminRejectDeposit(depId);
+      await refreshAll();
+      showSuccess('Easypaisa deposit marked as rejected.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to reject deposit.');
+    }
+  };
+
   const handleAddCreditsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetUserId.trim()) return;
@@ -144,11 +154,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
 
   const filteredAuditTransactions = transactions.filter(t => {
     const matchesFilter = auditFilter === 'all' || t.type === auditFilter;
+    const q = auditSearch.trim().toLowerCase();
     const matchesSearch =
-      !auditSearch.trim() ||
-      t.username.toLowerCase().includes(auditSearch.toLowerCase()) ||
-      t.description.toLowerCase().includes(auditSearch.toLowerCase()) ||
-      t.id.toLowerCase().includes(auditSearch.toLowerCase());
+      !q ||
+      (t.username || '').toLowerCase().includes(q) ||
+      (t.description || '').toLowerCase().includes(q) ||
+      (t.id || '').toLowerCase().includes(q);
     return matchesFilter && matchesSearch;
   });
 
@@ -442,12 +453,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                       </div>
 
                       {dep.status === 'pending' && (
-                        <button
-                          onClick={() => handleApproveDeposit(dep.id)}
-                          className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-xl shadow flex items-center gap-2"
-                        >
-                          <CheckCircle className="w-4 h-4" /> Approve & Credit Wallet
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleApproveDeposit(dep.id)}
+                            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-xl shadow flex items-center gap-2"
+                          >
+                            <CheckCircle className="w-4 h-4" /> Approve & Credit
+                          </button>
+                          <button
+                            onClick={() => handleRejectDeposit(dep.id)}
+                            className="px-4 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-semibold rounded-xl shadow flex items-center gap-2"
+                          >
+                            <XCircle className="w-4 h-4" /> Reject
+                          </button>
+                        </div>
                       )}
                     </div>
                   ))}

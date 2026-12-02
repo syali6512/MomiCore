@@ -803,6 +803,39 @@ begin
 end;
 $$;
 
+-- Admin Reject Easypaisa Deposit
+create or replace function public.admin_reject_deposit(p_deposit_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_dep public.easypaisa_deposits;
+begin
+  if not public.is_admin() then
+    raise exception 'Admin privileges required';
+  end if;
+
+  select * into v_dep from public.easypaisa_deposits where id = p_deposit_id for update;
+  if v_dep is null or v_dep.status <> 'pending' then
+    return;
+  end if;
+
+  update public.easypaisa_deposits
+  set status = 'rejected'
+  where id = p_deposit_id;
+
+  insert into public.notifications (user_id, type, title, description)
+  values (
+    v_dep.user_id,
+    'system',
+    'Easypaisa Deposit Rejected',
+    'Your Easypaisa request (TID: ' || v_dep.tid || ') could not be verified. Contact support if needed.'
+  );
+end;
+$$;
+
 -- Admin Grant Unlimited Credits
 create or replace function public.admin_grant_credits(p_target_identifier text, p_amount_coins integer)
 returns void
@@ -1030,3 +1063,6 @@ values
     19
   )
 on conflict (id) do nothing;
+
+-- Refresh PostgREST API schema cache immediately
+notify pgrst, 'reload schema';

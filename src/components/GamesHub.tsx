@@ -17,6 +17,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({ currentUser, onUpdateUser, o
   // Memory Game State
   const [memoryCards, setMemoryCards] = useState<Array<{ id: number; symbol: string; flipped: boolean; matched: boolean }>>([]);
   const [firstSelection, setFirstSelection] = useState<number | null>(null);
+  const [isCheckingMatch, setIsCheckingMatch] = useState(false);
   const [memoryMoves, setMemoryMoves] = useState(0);
   const [memoryWon, setMemoryWon] = useState(false);
 
@@ -154,6 +155,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({ currentUser, onUpdateUser, o
                     .map((symbol, idx) => ({ id: idx, symbol, flipped: false, matched: false }));
                   setMemoryCards(deck);
                   setFirstSelection(null);
+                  setIsCheckingMatch(false);
                   setMemoryMoves(0);
                   setMemoryWon(false);
                   setActiveGame('memory');
@@ -268,7 +270,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({ currentUser, onUpdateUser, o
                 key={c.id}
                 onClick={() => {
                   const clicked = memoryCards.find(card => card.id === c.id);
-                  if (!clicked || clicked.flipped || clicked.matched || memoryWon) return;
+                  if (!clicked || clicked.flipped || clicked.matched || memoryWon || isCheckingMatch) return;
 
                   const newCards = memoryCards.map(card => (card.id === c.id ? { ...card, flipped: true } : card));
                   setMemoryCards(newCards);
@@ -294,11 +296,14 @@ export const GamesHub: React.FC<GamesHubProps> = ({ currentUser, onUpdateUser, o
                           .catch(console.error);
                       }
                     } else {
+                      const prevFirst = firstSelection;
+                      setIsCheckingMatch(true);
                       setTimeout(() => {
                         setMemoryCards(prev =>
-                          prev.map(card => (card.id === c.id || card.id === firstSelection ? { ...card, flipped: false } : card))
+                          prev.map(card => (card.id === c.id || card.id === prevFirst ? { ...card, flipped: false } : card))
                         );
                         setFirstSelection(null);
+                        setIsCheckingMatch(false);
                       }, 700);
                     }
                   }

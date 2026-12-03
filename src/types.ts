@@ -5,6 +5,7 @@ export interface User {
   avatar: string;
   bio: string;
   isAdmin: boolean;
+  isVerified: boolean;
   isBanned: boolean;
   coins: number;
   followersCount: number;

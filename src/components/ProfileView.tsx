@@ -144,9 +144,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
           <div className="flex-1 text-center md:text-left min-w-0">
             <div className="flex flex-col md:flex-row md:items-baseline gap-2 mb-2">
-              <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text">{currentUser.name}</h2>
+              <div className="flex items-center gap-1.5">
+                <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text">{currentUser.name}</h2>
+                {(currentUser.isVerified || currentUser.isAdmin) && (
+                  <span className="w-5 h-5 rounded-full bg-amber-400 text-zinc-950 flex items-center justify-center font-bold text-xs" title="Verified Creator & Monetization Enabled">✓</span>
+                )}
+              </div>
               <span className="text-xs momi-gold font-mono-tabular">
-                @{currentUser.username} {currentUser.isAdmin && '· Administrator'}
+                @{currentUser.username} {currentUser.isAdmin ? '· Administrator' : currentUser.isVerified ? '· Verified Creator' : '· Creator'}
               </span>
             </div>
 

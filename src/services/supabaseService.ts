@@ -23,6 +23,7 @@ function mapProfile(row: any): User {
     avatar: row.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
     bio: row.bio || '',
     isAdmin: Boolean(row.is_admin),
+    isVerified: Boolean(row.is_verified || row.is_admin),
     isBanned: Boolean(row.is_banned),
     coins: Number(row.coins ?? 0),
     followersCount: Number(row.followers_count ?? 0),
@@ -632,6 +633,15 @@ export const supabaseService = {
 
     if (error) throw error;
     return mapChannel(data, false);
+  },
+
+  async tipCreator(recipientId: string, amountCoins: number): Promise<number> {
+    const { data, error } = await supabase.rpc('tip_creator', {
+      p_recipient_id: recipientId,
+      p_amount_coins: amountCoins,
+    });
+    if (error) throw error;
+    return Number(data);
   },
 
   async toggleChannelSubscription(channelId: string): Promise<{ isSubscribed: boolean; subscribersCount: number }> {

@@ -126,14 +126,35 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
 
         {/* Right: Info & Comments */}
         <div className="w-full md:w-2/5 flex-1 min-h-0 flex flex-col border-t md:border-t-0 md:border-l momi-border md:h-full">
-          <div className="p-3.5 sm:p-4 border-b momi-border flex items-center justify-between min-w-0">
+          <div className="p-3.5 sm:p-4 border-b momi-border flex items-center justify-between gap-2 min-w-0">
             <div className="flex items-center gap-3 min-w-0">
               <img src={currentNote.author.avatar} alt={currentNote.author.name} className="w-10 h-10 rounded-full object-cover border momi-border-strong shrink-0" />
               <div className="min-w-0">
-                <h4 className="font-semibold text-sm momi-text truncate">{currentNote.author.name}</h4>
+                <div className="flex items-center gap-1 min-w-0">
+                  <h4 className="font-semibold text-sm momi-text truncate">{currentNote.author.name}</h4>
+                  <span className="text-amber-400 font-bold text-xs" title="Verified Creator">✓</span>
+                </div>
                 <p className="text-xs momi-muted font-mono-tabular truncate">@{currentNote.author.username}</p>
               </div>
             </div>
+
+            {currentUser && currentUser.id !== currentNote.userId && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await supabaseService.tipCreator(currentNote.userId, 100);
+                    alert('Super Thanks Tip of Rs. 1,000 PKR sent successfully!');
+                    await onRefresh?.();
+                  } catch (err: any) {
+                    alert(err?.message || 'Could not send tip.');
+                  }
+                }}
+                className="min-h-[36px] px-3 py-1.5 momi-btn-primary text-[11px] font-semibold rounded-xl shrink-0 whitespace-nowrap"
+              >
+                Tip 1,000 PKR
+              </button>
+            )}
           </div>
 
           <div className="p-3.5 sm:p-4 border-b momi-border space-y-2 overflow-y-auto max-h-40 md:max-h-48 shrink-0">

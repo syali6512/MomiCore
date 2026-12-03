@@ -13,9 +13,10 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   username text unique not null,
   name text not null,
-  avatar text not null default 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+  avatar text not null default '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
   bio text not null default 'Exploring MoMi world ✨',
   is_admin boolean not null default false,
+  is_verified boolean not null default false,
   is_banned boolean not null default false,
   coins integer not null default 0 check (coins >= 0),
   followers_count integer not null default 0,
@@ -38,7 +39,7 @@ as $$
   );
 $$;
 
--- Prevent non-admin users from altering is_admin, is_banned, or coins via raw UPDATE
+-- Prevent non-admin users from altering is_admin, is_verified, is_banned, or coins via raw UPDATE
 create or replace function public.protect_profile_sensitive_columns()
 returns trigger
 language plpgsql
@@ -48,6 +49,7 @@ as $$
 begin
   if auth.uid() is not null and not public.is_admin() then
     new.is_admin := old.is_admin;
+    new.is_verified := old.is_verified;
     new.is_banned := old.is_banned;
     new.coins := old.coins;
   end if;
@@ -749,6 +751,59 @@ begin
   delete from public.cart_items where user_id = v_uid;
 
   return v_profile.coins;
+end;
+$$;
+
+-- Tip Creator (Super Thanks / YouTube-like Monetizing Perk)
+create or replace function public.tip_creator(p_recipient_id uuid, p_amount_coins integer)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_sender public.profiles;
+  v_recipient public.profiles;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+  if p_amount_coins <= 0 then
+    raise exception 'Tip amount must be positive';
+  end if;
+  if v_uid = p_recipient_id then
+    raise exception 'Cannot tip yourself';
+  end if;
+
+  select * into v_sender from public.profiles where id = v_uid for update;
+  if v_sender.coins < p_amount_coins then
+    raise exception 'Insufficient PKR balance for tip';
+  end if;
+
+  select * into v_recipient from public.profiles where id = p_recipient_id for update;
+  if v_recipient is null then
+    raise exception 'Recipient creator not found';
+  end if;
+
+  update public.profiles set coins = coins - p_amount_coins where id = v_uid;
+  update public.profiles set coins = coins + p_amount_coins where id = p_recipient_id;
+
+  insert into public.transactions (user_id, username, type, amount_coins, amount_pkr, description, status)
+  values
+    (v_uid, v_sender.username, 'market_purchase', -p_amount_coins, -(p_amount_coins * 10), 'Super Thanks Tip to @' || v_recipient.username, 'completed'),
+    (p_recipient_id, v_recipient.username, 'game_win', p_amount_coins, p_amount_coins * 10, 'Super Thanks Tip received from @' || v_sender.username, 'completed');
+
+  insert into public.notifications (user_id, type, title, description, avatar)
+  values (
+    p_recipient_id,
+    'like',
+    'New Super Thanks Tip!',
+    '@' || v_sender.username || ' sent you a tip of ' || p_amount_coins || ' coins (Rs. ' || (p_amount_coins * 10) || ' PKR)!',
+    v_sender.avatar
+  );
+
+  return v_sender.coins - p_amount_coins;
 end;
 $$;
 

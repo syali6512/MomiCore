@@ -135,6 +135,13 @@ function mapDeposit(row: any): EasypaisaDeposit {
   };
 }
 
+function getLiveRedirectUrl(): string {
+  if (typeof window !== 'undefined' && window.location.origin && !window.location.origin.includes('localhost')) {
+    return window.location.origin;
+  }
+  return 'https://ais-pre-jjkj2so66eaj4j7ftf2xme-116947563947.asia-east1.run.app';
+}
+
 export const supabaseService = {
   // ---------------- AUTH & PROFILES ----------------
   async getCurrentProfile(): Promise<User | null> {
@@ -193,6 +200,7 @@ export const supabaseService = {
       email: email.trim(),
       password,
       options: {
+        emailRedirectTo: getLiveRedirectUrl(),
         data: {
           username: cleanUsername,
           name: name.trim() || cleanUsername,
@@ -231,6 +239,7 @@ export const supabaseService = {
     const { error } = await supabase.auth.signInWithOtp({
       email: cleanEmail,
       options: {
+        emailRedirectTo: getLiveRedirectUrl(),
         shouldCreateUser: true,
         data: {
           app_name: 'MoMi',
@@ -255,6 +264,7 @@ export const supabaseService = {
       const { error } = await supabase.auth.signInWithOtp({
         email: cleanEmail,
         options: {
+          emailRedirectTo: getLiveRedirectUrl(),
           shouldCreateUser: true,
           data: { app_name: 'MoMi' },
         },
@@ -264,7 +274,9 @@ export const supabaseService = {
     }
 
     if (mode === 'recovery') {
-      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: getLiveRedirectUrl(),
+      });
       if (error) throw error;
       return;
     }
@@ -272,6 +284,9 @@ export const supabaseService = {
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email: cleanEmail,
+      options: {
+        emailRedirectTo: getLiveRedirectUrl(),
+      },
     });
     if (error) throw error;
   },
@@ -352,7 +367,9 @@ export const supabaseService = {
     if (!isSupabaseConfigured) {
       throw new Error('Authentication service is not configured yet.');
     }
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: getLiveRedirectUrl(),
+    });
     if (error) throw error;
   },
 

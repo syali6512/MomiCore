@@ -1,5 +1,6 @@
 import React from 'react';
 import { User } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   X,
   UserPlus,
@@ -76,7 +77,7 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
         </div>
 
         {currentUser?.isAdmin && (
-          <div className="my-4">
+          <div className="my-3">
             <button
               onClick={() => {
                 onNavigate('admin');
@@ -90,7 +91,11 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
           </div>
         )}
 
-        <div className="flex-1 py-4 space-y-1">
+        <div className="my-3">
+          <PWAInstallButton />
+        </div>
+
+        <div className="flex-1 py-2 space-y-1">
           {menuItems.map((item, idx) => {
             const Icon = item.icon;
             return (

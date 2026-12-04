@@ -22,19 +22,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
         </div>
       </div>
 
-      {/* Show Web Install card only when running inside mobile Safari/Chrome web (never inside Android APK) */}
-      {!runningAsApp && (
-        <div className="momi-card rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex items-center gap-3">
-            <Smartphone className="w-5 h-5 momi-gold shrink-0" />
-            <div className="min-w-0">
-              <h3 className="font-semibold text-sm">Web Home Screen Shortcut</h3>
-              <p className="text-xs momi-muted">Optional quick launch when browsing MoMi in a mobile web browser.</p>
-            </div>
+      <div className="momi-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <Smartphone className="w-5 h-5 momi-gold shrink-0" />
+          <div className="min-w-0">
+            <h3 className="font-semibold text-sm">Install MoMi Web App on Phone</h3>
+            <p className="text-xs momi-muted">Add MoMi to your phone home screen for instant full-screen app access.</p>
           </div>
-          <PWAInstallButton />
         </div>
-      )}
+        <PWAInstallButton />
+      </div>
 
       {/* Android APK & Play Store AAB Build Pipeline */}
       <div className="momi-card rounded-2xl p-5 sm:p-6 space-y-4">

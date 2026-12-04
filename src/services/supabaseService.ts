@@ -20,7 +20,7 @@ function mapProfile(row: any): User {
     id: row.id,
     username: row.username,
     name: row.name,
-    avatar: row.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+    avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
     bio: row.bio || '',
     isAdmin: Boolean(row.is_admin),
     isVerified: Boolean(row.is_verified || row.is_admin),
@@ -39,7 +39,7 @@ function mapNote(row: any, interaction?: { is_liked?: boolean; is_saved?: boolea
     author: {
       name: row.author_name,
       username: row.author_username,
-      avatar: row.author_avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+      avatar: row.author_avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
     },
     title: row.title,
     content: row.content,
@@ -62,7 +62,7 @@ function mapChannel(row: any, isSubscribed?: boolean): Channel {
     handle: row.handle,
     name: row.name,
     description: row.description || '',
-    avatar: row.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+    avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
     bannerUrl: row.banner_url || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
     subscribersCount: Number(row.subscribers_count ?? 0),
     isSubscribed: Boolean(isSubscribed),
@@ -79,7 +79,7 @@ function mapLongVideo(row: any): LongVideo {
     author: {
       name: row.author_name,
       username: row.author_username,
-      avatar: row.author_avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+      avatar: row.author_avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
     },
     title: row.title,
     description: row.description || '',
@@ -178,7 +178,7 @@ export const supabaseService = {
         id: authData.user.id,
         username: authData.user.user_metadata?.username || fallbackUsername,
         name: authData.user.user_metadata?.name || emailPrefix,
-        avatar: authData.user.user_metadata?.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+        avatar: authData.user.user_metadata?.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
       })
       .select()
       .single();
@@ -235,7 +235,7 @@ export const supabaseService = {
         id: data.user?.id || `user_${Date.now()}`,
         username: cleanUsername,
         name: name.trim() || cleanUsername,
-        avatar: '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+        avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
         bio: 'Momi Root Creator',
         isAdmin: false,
         isVerified: false,
@@ -479,7 +479,7 @@ export const supabaseService = {
       id: row.id,
       username: row.username,
       name: row.name,
-      avatar: row.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+      avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
     }));
   },
 
@@ -593,7 +593,7 @@ export const supabaseService = {
       noteId: row.note_id,
       userId: row.user_id,
       name: row.author_name,
-      avatar: row.author_avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+      avatar: row.author_avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
       text: row.text,
       createdAt: row.created_at,
     }));
@@ -610,7 +610,7 @@ export const supabaseService = {
       noteId: data.note_id,
       userId: data.user_id,
       name: data.author_name,
-      avatar: data.author_avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+      avatar: data.author_avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
       text: data.text,
       createdAt: data.created_at,
     };
@@ -925,7 +925,7 @@ export const supabaseService = {
       text: row.text,
       createdAt: row.created_at,
       senderName: row.sender_name,
-      senderAvatar: row.sender_avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+      senderAvatar: row.sender_avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
     }));
   },
 

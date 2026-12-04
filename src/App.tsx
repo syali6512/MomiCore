@@ -11,7 +11,6 @@ import { NoteDetailModal } from './components/NoteDetailModal';
 import { CreateNoteModal } from './components/CreateNoteModal';
 
 const MarketView = lazy(() => import('./components/MarketView').then(m => ({ default: m.MarketView })));
-const GamesHub = lazy(() => import('./components/GamesHub').then(m => ({ default: m.GamesHub })));
 const MessagesView = lazy(() => import('./components/MessagesView').then(m => ({ default: m.MessagesView })));
 const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ default: m.ProfileView })));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
@@ -23,7 +22,6 @@ import {
   Home as HomeIcon,
   ShoppingBag,
   Plus,
-  Gamepad2,
   MessageCircle,
   User as UserIcon,
   Coins,
@@ -98,7 +96,7 @@ function getInitialTheme(): ThemeMode {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [currentView, setCurrentView] = useState<'home' | 'market' | 'videos' | 'games' | 'messages' | 'profile' | 'admin' | 'settings' | string>('home');
+  const [currentView, setCurrentView] = useState<'home' | 'market' | 'videos' | 'messages' | 'profile' | 'admin' | 'settings' | string>('home');
   const [notes, setNotes] = useState<Note[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState<boolean>(true);
@@ -306,16 +304,16 @@ export default function App() {
           >
             <img
               src="/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg"
-              alt="MoMi Logo"
+              alt="Momi Root Logo"
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover border momi-border-strong shadow-md shrink-0"
               referrerPolicy="no-referrer"
             />
             <div className="flex flex-col leading-none min-w-0">
               <span className="font-display font-bold text-sm sm:text-lg tracking-[0.12em] momi-text truncate">
-                MoMi
+                Momi Root
               </span>
               <span className="text-[8px] sm:text-[9px] uppercase tracking-[0.14em] sm:tracking-[0.2em] momi-gold font-semibold mt-0.5 truncate">
-                Momi Studio
+                Official Platform
               </span>
             </div>
           </button>
@@ -435,7 +433,7 @@ export default function App() {
               <Download className="w-4 h-4 momi-gold shrink-0" />
               <div className="min-w-0">
                 <p className="font-semibold momi-text">
-                  MoMi v{availableUpdate.version} Update Available
+                  Momi Root v{availableUpdate.version} Update Available
                 </p>
                 {availableUpdate.notes && (
                   <p className="text-[11px] momi-muted truncate">{availableUpdate.notes}</p>
@@ -470,7 +468,7 @@ export default function App() {
         <Suspense
           fallback={
             <div className="flex items-center justify-center py-20 text-xs momi-muted tracking-wide">
-              Preparing MoMi Experience...
+              Preparing Momi Root...
             </div>
           }
         >
@@ -500,14 +498,6 @@ export default function App() {
           {currentView === 'videos' && (
             <VideosChannelsView
               currentUser={currentUser}
-              onRequireAuth={() => setIsAuthOpen(true)}
-            />
-          )}
-
-          {currentView === 'games' && (
-            <GamesHub
-              currentUser={currentUser}
-              onUpdateUser={u => setCurrentUser(u)}
               onRequireAuth={() => setIsAuthOpen(true)}
             />
           )}
@@ -542,7 +532,7 @@ export default function App() {
       </main>
 
       {/* Bottom Navigation Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 w-full backdrop-blur-xl border-t grid grid-cols-7 items-center h-auto min-h-[4rem] pt-1 pb-[calc(env(safe-area-inset-bottom,0px)+0.35rem)] transition-colors momi-nav">
+      <nav className="fixed bottom-0 left-0 right-0 z-40 w-full backdrop-blur-xl border-t grid grid-cols-6 items-center h-auto min-h-[4rem] pt-1 pb-[calc(env(safe-area-inset-bottom,0px)+0.35rem)] transition-colors momi-nav">
         <button
           onClick={() => setCurrentView('home')}
           className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
@@ -585,16 +575,6 @@ export default function App() {
             <Plus className="w-5 h-5 stroke-[2.5]" />
           </button>
         </div>
-
-        <button
-          onClick={() => setCurrentView('games')}
-          className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
-            currentView === 'games' ? 'momi-gold font-semibold' : 'opacity-70 hover:opacity-100'
-          }`}
-        >
-          <Gamepad2 className="w-[18px] h-[18px] mb-0.5" />
-          <span className="text-[10px] tracking-tight truncate max-w-full">Games</span>
-        </button>
 
         <button
           onClick={() => setCurrentView('messages')}

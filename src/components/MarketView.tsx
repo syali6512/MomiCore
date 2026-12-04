@@ -99,7 +99,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
     }
     const total = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
     if (currentUser.coins < Math.floor(total * 10)) {
-      showNotice('error', 'Insufficient coins in wallet. Deposit via Easypaisa or win games to earn credits.');
+      showNotice('error', 'Insufficient coins in wallet. Deposit via Easypaisa or top up credits.');
       return;
     }
     setSubmitting(true);
@@ -149,7 +149,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
         <div>
           <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold flex items-center gap-2 mb-1.5">
             <ShoppingBag className="w-3.5 h-3.5" />
-            <span>MoMi Official Market · Wallet Treasury</span>
+            <span>Momi Root Official Market · Wallet Treasury</span>
           </p>
           <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text mb-1">
             Curated Atelier &amp; Easypaisa Topup

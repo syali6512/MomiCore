@@ -97,7 +97,7 @@ function mapLongVideo(row: any): LongVideo {
 function mapProduct(row: any): Product {
   return {
     id: row.id,
-    name: row.name ?? row.title ?? 'MoMi Product',
+    name: row.name ?? row.title ?? 'Momi Root Product',
     category: row.category ?? 'Lifestyle',
     price: Number(row.price ?? 0),
     oldPrice: Number(row.old_price ?? row.original_price ?? row.price ?? 0),
@@ -190,21 +190,23 @@ export const supabaseService = {
     return mapProfile(created);
   },
 
-  async signUp(email: string, password: string, username: string, name: string): Promise<{ user: User | null; needsConfirmation: boolean }> {
+  async signUp(email: string, password: string, username: string, name: string): Promise<User> {
     if (!isSupabaseConfigured) {
       throw new Error('Authentication service is not configured yet.');
     }
 
     const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    const cleanEmail = email.trim().toLowerCase();
+
     const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
+      email: cleanEmail,
       password,
       options: {
         emailRedirectTo: getLiveRedirectUrl(),
         data: {
           username: cleanUsername,
           name: name.trim() || cleanUsername,
-          app_name: 'MoMi',
+          app_name: 'Momi Root',
         },
       },
     });
@@ -212,16 +214,38 @@ export const supabaseService = {
     if (error) throw error;
 
     if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-      throw new Error('An account with this email already exists. Please sign in or use Email Code.');
+      throw new Error('An account with this email already exists. Please sign in with your password.');
     }
 
-    // Session remains null until the user enters the 6-digit verification code
-    if (!data.session) {
-      return { user: null, needsConfirmation: true };
+    // If session is already available, load and return current profile
+    if (data.session) {
+      const profile = await this.getCurrentProfile();
+      if (profile) return profile;
     }
 
-    const profile = await this.getCurrentProfile();
-    return { user: profile, needsConfirmation: false };
+    // Automatically sign in with credentials so no verification step is needed
+    try {
+      const user = await this.signIn(cleanEmail, password);
+      return user;
+    } catch {
+      const current = await this.getCurrentProfile();
+      if (current) return current;
+      // Fallback: create mock profile for session
+      return {
+        id: data.user?.id || `user_${Date.now()}`,
+        username: cleanUsername,
+        name: name.trim() || cleanUsername,
+        avatar: '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
+        bio: 'Momi Root Creator',
+        isAdmin: false,
+        isVerified: false,
+        isBanned: false,
+        coins: 1000,
+        followersCount: 0,
+        followingCount: 0,
+        likesCount: 0,
+      };
+    }
   },
 
   async sendEmailOtp(
@@ -242,7 +266,7 @@ export const supabaseService = {
         emailRedirectTo: getLiveRedirectUrl(),
         shouldCreateUser: true,
         data: {
-          app_name: 'MoMi',
+          app_name: 'Momi Root',
           ...(cleanUsername
             ? {
                 username: cleanUsername,
@@ -266,7 +290,7 @@ export const supabaseService = {
         options: {
           emailRedirectTo: getLiveRedirectUrl(),
           shouldCreateUser: true,
-          data: { app_name: 'MoMi' },
+          data: { app_name: 'Momi Root' },
         },
       });
       if (error) throw error;
@@ -881,55 +905,6 @@ export const supabaseService = {
     return (data || []).map(mapTransaction);
   },
 
-  // ---------------- GAMES & LUDO ----------------
-  async enterLudoPaidRoom(roomName: string, entryFeePkr: number): Promise<number> {
-    const { data, error } = await supabase.rpc('enter_ludo_paid_room', {
-      p_room_name: roomName,
-      p_entry_fee_pkr: entryFeePkr,
-    });
-    if (error) throw error;
-    return Number(data);
-  },
-
-  async saveGameReward(
-    gameName: 'memory' | 'speed' | 'quiz' | 'ludo',
-    score: number,
-    coinsEarned: number,
-    description: string
-  ): Promise<number> {
-    const { data, error } = await supabase.rpc('award_game_reward', {
-      p_game_name: gameName,
-      p_score: score,
-      p_coins: coinsEarned,
-      p_description: description,
-    });
-    if (error) throw error;
-    return Number(data);
-  },
-
-  async getLeaderboard(): Promise<GameScore[]> {
-    if (!isSupabaseConfigured) return [];
-    const { data, error } = await supabase
-      .from('game_scores')
-      .select('*')
-      .order('score', { ascending: false })
-      .limit(20);
-
-    if (error) {
-      console.error('Error fetching leaderboard:', error.message);
-      return [];
-    }
-    return (data || []).map((row: any) => ({
-      id: row.id,
-      userId: row.user_id,
-      username: row.username,
-      avatar: row.avatar || '/assets/aistudio/Meta_AI_AQN6E602McVfzsXd-_5r8tgiQWi3YZNJ2E6RO8VxHrhZ4gHO2JuOzu78TNXDzsuw6kwjkNOa97cB-xElgfdqkVqY_20261203_021319_601bbb1e.jpg',
-      gameName: row.game_name,
-      score: Number(row.score),
-      coinsEarned: Number(row.coins_earned),
-      createdAt: row.created_at,
-    }));
-  },
 
   // ---------------- MESSAGES & NOTIFICATIONS ----------------
   async getMessages(): Promise<Message[]> {

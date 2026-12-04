@@ -31,7 +31,7 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    console.error('MoMi Runtime Error:', error, info);
+    console.error('Momi Root Runtime Error:', error, info);
   }
 
   render() {
@@ -42,7 +42,7 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
             <div className="w-12 h-12 rounded-2xl bg-[#FF2442]/20 text-[#FF2442] flex items-center justify-center mx-auto text-xl font-black">
               !
             </div>
-            <h2 className="text-lg font-bold">MoMi recovered from an error</h2>
+            <h2 className="text-lg font-bold">Momi Root recovered from an error</h2>
             <p className="text-xs text-zinc-400 break-words">{this.state.errorMessage}</p>
             <button
               onClick={() => {

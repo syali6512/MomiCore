@@ -81,7 +81,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
     return (
       <div className="flex items-center gap-2 px-4 py-2.5 bg-emerald-500/15 border border-emerald-500/40 rounded-xl text-emerald-400 text-xs font-semibold">
         <CheckCircle2 className="w-4 h-4 shrink-0" />
-        <span>MoMi App Installed</span>
+        <span>Momi Root App Installed</span>
       </div>
     );
   }
@@ -93,7 +93,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
         className={`w-full min-h-[44px] py-3 px-6 momi-btn-primary font-semibold text-xs tracking-wide rounded-xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-lg ${className}`}
       >
         <Download className="w-4 h-4" />
-        <span>Install MoMi Web App</span>
+        <span>Install Momi Root Web App</span>
       </button>
 
       {showInstallGuide && (
@@ -104,7 +104,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
                 <Smartphone className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-display text-base font-bold momi-text">Install MoMi on Your Phone</h3>
+                <h3 className="font-display text-base font-bold momi-text">Install Momi Root on Your Phone</h3>
                 <p className="text-[10px] momi-gold uppercase tracking-wider">Instant Web App Access</p>
               </div>
             </div>
@@ -124,7 +124,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
             ) : (
               <div className="text-xs momi-muted space-y-2.5 bg-black/30 p-3.5 rounded-xl border momi-border leading-relaxed">
                 <p>1. Click the <strong className="momi-text">Install icon</strong> (⊕ or monitor icon) in your browser address bar.</p>
-                <p>2. Or open this page on your mobile phone browser to add MoMi to your home screen.</p>
+                <p>2. Or open this page on your mobile phone browser to add Momi Root to your home screen.</p>
               </div>
             )}
 

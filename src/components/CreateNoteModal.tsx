@@ -14,14 +14,14 @@ const COVER_PRESETS = [
   { label: 'Studio Hero', url: '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg' },
   { label: 'Fashion Grid', url: '/src/assets/images/rednote_grid_fashion_1795994626965.jpg' },
   { label: 'Noir Bag', url: '/src/assets/images/market_product_bag_1795994626770.jpg' },
-  { label: 'Ludo Arena', url: '/assets/aistudio/unnamed_e2efdf1d.png' },
+  { label: 'Studio Showcase', url: '/assets/aistudio/unnamed_e2efdf1d.png' },
 ];
 
 export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClose, currentUser, onNoteCreated }) => {
   const [tab, setTab] = useState<'note' | 'long_video' | 'drafts'>('note');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [tags, setTags] = useState('#Momi #Aesthetic');
+  const [tags, setTags] = useState('#MomiRoot #Aesthetic');
   const [selectedCover, setSelectedCover] = useState(COVER_PRESETS[0].url);
   const [videoUrl, setVideoUrl] = useState('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
   const [videoDuration, setVideoDuration] = useState(600);
@@ -79,7 +79,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
           avatar: currentUser.avatar,
         },
         title: title.trim(),
-        description: content.trim() || 'Long video upload on MoMi',
+        description: content.trim() || 'Long video upload on Momi Root',
         videoUrl: videoUrl.trim(),
         thumbnailUrl: selectedCover,
         duration: videoDuration,

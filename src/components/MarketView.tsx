@@ -149,7 +149,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
         <div>
           <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold flex items-center gap-2 mb-1.5">
             <ShoppingBag className="w-3.5 h-3.5" />
-            <span>Momi Root Official Market · Wallet Treasury</span>
+            <span>MomiCore Official Market · Wallet Treasury</span>
           </p>
           <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text mb-1">
             Curated Atelier &amp; Easypaisa Topup

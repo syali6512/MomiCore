@@ -21,7 +21,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
   const [tab, setTab] = useState<'note' | 'long_video' | 'drafts'>('note');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [tags, setTags] = useState('#MomiRoot #Aesthetic');
+  const [tags, setTags] = useState('#MomiCore #Aesthetic');
   const [selectedCover, setSelectedCover] = useState(COVER_PRESETS[0].url);
   const [videoUrl, setVideoUrl] = useState('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
   const [videoDuration, setVideoDuration] = useState(600);
@@ -79,7 +79,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
           avatar: currentUser.avatar,
         },
         title: title.trim(),
-        description: content.trim() || 'Long video upload on Momi Root',
+        description: content.trim() || 'Long video upload on MomiCore',
         videoUrl: videoUrl.trim(),
         thumbnailUrl: selectedCover,
         duration: videoDuration,

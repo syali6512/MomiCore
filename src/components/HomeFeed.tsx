@@ -220,7 +220,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
             <div>
               <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold">Live Catalog</p>
               <h3 className="font-display text-base md:text-lg font-bold tracking-wide momi-text">
-                Momi Root Featured Store
+                MomiCore Featured Store
               </h3>
             </div>
           </div>
@@ -355,7 +355,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
           <div className="momi-hero rounded-2xl p-8 md:p-10 text-center space-y-3.5">
             <Sparkles className="w-8 h-8 momi-gold mx-auto" />
             <h3 className="font-display text-lg font-bold tracking-wide momi-text">
-              Sign In to Momi Root
+              Sign In to MomiCore
             </h3>
             <p className="text-xs momi-muted max-w-md mx-auto leading-relaxed">
               The storefront is open for browsing. Sign in to unlock private creator dispatches, your PKR wallet ledger, and video channels.

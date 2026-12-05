@@ -162,7 +162,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
           avatar: targetCh?.avatar || currentUser.avatar,
         },
         title: vidTitle.trim(),
-        description: vidDesc.trim() || 'Long-form creator video on Momi Root Channels.',
+        description: vidDesc.trim() || 'Long-form creator video on MomiCore Channels.',
         videoUrl: vidUrl.trim(),
         thumbnailUrl: targetCh?.bannerUrl || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
         duration: vidDurationMins * 60,
@@ -211,7 +211,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
         <div>
           <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold flex items-center gap-2 mb-1.5">
             <Tv className="w-3.5 h-3.5" />
-            <span>Momi Root Cinema · Channels Network</span>
+            <span>MomiCore Cinema · Channels Network</span>
           </p>
           <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text">
             Long-Form Screening &amp; Channels

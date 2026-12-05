@@ -186,7 +186,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
         <div className="min-w-0">
           <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold flex items-center gap-2 mb-1.5">
             <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-            <span>Momi Root Secure Administration</span>
+            <span>MomiCore Secure Administration</span>
           </p>
           <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text mb-1 break-words">
             Platform Treasury &amp; Audit Ledger

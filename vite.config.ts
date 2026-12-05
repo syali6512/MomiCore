@@ -100,9 +100,9 @@ export default defineConfig(({ mode }) => {
         },
         manifest: {
           id: '/',
-          name: 'Momi Root',
-          short_name: 'Momi Root',
-          description: 'Momi Root — Social notes, channels & long videos, and creator market.',
+          name: 'MomiCore',
+          short_name: 'MomiCore',
+          description: 'MomiCore — Social notes, channels & long videos, and creator market.',
           theme_color: '#FF2442',
           background_color: '#000000',
           display: 'standalone',

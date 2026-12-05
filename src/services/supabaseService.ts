@@ -97,7 +97,7 @@ function mapLongVideo(row: any): LongVideo {
 function mapProduct(row: any): Product {
   return {
     id: row.id,
-    name: row.name ?? row.title ?? 'Momi Root Product',
+    name: row.name ?? row.title ?? 'MomiCore Product',
     category: row.category ?? 'Lifestyle',
     price: Number(row.price ?? 0),
     oldPrice: Number(row.old_price ?? row.original_price ?? row.price ?? 0),
@@ -206,7 +206,7 @@ export const supabaseService = {
         data: {
           username: cleanUsername,
           name: name.trim() || cleanUsername,
-          app_name: 'Momi Root',
+          app_name: 'MomiCore',
         },
       },
     });
@@ -236,7 +236,7 @@ export const supabaseService = {
         username: cleanUsername,
         name: name.trim() || cleanUsername,
         avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
-        bio: 'Momi Root Creator',
+        bio: 'MomiCore Creator',
         isAdmin: false,
         isVerified: false,
         isBanned: false,
@@ -266,7 +266,7 @@ export const supabaseService = {
         emailRedirectTo: getLiveRedirectUrl(),
         shouldCreateUser: true,
         data: {
-          app_name: 'Momi Root',
+          app_name: 'MomiCore',
           ...(cleanUsername
             ? {
                 username: cleanUsername,
@@ -290,7 +290,7 @@ export const supabaseService = {
         options: {
           emailRedirectTo: getLiveRedirectUrl(),
           shouldCreateUser: true,
-          data: { app_name: 'Momi Root' },
+          data: { app_name: 'MomiCore' },
         },
       });
       if (error) throw error;

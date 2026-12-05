@@ -304,13 +304,13 @@ export default function App() {
           >
             <img
               src="/assets/aistudio/momiroot_custom_logo.jpg"
-              alt="Momi Root Logo"
+              alt="MomiCore Logo"
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover border momi-border-strong shadow-md shrink-0"
               referrerPolicy="no-referrer"
             />
             <div className="flex flex-col leading-none min-w-0">
               <span className="font-display font-bold text-sm sm:text-lg tracking-[0.12em] momi-text truncate">
-                Momi Root
+                MomiCore
               </span>
               <span className="text-[8px] sm:text-[9px] uppercase tracking-[0.14em] sm:tracking-[0.2em] momi-gold font-semibold mt-0.5 truncate">
                 Official Platform
@@ -433,7 +433,7 @@ export default function App() {
               <Download className="w-4 h-4 momi-gold shrink-0" />
               <div className="min-w-0">
                 <p className="font-semibold momi-text">
-                  Momi Root v{availableUpdate.version} Update Available
+                  MomiCore v{availableUpdate.version} Update Available
                 </p>
                 {availableUpdate.notes && (
                   <p className="text-[11px] momi-muted truncate">{availableUpdate.notes}</p>
@@ -468,7 +468,7 @@ export default function App() {
         <Suspense
           fallback={
             <div className="flex items-center justify-center py-20 text-xs momi-muted tracking-wide">
-              Preparing Momi Root...
+              Preparing MomiCore...
             </div>
           }
         >

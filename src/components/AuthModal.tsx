@@ -12,6 +12,7 @@ import {
   Loader2,
   ArrowRight,
   Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface AuthModalProps {
@@ -28,6 +29,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   const [username, setUsername] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
@@ -44,7 +46,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     resetMessages();
 
     if (!isSupabaseConfigured) {
-      setErrorMsg('Momi Root authentication service is not configured yet.');
+      setErrorMsg('MomiCore authentication service is not configured yet.');
       return;
     }
 
@@ -77,7 +79,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
       onLoginSuccess(user);
       onClose();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Authentication failed. Please check your credentials.');
+      console.error('Auth error:', err);
+      const msg = String(err?.message || '');
+      if (/invalid login credentials/i.test(msg)) {
+        setErrorMsg('Invalid email or password. If you just signed up, please check if your Supabase project requires email confirmation.');
+      } else {
+        setErrorMsg(msg || 'Authentication failed. Please check your credentials.');
+      }
     } finally {
       setLoading(false);
     }
@@ -99,7 +107,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
           <div className="relative inline-block mx-auto mb-3">
             <img
               src="/assets/aistudio/momiroot_custom_logo.jpg"
-              alt="Momi Root Logo"
+              alt="MomiCore Logo"
               className="w-16 h-16 rounded-2xl object-cover border momi-border-strong shadow-xl"
               referrerPolicy="no-referrer"
             />
@@ -110,13 +118,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
 
           <h2 className="font-display text-2xl font-bold tracking-wide momi-text">
             {mode === 'signup'
-              ? 'Create Momi Root Account'
+              ? 'Create MomiCore Account'
               : mode === 'forgot'
               ? 'Reset Password'
-              : 'Welcome to Momi Root'}
+              : 'Welcome to MomiCore'}
           </h2>
           <p className="text-[10px] uppercase tracking-[0.24em] momi-gold mt-1 font-semibold">
-            Momi Root
+            MomiCore
           </p>
           <p className="text-xs momi-muted mt-1 max-w-xs mx-auto">
             {mode === 'signup'
@@ -200,7 +208,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                     required
                     value={username}
                     onChange={e => setUsername(e.target.value)}
-                    placeholder="e.g. root_creator"
+                    placeholder="e.g. core_creator"
                     className="w-full momi-input rounded-xl pl-10 pr-4 py-2.5 text-sm"
                   />
                 </div>
@@ -255,6 +263,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             </div>
           )}
 
+          {/* Stay Signed In Checkbox */}
+          {mode !== 'forgot' && (
+            <div className="flex items-center justify-between pt-1">
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={e => setRememberMe(e.target.checked)}
+                  className="w-4 h-4 rounded border momi-border bg-black/40 text-[var(--momi-gold)] focus:ring-0 cursor-pointer"
+                />
+                <span className="text-xs momi-text font-medium flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 momi-gold" />
+                  Stay signed in on this device
+                </span>
+              </label>
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={loading}
@@ -302,7 +328,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             </p>
           ) : (
             <p>
-              New to Momi Root?{' '}
+              New to MomiCore?{' '}
               <button
                 onClick={() => {
                   setMode('signup');

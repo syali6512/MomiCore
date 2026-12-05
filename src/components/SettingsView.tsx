@@ -15,7 +15,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
       <div className="momi-hero rounded-2xl p-5 sm:p-6 flex items-center justify-between gap-4">
         <div className="min-w-0">
           <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold mb-1">Studio Configuration</p>
-          <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide">Momi Root Settings</h2>
+          <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide">MomiCore Settings</h2>
         </div>
         <div className="w-11 h-11 rounded-xl momi-surface-elevated flex items-center justify-center shrink-0">
           <SettingsIcon className="w-5 h-5 momi-gold" />
@@ -27,9 +27,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
         <div className="flex items-center gap-3">
           <Smartphone className="w-5 h-5 momi-gold shrink-0" />
           <div className="min-w-0">
-            <h3 className="font-semibold text-sm">Install Momi Root on Mobile Phone</h3>
+            <h3 className="font-semibold text-sm">Install MomiCore on Mobile Phone</h3>
             <p className="text-xs momi-muted">
-              Add Momi Root to your phone home screen for an instant, standalone full-screen web app experience.
+              Add MomiCore to your phone home screen for an instant, standalone full-screen web app experience.
             </p>
           </div>
         </div>
@@ -43,7 +43,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
           <div className="min-w-0">
             <h3 className="font-semibold text-sm">Progressive Web Application (PWA)</h3>
             <p className="text-xs momi-muted break-words">
-              Momi Root runs directly in any modern mobile or desktop browser with offline asset caching and home screen install capability.
+              MomiCore runs directly in any modern mobile or desktop browser with offline asset caching and home screen install capability.
             </p>
           </div>
         </div>

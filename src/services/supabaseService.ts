@@ -397,27 +397,10 @@ export const supabaseService = {
     if (error) throw error;
   },
 
-  async verifyRecoveryOtpAndUpdatePassword(
-    email: string,
-    token: string,
-    newPassword: string
-  ): Promise<User> {
+  async updatePasswordDirectly(newPassword: string): Promise<User> {
     if (!isSupabaseConfigured) {
       throw new Error('Authentication service is not configured yet.');
     }
-    const cleanEmail = email.trim();
-    const cleanToken = token.trim().replace(/\D/g, '');
-    if (cleanToken.length !== 6) {
-      throw new Error('Please enter the 6-digit verification code sent to your email.');
-    }
-
-    const { error: verifyErr } = await supabase.auth.verifyOtp({
-      email: cleanEmail,
-      token: cleanToken,
-      type: 'recovery',
-    });
-    if (verifyErr) throw verifyErr;
-
     const { error: updateErr } = await supabase.auth.updateUser({
       password: newPassword,
     });

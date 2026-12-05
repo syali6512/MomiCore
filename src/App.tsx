@@ -6,6 +6,7 @@ import { initAutoUpdate, AppUpdateInfo } from './lib/autoUpdate';
 import { supabaseService } from './services/supabaseService';
 import { HomeFeed } from './components/HomeFeed';
 import { AuthModal } from './components/AuthModal';
+import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { Drawer } from './components/Drawer';
 import { NoteDetailModal } from './components/NoteDetailModal';
 import { CreateNoteModal } from './components/CreateNoteModal';
@@ -46,45 +47,46 @@ interface ThemeOption {
 
 const THEME_OPTIONS: ThemeOption[] = [
   {
-    id: 'obsidian',
-    name: 'Obsidian Noir',
-    subtitle: 'Noir velvet & crimson gold',
-    swatch: 'linear-gradient(135deg, #07070a 0%, #9f1239 55%, #d4af37 100%)',
-    metaColor: '#07070a',
-  },
-  {
     id: 'crimson_jade',
     name: 'Crimson & Jade',
-    subtitle: 'Deep garnet, jade & champagne',
-    swatch: 'linear-gradient(135deg, #4c0519 0%, #064e3b 52%, #e2b857 100%)',
-    metaColor: '#1d050c',
+    subtitle: 'Crimson accents & dark jade base',
+    swatch: 'linear-gradient(135deg, #FF2442 0%, #0D3B2C 100%)',
+    metaColor: '#07070B',
+  },
+  {
+    id: 'obsidian',
+    name: 'Obsidian Velvet',
+    subtitle: 'Deep charcoal & rose gold',
+    swatch: 'linear-gradient(135deg, #111115 0%, #D4AF37 100%)',
+    metaColor: '#0B0B0E',
   },
   {
     id: 'aurelian_emerald',
     name: 'Aurelian Emerald',
-    subtitle: 'Royal forest & burnished gold',
-    swatch: 'linear-gradient(135deg, #022c22 0%, #059669 52%, #d4af37 100%)',
-    metaColor: '#021812',
+    subtitle: 'Emerald dark & metallic gold',
+    swatch: 'linear-gradient(135deg, #064E3B 0%, #F59E0B 100%)',
+    metaColor: '#051A14',
   },
   {
     id: 'astral_nocturne',
     name: 'Astral Nocturne',
-    subtitle: 'Abyssal sapphire & platinum',
-    swatch: 'linear-gradient(135deg, #080d24 0%, #4338ca 55%, #38bdf8 100%)',
-    metaColor: '#050816',
+    subtitle: 'Midnight indigo & cyber violet',
+    swatch: 'linear-gradient(135deg, #1E1B4B 0%, #8B5CF6 100%)',
+    metaColor: '#090818',
   },
   {
     id: 'ivory_marble',
-    name: 'Ivory Sanctuary',
-    subtitle: 'Architectural limestone daylight',
-    swatch: 'linear-gradient(135deg, #f7f4ee 0%, #d6cfc2 55%, #a6162e 100%)',
-    metaColor: '#f7f4ee',
+    name: 'Ivory Marble',
+    subtitle: 'Clean alabaster & dark slate',
+    swatch: 'linear-gradient(135deg, #F8FAFC 0%, #334155 100%)',
+    metaColor: '#F1F5F9',
   },
 ];
 
 function getInitialTheme(): ThemeMode {
+  if (typeof window === 'undefined') return 'crimson_jade';
   try {
-    const saved = window.localStorage.getItem('momi_theme') as ThemeMode | null;
+    const saved = window.localStorage.getItem('momi_theme') as ThemeMode;
     if (saved && THEME_OPTIONS.some(t => t.id === saved)) {
       return saved;
     }
@@ -107,6 +109,7 @@ export default function App() {
 
   // Modals & Auto-Update
   const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
@@ -180,14 +183,33 @@ export default function App() {
     }
   }, [loadProducts]);
 
+  // Check for Supabase Magic Link / Password Recovery hash or query parameters on mount
   useEffect(() => {
-    initMonetag();
-    const stopAutoUpdate = initAutoUpdate(info => setAvailableUpdate(info));
-    loadProducts();
-    if (!isSupabaseConfigured) {
-      return () => {
-        stopAutoUpdate();
-      };
+    if (!isSupabaseConfigured) return;
+
+    const hash = window.location.hash;
+    const search = window.location.search;
+    const fullUrl = window.location.href;
+
+    if (
+      hash.includes('type=recovery') ||
+      hash.includes('access_token=') ||
+      search.includes('type=recovery') ||
+      search.includes('access_token=') ||
+      fullUrl.includes('type=recovery')
+    ) {
+      // If it's a recovery link, open the direct reset password modal
+      if (hash.includes('type=recovery') || search.includes('type=recovery')) {
+        setIsResetPasswordOpen(true);
+      } else {
+        // Magic link login or token session exchange
+        supabase.auth.getSession().then(({ data }) => {
+          if (data.session?.user) {
+            handleRefresh();
+            setCurrentView('home');
+          }
+        });
+      }
     }
 
     supabase.auth
@@ -195,7 +217,10 @@ export default function App() {
       .then(() => handleRefresh())
       .catch(err => console.error('Session error:', err));
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsResetPasswordOpen(true);
+      }
       if (session?.user) {
         handleRefresh();
       } else {
@@ -204,12 +229,7 @@ export default function App() {
       }
     });
 
-    // Automatic foreground / reconnect data sync (throttled cleanly)
-    let lastAutoSync = Date.now();
     const triggerAutoSync = () => {
-      const now = Date.now();
-      if (now - lastAutoSync < 20_000) return;
-      lastAutoSync = now;
       handleRefresh();
     };
 
@@ -223,12 +243,20 @@ export default function App() {
     window.addEventListener('online', triggerAutoSync);
 
     return () => {
-      stopAutoUpdate();
       listener.subscription.unsubscribe();
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', triggerAutoSync);
     };
-  }, [handleRefresh, loadProducts]);
+  }, [handleRefresh]);
+
+  useEffect(() => {
+    initMonetag();
+    const stopAutoUpdate = initAutoUpdate(info => setAvailableUpdate(info));
+    loadProducts();
+    return () => {
+      stopAutoUpdate();
+    };
+  }, [loadProducts]);
 
   // Live Supabase Realtime auto-sync for feed notes, market products, and user wallet balance
   useEffect(() => {
@@ -243,14 +271,14 @@ export default function App() {
     };
 
     const channel = supabase
-      .channel('momi-live-sync')
+      .channel('momicore-live-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, scheduleRefresh);
 
     if (currentUser?.id) {
       channel.on(
         'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${currentUser.id}` },
+        { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${currentUser.id}` },
         scheduleRefresh
       );
     }
@@ -263,38 +291,27 @@ export default function App() {
     };
   }, [currentUser?.id, handleRefresh]);
 
-  const activeThemeMeta = THEME_OPTIONS.find(t => t.id === theme) || THEME_OPTIONS[0];
-
   const handleLogout = async () => {
-    try {
-      await supabaseService.signOut();
-    } catch (err) {
-      console.error('Logout error:', err);
-    } finally {
-      setCurrentUser(null);
-      setNotes([]);
-      setCurrentView('home');
-      setIsAuthOpen(true);
-    }
+    await supabaseService.signOut();
+    setCurrentUser(null);
+    setNotes([]);
+    setCurrentView('home');
   };
 
-  return (
-    <div
-      data-theme={theme}
-      className="min-h-screen w-full max-w-full flex flex-col selection:bg-[#d91b42] selection:text-white transition-colors duration-500 relative overflow-x-clip momi-shell"
-    >
-      {/* Dramatic Cinematic Ambient Chiaroscuro Layer */}
-      <div className="fixed inset-0 momi-aurora pointer-events-none z-0" />
+  const activeThemeMeta = THEME_OPTIONS.find(t => t.id === theme) || THEME_OPTIONS[0];
 
-      {/* Top Formal Navigation Bar */}
-      <header className="sticky top-0 z-40 w-full backdrop-blur-xl border-b px-2.5 sm:px-6 pt-safe min-h-14 h-auto py-1.5 flex items-center justify-between gap-2 transition-colors momi-header">
-        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
+  return (
+    <div className="min-h-[100dvh] flex flex-col momi-theme-root text-[#f4f1ea] font-sans antialiased selection:bg-[var(--momi-gold)] selection:text-black">
+      {/* Top Header */}
+      <header className="sticky top-0 z-40 w-full backdrop-blur-2xl border-b momi-border px-3 sm:px-6 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
+            type="button"
             onClick={() => setIsDrawerOpen(true)}
-            aria-label="Open navigation drawer"
-            className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl hover:opacity-80 transition-opacity momi-text shrink-0"
+            aria-label="Open navigation menu"
+            className="min-h-[40px] min-w-[40px] rounded-xl momi-btn-secondary flex items-center justify-center shrink-0 transition-colors"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-4 h-4" />
           </button>
 
           <button
@@ -425,7 +442,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Optional APK / Store Update Available Banner */}
+      {/* Optional PWA / Store Update Available Banner */}
       {availableUpdate && !updateDismissed && (
         <div className="max-w-7xl mx-auto w-full px-3 sm:px-4 pt-3 relative z-10">
           <div className="momi-hero rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -604,6 +621,17 @@ export default function App() {
         onLoginSuccess={user => {
           setCurrentUser(user);
           handleRefresh();
+        }}
+      />
+
+      <ResetPasswordModal
+        isOpen={isResetPasswordOpen}
+        onSuccess={user => {
+          setIsResetPasswordOpen(false);
+          setCurrentUser(user);
+          handleRefresh();
+          setCurrentView('home');
+          window.history.replaceState({}, document.title, window.location.pathname);
         }}
       />
 

@@ -483,6 +483,55 @@ export const supabaseService = {
     });
   },
 
+  async bulkInsertCuratedProfiles(personas: Array<{
+    id: string;
+    username: string;
+    name: string;
+    avatar: string;
+    bio: string;
+    role: string;
+    category: string;
+  }>): Promise<number> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase is not configured yet.');
+    }
+    let insertedCount = 0;
+    for (const p of personas) {
+      // Generate a valid deterministic UUID based on persona id string for upsert
+      const uuidNamespace = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
+      // simple deterministic uuid generation from string
+      let hash = 0;
+      for (let i = 0; i < p.id.length; i++) {
+        hash = (hash << 5) - hash + p.id.charCodeAt(i);
+        hash |= 0;
+      }
+      const hex = Math.abs(hash).toString(16).padStart(8, '0');
+      const deterministicUuid = `00000000-0000-4000-a000-${hex.padEnd(12, '0')}`;
+
+      const { error } = await supabase.from('profiles').upsert(
+        {
+          id: deterministicUuid,
+          username: p.username,
+          name: p.name,
+          avatar: p.avatar,
+          bio: `${p.role} · ${p.bio}`,
+          is_admin: false,
+          is_verified: true,
+          coins: 2500,
+          followersCount: 1450,
+          followingCount: 120,
+          likesCount: 5200,
+        },
+        { onConflict: 'username' }
+      );
+
+      if (!error) {
+        insertedCount++;
+      }
+    }
+    return insertedCount;
+  },
+
   async sendEmailOtp(
     email: string,
     metadata?: { username?: string; name?: string }

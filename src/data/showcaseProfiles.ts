@@ -130,6 +130,34 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     sampleContent:
       'We are proud to introduce MomiCore — combining verified creator notes, high-definition cinema channels, curated market atelier, and instant Easypaisa wallet integration.',
   },
+  {
+    id: 'persona_kiran',
+    username: 'kiran_interior',
+    name: 'Kiran Studio',
+    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=400&q=80',
+    role: 'Interior Architecture & Lighting',
+    category: 'Interior Design',
+    bio: 'Warm brutalism, architectural concrete, ambient lighting design & travertine stone furniture.',
+    defaultCover: '/src/assets/images/market_product_bag_1795994626770.jpg',
+    defaultTags: ['#InteriorArchitecture', '#WarmBrutalism', '#Travertine', '#LightingDesign'],
+    sampleTitle: 'Architectural Lighting: Creating Emotional Depth with Layered Indirect Fixtures',
+    sampleContent:
+      'Direct recessed spotlights flatten spatial depth. Layering linear cove lighting with floor-level wash fixtures accentuates the porous texture of travertine and raw concrete walls.',
+  },
+  {
+    id: 'persona_bilal',
+    username: 'bilal_audio',
+    name: 'Bilal Sound',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=400&q=80',
+    role: 'Acoustic Engineer & Vinyl Collector',
+    category: 'Hi-Fi Audio',
+    bio: 'Vacuum tube amplifiers, horn speakers, rare jazz pressings & acoustic room treatment.',
+    defaultCover: '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
+    defaultTags: ['#HiFiAudio', '#VacuumTube', '#VinylCollection', '#AcousticDesign'],
+    sampleTitle: 'The Warmth of Triode Tubes: Direct-Drive Turntables & Horn Speakers',
+    sampleContent:
+      'Listening sessions on custom 300B single-ended tube amplifiers reveal micro-dynamics in brass recordings that modern solid-state electronics often compress.',
+  },
 ];
 
 export function getStarterShowcaseNotes(): Note[] {

@@ -29,6 +29,7 @@ interface AdminDashboardProps {
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onRefresh }) => {
   const [adminTab, setAdminTab] = useState<'audit_log' | 'deposits' | 'credits' | 'videos' | 'users' | 'showcase'>('audit_log');
   const [seedingAll, setSeedingAll] = useState(false);
+  const [bulkInserting, setBulkInserting] = useState(false);
   const [longVideos, setLongVideos] = useState<LongVideo[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [deposits, setDeposits] = useState<EasypaisaDeposit[]>([]);
@@ -181,6 +182,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
     }
   };
 
+  const handleBulkInsertProfiles = async () => {
+    setBulkInserting(true);
+    try {
+      const count = await supabaseService.bulkInsertCuratedProfiles(SHOWCASE_PROFILES);
+      await refreshAll();
+      showSuccess(`Successfully inserted ${count} curated creator profiles into Supabase database!`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to bulk insert profiles.');
+    } finally {
+      setBulkInserting(false);
+    }
+  };
+
   const filteredAuditTransactions = transactions.filter(t => {
     const matchesFilter = auditFilter === 'all' || t.type === auditFilter;
     const q = auditSearch.trim().toLowerCase();
@@ -264,6 +278,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            disabled={bulkInserting}
+            onClick={handleBulkInsertProfiles}
+            className="min-h-[42px] px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
+          >
+            {bulkInserting ? (
+              <Loader2 className="w-4 h-4 animate-spin text-zinc-950" />
+            ) : (
+              <Users className="w-4 h-4 text-zinc-950" />
+            )}
+            <span>Bulk Insert 10 Profiles</span>
+          </button>
+
+          <button
+            type="button"
             onClick={async () => {
               try {
                 await supabaseService.grantOwnerUnlimitedCredits(currentUser.username || 'syali6512');
@@ -273,10 +301,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                 setErrorMsg(err?.message || 'Failed to refill credits.');
               }
             }}
-            className="min-h-[42px] px-4 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-1.5 transition-transform active:scale-[0.98]"
+            className="min-h-[42px] px-4 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-1.5 transition-transform active:scale-[0.98] whitespace-nowrap"
           >
             <Sparkles className="w-4 h-4 text-zinc-950" />
-            <span>Refill Unlimited Wallet (∞)</span>
+            <span>Refill Wallet (∞)</span>
           </button>
         </div>
       </div>
@@ -708,16 +736,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                 <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                   <button
                     type="button"
+                    disabled={bulkInserting}
+                    onClick={handleBulkInsertProfiles}
+                    className="min-h-[44px] px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {bulkInserting ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-zinc-950" />
+                    ) : (
+                      <Users className="w-4 h-4 text-zinc-950" />
+                    )}
+                    <span>Bulk Insert 10 Profiles</span>
+                  </button>
+
+                  <button
+                    type="button"
                     disabled={seedingAll}
                     onClick={handleSeedAll}
-                    className="min-h-[44px] px-5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50"
+                    className="min-h-[44px] px-4 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50"
                   >
                     {seedingAll ? (
                       <Loader2 className="w-4 h-4 animate-spin text-zinc-950" />
                     ) : (
                       <Send className="w-4 h-4 text-zinc-950" />
                     )}
-                    <span>Seed All 8 Profiles to Feed</span>
+                    <span>Seed All Personas to Feed</span>
                   </button>
                 </div>
               </div>

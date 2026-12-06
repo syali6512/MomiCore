@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { User, LongVideo, Transaction, EasypaisaDeposit } from '../types';
 import { supabaseService } from '../services/supabaseService';
+import { SHOWCASE_PROFILES, ShowcasePersona } from '../data/showcaseProfiles';
 import {
   ShieldAlert,
   CheckCircle,
@@ -16,6 +17,8 @@ import {
   ShoppingBag,
   AlertCircle,
   Loader2,
+  Send,
+  Users,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -24,7 +27,8 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onRefresh }) => {
-  const [adminTab, setAdminTab] = useState<'audit_log' | 'deposits' | 'credits' | 'videos' | 'users'>('audit_log');
+  const [adminTab, setAdminTab] = useState<'audit_log' | 'deposits' | 'credits' | 'videos' | 'users' | 'showcase'>('audit_log');
+  const [seedingAll, setSeedingAll] = useState(false);
   const [longVideos, setLongVideos] = useState<LongVideo[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [deposits, setDeposits] = useState<EasypaisaDeposit[]>([]);
@@ -152,6 +156,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
     }
   };
 
+  const handleSeedSingle = async (persona: ShowcasePersona) => {
+    try {
+      await supabaseService.seedShowcaseNote(persona);
+      await refreshAll();
+      showSuccess(`Published showcase dispatch as @${persona.username} to feed!`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || `Failed to seed note for @${persona.username}.`);
+    }
+  };
+
+  const handleSeedAll = async () => {
+    setSeedingAll(true);
+    try {
+      for (const p of SHOWCASE_PROFILES) {
+        await supabaseService.seedShowcaseNote(p);
+      }
+      await refreshAll();
+      showSuccess(`Successfully published all ${SHOWCASE_PROFILES.length} showcase creator dispatches to the feed!`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed while seeding showcase profiles.');
+    } finally {
+      setSeedingAll(false);
+    }
+  };
+
   const filteredAuditTransactions = transactions.filter(t => {
     const matchesFilter = auditFilter === 'all' || t.type === auditFilter;
     const q = auditSearch.trim().toLowerCase();
@@ -204,6 +233,54 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
         </button>
       </div>
 
+      {/* Platform Owner Master Controller Card */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-emerald-500/15 to-amber-500/20 border-2 border-amber-500/60 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 text-zinc-950 flex items-center justify-center font-bold text-xl shadow-lg shrink-0">
+            👑
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <span className="text-[10px] uppercase font-bold tracking-[0.2em] bg-amber-400/25 text-amber-300 border border-amber-400/40 px-2 py-0.5 rounded-md">
+                Owner Clearance
+              </span>
+              <span className="text-xs font-mono momi-gold font-bold">
+                {currentUser.email || 'syali6512@gmail.com'}
+              </span>
+            </div>
+            <h3 className="font-display text-base font-bold momi-text">
+              Platform Master Administrator &amp; Unlimited Wallet
+            </h3>
+            <p className="text-xs momi-muted mt-0.5">
+              Current Treasury Balance:{' '}
+              <strong className="text-amber-300 font-mono-tabular">
+                {currentUser.coins >= 999999999 ? '∞ Unlimited' : `${currentUser.coins.toLocaleString()} Coins`}
+              </strong>{' '}
+              · Unlimited spending &amp; full creator bypass active.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await supabaseService.grantOwnerUnlimitedCredits(currentUser.username || 'syali6512');
+                await refreshAll();
+                showSuccess('Successfully refilled unlimited credits (999,999,999 Coins)!');
+              } catch (err: any) {
+                setErrorMsg(err?.message || 'Failed to refill credits.');
+              }
+            }}
+            className="min-h-[42px] px-4 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-1.5 transition-transform active:scale-[0.98]"
+          >
+            <Sparkles className="w-4 h-4 text-zinc-950" />
+            <span>Refill Unlimited Wallet (∞)</span>
+          </button>
+        </div>
+      </div>
+
       {successMsg && (
         <div className="p-3.5 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
           <CheckCircle className="w-4 h-4 shrink-0" />
@@ -222,6 +299,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
       <div className="flex items-center gap-2 border-b momi-border pb-3 overflow-x-auto max-w-full">
         {[
           { id: 'audit_log', label: `Audit Ledger (${transactions.length})`, icon: History },
+          { id: 'showcase', label: `Showcase Profiles (${SHOWCASE_PROFILES.length})`, icon: Users },
           { id: 'deposits', label: `Deposits (${deposits.filter(d => d.status === 'pending').length} Pending)` },
           { id: 'credits', label: 'Grant Credits' },
           { id: 'videos', label: `Long Videos (${longVideos.filter(v => v.status === 'pending').length})` },
@@ -465,13 +543,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
 
               <form onSubmit={handleAddCreditsSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium momi-muted mb-1">Username or User ID</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium momi-muted">Username or User ID</label>
+                    <button
+                      type="button"
+                      onClick={() => setTargetUserId(currentUser.username || 'syali6512')}
+                      className="text-[11px] momi-gold hover:underline font-semibold"
+                    >
+                      Fill My Account (@{currentUser.username})
+                    </button>
+                  </div>
                   <input
                     type="text"
                     required
                     value={targetUserId}
                     onChange={e => setTargetUserId(e.target.value)}
-                    placeholder="e.g. chloe_style"
+                    placeholder="e.g. syali6512"
                     className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                   />
                 </div>
@@ -486,13 +573,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                     onChange={e => setCreditAmount(Number(e.target.value))}
                     className="w-full momi-input rounded-xl px-4 py-2.5 text-xs font-mono-tabular"
                   />
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    {[
+                      { label: '+10,000', amount: 10000 },
+                      { label: '+100,000', amount: 100000 },
+                      { label: '+1,000,000', amount: 1000000 },
+                      { label: '∞ Max (999M)', amount: 999999999 },
+                    ].map(p => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => setCreditAmount(p.amount)}
+                        className="px-2.5 py-1 momi-btn-secondary rounded-lg text-[10px] font-mono-tabular font-semibold"
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full min-h-[44px] py-3 bg-gradient-to-r from-amber-500 to-amber-600 text-zinc-950 font-bold text-xs rounded-xl shadow-lg"
+                  className="w-full min-h-[44px] py-3 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-bold text-xs rounded-xl shadow-lg transition-transform active:scale-[0.98]"
                 >
-                  Issue Credits
+                  Issue Credits Directly
                 </button>
               </form>
             </div>
@@ -575,6 +679,108 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                           </button>
                         </>
                       )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {adminTab === 'showcase' && (
+            <div className="space-y-5">
+              {/* Showcase Master Seeding Banner */}
+              <div className="momi-hero rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-amber-500/40">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-[10px] uppercase font-bold tracking-[0.2em] bg-amber-400/20 text-amber-300 border border-amber-400/30 px-2 py-0.5 rounded-md">
+                      Starter Creator Suite
+                    </span>
+                    <span className="text-xs momi-muted font-mono-tabular">8 Handcrafted Personas</span>
+                  </div>
+                  <h3 className="font-display text-lg font-bold momi-text">
+                    Control &amp; Post From Starter Showcase Profiles
+                  </h3>
+                  <p className="text-xs momi-muted mt-1 max-w-xl">
+                    These 8 curated creator identities span luxury fashion, desk setups, pro Ludo arena, quiet luxury, and cinema broadcasting. Seed them into the live feed with 1 click or use them anytime in the Compose modal.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={seedingAll}
+                    onClick={handleSeedAll}
+                    className="min-h-[44px] px-5 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {seedingAll ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-zinc-950" />
+                    ) : (
+                      <Send className="w-4 h-4 text-zinc-950" />
+                    )}
+                    <span>Seed All 8 Profiles to Feed</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Grid of Showcase Profiles */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {SHOWCASE_PROFILES.map(persona => (
+                  <div
+                    key={persona.id}
+                    className="momi-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between border momi-border hover:border-amber-500/40 transition-colors"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3 mb-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={persona.avatar}
+                            alt={persona.name}
+                            className="w-12 h-12 rounded-xl object-cover border momi-border-strong shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-sm momi-text truncate">{persona.name}</h4>
+                            <p className="text-xs momi-gold font-mono-tabular truncate">@{persona.username}</p>
+                            <p className="text-[10px] momi-muted truncate">{persona.role}</p>
+                          </div>
+                        </div>
+
+                        <span className="text-[10px] uppercase tracking-wider bg-white/5 border momi-border px-2.5 py-1 rounded-lg momi-muted whitespace-nowrap shrink-0">
+                          {persona.category}
+                        </span>
+                      </div>
+
+                      <p className="text-xs momi-muted mb-3 leading-relaxed">{persona.bio}</p>
+
+                      <div className="p-3 momi-surface-elevated rounded-xl mb-4 border momi-border">
+                        <div className="flex items-center gap-2 mb-1.5">
+                          <img
+                            src={persona.defaultCover}
+                            alt="Cover"
+                            className="w-9 h-9 rounded-lg object-cover shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold momi-text truncate">{persona.sampleTitle}</p>
+                            <p className="text-[10px] momi-gold truncate font-mono-tabular">
+                              {persona.defaultTags.join(' ')}
+                            </p>
+                          </div>
+                        </div>
+                        <p className="text-[11px] momi-muted line-clamp-2 leading-tight">
+                          {persona.sampleContent}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t momi-border flex items-center justify-between gap-2">
+                      <span className="text-[10px] momi-muted font-medium">Ready to post</span>
+                      <button
+                        type="button"
+                        onClick={() => handleSeedSingle(persona)}
+                        className="min-h-[38px] px-3.5 py-1.5 momi-btn-primary text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-sm"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Publish Note to Feed</span>
+                      </button>
                     </div>
                   </div>
                 ))}

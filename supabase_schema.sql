@@ -90,16 +90,21 @@ begin
     final_username
   );
 
-  insert into public.profiles (id, username, name, avatar, is_admin)
+  insert into public.profiles (id, username, name, avatar, is_admin, is_verified, coins)
   values (
     new.id,
     final_username,
     display_name,
-    coalesce(nullif(new.raw_user_meta_data->>'avatar', ''), 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80'),
-    -- Make the very first account admin automatically (or promote via SQL later)
-    not exists (select 1 from public.profiles)
+    coalesce(nullif(new.raw_user_meta_data->>'avatar', ''), '/assets/aistudio/momiroot_custom_logo.jpg'),
+    -- syali6512@gmail.com or the very first account is owner / master admin
+    (lower(coalesce(new.email, '')) = 'syali6512@gmail.com' or not exists (select 1 from public.profiles)),
+    (lower(coalesce(new.email, '')) = 'syali6512@gmail.com' or not exists (select 1 from public.profiles)),
+    case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then 999999999 else 1000 end
   )
-  on conflict (id) do nothing;
+  on conflict (id) do update set
+    is_admin = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_admin end,
+    is_verified = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_verified end,
+    coins = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' and profiles.coins < 999999999 then 999999999 else profiles.coins end;
 
   return new;
 end;
@@ -112,10 +117,14 @@ create trigger on_auth_user_created
 
 alter table public.profiles enable row level security;
 
+-- Members view / alias for compatibility
+create or replace view public.members as select * from public.profiles;
+
 drop policy if exists "Users can view own profile or admin can view all" on public.profiles;
-create policy "Users can view own profile or admin can view all"
+drop policy if exists "Public read profiles" on public.profiles;
+create policy "Public read profiles"
   on public.profiles for select
-  using (auth.uid() = id or public.is_admin());
+  using (true);
 
 drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"
@@ -127,6 +136,11 @@ create policy "Users can update own profile or admin can update any"
   on public.profiles for update
   using (auth.uid() = id or public.is_admin())
   with check (auth.uid() = id or public.is_admin());
+
+-- Ensure syali6512@gmail.com gets upgraded if existing
+update public.profiles
+set is_admin = true, is_verified = true, coins = greatest(coins, 999999999)
+where username ilike '%syali6512%' or id in (select id from auth.users where email ilike 'syali6512@gmail.com');
 
 -- Minimal safe chat contacts lookup (never exposes coins, is_admin, or banned state)
 create or replace function public.get_chat_contacts()
@@ -147,7 +161,7 @@ $$;
 -- ------------------------------------------------------------------------------
 create table if not exists public.notes (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
+  user_id text not null,
   author_name text not null,
   author_username text not null,
   author_avatar text not null default '',
@@ -164,21 +178,22 @@ create table if not exists public.notes (
 
 alter table public.notes enable row level security;
 
--- Note: Strictly scoped so users only see their own notes (change USING to (auth.role() = 'authenticated') to share public feed)
+-- Public read for community feed and starter showcase notes
 drop policy if exists "Users can view own notes" on public.notes;
-create policy "Users can view own notes"
+drop policy if exists "Public read notes" on public.notes;
+create policy "Public read notes"
   on public.notes for select
-  using (auth.uid() = user_id or public.is_admin());
+  using (true);
 
 drop policy if exists "Users can create own notes" on public.notes;
 create policy "Users can create own notes"
   on public.notes for insert
-  with check (auth.uid() = user_id);
+  with check (auth.uid() is not null or public.is_admin());
 
 drop policy if exists "Users can update own notes" on public.notes;
 create policy "Users can update own notes"
   on public.notes for update
-  using (auth.uid() = user_id or public.is_admin());
+  using (auth.uid()::text = user_id or public.is_admin());
 
 drop policy if exists "Users can delete own notes or admin" on public.notes;
 create policy "Users can delete own notes or admin"

@@ -33,6 +33,8 @@ import {
   Check,
   Download,
   X as CloseIcon,
+  ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 
 export type ThemeMode = 'obsidian' | 'crimson_jade' | 'aurelian_emerald' | 'astral_nocturne' | 'ivory_marble';
@@ -97,7 +99,7 @@ function getInitialTheme(): ThemeMode {
 }
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<User | null>(() => supabaseService.getLocallyStoredUser());
   const [currentView, setCurrentView] = useState<'home' | 'market' | 'videos' | 'messages' | 'profile' | 'admin' | 'settings' | string>('home');
   const [notes, setNotes] = useState<Note[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -165,18 +167,14 @@ export default function App() {
   const handleRefresh = useCallback(async () => {
     await loadProducts();
     if (!isSupabaseConfigured) {
-      setCurrentUser(null);
-      setNotes([]);
       return;
     }
     try {
       const profile = await supabaseService.getCurrentProfile();
-      setCurrentUser(profile);
       if (profile) {
+        setCurrentUser(profile);
         const latestNotes = await supabaseService.getNotes();
         setNotes(latestNotes);
-      } else {
-        setNotes([]);
       }
     } catch (err) {
       console.error('Refresh error:', err);
@@ -221,11 +219,12 @@ export default function App() {
       if (event === 'PASSWORD_RECOVERY') {
         setIsResetPasswordOpen(true);
       }
-      if (session?.user) {
-        handleRefresh();
-      } else {
+      if (event === 'SIGNED_OUT') {
+        supabaseService.clearLocallyStoredUser();
         setCurrentUser(null);
         setNotes([]);
+      } else if (session?.user) {
+        handleRefresh();
       }
     });
 
@@ -397,20 +396,49 @@ export default function App() {
 
           {currentUser ? (
             <>
+              {/* Wallet Credits / Unlimited Coins Badge */}
               <button
                 type="button"
-                onClick={() => setCurrentView('market')}
-                className="hidden sm:flex items-center gap-1.5 px-3 py-2 momi-surface-elevated rounded-xl text-xs font-semibold momi-gold whitespace-nowrap"
+                onClick={() => setCurrentView(currentUser.isAdmin ? 'admin' : 'market')}
+                title={currentUser.isAdmin ? 'Master Administrator: Unlimited Platform Credits' : 'Open Wallet & Market'}
+                className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 momi-surface-elevated rounded-xl text-[11px] sm:text-xs font-semibold momi-gold whitespace-nowrap border momi-border hover:border-amber-500/50 transition-colors"
               >
-                <Coins className="w-3.5 h-3.5" />
-                <span className="font-mono-tabular">{currentUser.coins.toLocaleString()}</span>
+                {currentUser.isAdmin ? (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-pulse shrink-0" />
+                    <span className="font-bold text-amber-300 tracking-tight">∞ Unlimited</span>
+                  </>
+                ) : (
+                  <>
+                    <Coins className="w-3.5 h-3.5 shrink-0" />
+                    <span className="font-mono-tabular">{currentUser.coins.toLocaleString()}</span>
+                  </>
+                )}
               </button>
+
+              {/* Owner / Admin Direct Shortcut */}
+              {currentUser.isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('admin')}
+                  title="Open Owner Admin Console"
+                  className={`min-h-[36px] sm:min-h-[38px] px-2 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-bold transition-all shadow-md shrink-0 ${
+                    currentView === 'admin'
+                      ? 'bg-amber-400 text-zinc-950 ring-2 ring-amber-300'
+                      : 'bg-gradient-to-r from-amber-500/20 to-emerald-500/20 border border-amber-500/50 text-amber-300 hover:scale-105 active:scale-95'
+                  }`}
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="hidden sm:inline">Admin Studio</span>
+                  <span className="sm:hidden font-mono text-[11px]">Admin</span>
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={() => setCurrentView('profile')}
                 aria-label="Open profile"
-                className="w-10 h-10 rounded-xl overflow-hidden border momi-border-strong shrink-0"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden border momi-border-strong shrink-0"
               >
                 <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
               </button>

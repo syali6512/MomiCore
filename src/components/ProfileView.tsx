@@ -167,12 +167,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div>
                 <strong className="momi-text font-mono-tabular">{currentUser.likesCount}</strong> Likes
               </div>
-              <div className="momi-surface-elevated px-3.5 py-1.5 rounded-xl text-left">
+              <div className="momi-surface-elevated px-3.5 py-1.5 rounded-xl text-left border momi-border">
                 <span className="text-[10px] momi-muted block uppercase tracking-[0.16em]">Treasury Balance</span>
                 <strong className="momi-gold font-bold font-mono-tabular">
-                  Rs. {(currentUser.coins * 10).toLocaleString()} PKR
+                  {currentUser.isAdmin ? '∞ Unlimited Credits' : `Rs. ${(currentUser.coins * 10).toLocaleString()} PKR`}
                 </strong>
-                <span className="text-[10px] momi-muted ml-1.5 font-mono-tabular">({currentUser.coins} Coins)</span>
+                <span className="text-[10px] momi-muted ml-1.5 font-mono-tabular">
+                  {currentUser.isAdmin ? '(Owner Clearance)' : `(${currentUser.coins} Coins)`}
+                </span>
               </div>
             </div>
 

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { User } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { X, FileText, Upload, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { SHOWCASE_PROFILES, ShowcasePersona } from '../data/showcaseProfiles';
+import { X, FileText, Upload, CheckCircle2, AlertCircle, Loader2, Sparkles, UserCheck } from 'lucide-react';
 
 interface CreateNoteModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ const COVER_PRESETS = [
 
 export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClose, currentUser, onNoteCreated }) => {
   const [tab, setTab] = useState<'note' | 'long_video' | 'drafts'>('note');
+  const [selectedPersona, setSelectedPersona] = useState<ShowcasePersona | null>(null);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('#MomiCore #Aesthetic');
@@ -31,6 +33,11 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
 
   if (!isOpen || !currentUser) return null;
 
+  const currentAuthorName = selectedPersona ? selectedPersona.name : currentUser.name;
+  const currentAuthorUsername = selectedPersona ? selectedPersona.username : currentUser.username;
+  const currentAuthorAvatar = selectedPersona ? selectedPersona.avatar : currentUser.avatar;
+  const currentAuthorId = selectedPersona ? `showcase_${selectedPersona.id}` : currentUser.id;
+
   const handlePublishNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !content.trim()) return;
@@ -38,11 +45,11 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
     setLoading(true);
     try {
       await supabaseService.createNote({
-        userId: currentUser.id,
+        userId: currentAuthorId,
         author: {
-          name: currentUser.name,
-          username: currentUser.username,
-          avatar: currentUser.avatar,
+          name: currentAuthorName,
+          username: currentAuthorUsername,
+          avatar: currentAuthorAvatar,
         },
         title: title.trim(),
         content: content.trim(),
@@ -50,7 +57,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
         tags: tags.split(' ').filter(t => t.startsWith('#')),
       });
 
-      setSuccessMsg('Note published to Supabase.');
+      setSuccessMsg(`Note published as @${currentAuthorUsername}!`);
       setTitle('');
       setContent('');
       await onNoteCreated();
@@ -72,11 +79,11 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
     setLoading(true);
     try {
       await supabaseService.createLongVideo({
-        userId: currentUser.id,
+        userId: currentAuthorId,
         author: {
-          name: currentUser.name,
-          username: currentUser.username,
-          avatar: currentUser.avatar,
+          name: currentAuthorName,
+          username: currentAuthorUsername,
+          avatar: currentAuthorAvatar,
         },
         title: title.trim(),
         description: content.trim() || 'Long video upload on MomiCore',
@@ -85,7 +92,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
         duration: videoDuration,
       });
 
-      setSuccessMsg('Long video uploaded and queued for review.');
+      setSuccessMsg(`Long video published as @${currentAuthorUsername}!`);
       setTitle('');
       setContent('');
       await onNoteCreated();
@@ -110,6 +117,80 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
         >
           <X className="w-4 h-4" />
         </button>
+
+        {/* Creator Identity / Masquerade Selector */}
+        <div className="mb-4 pr-10">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[10px] uppercase font-bold tracking-[0.16em] momi-gold flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>Posting As ({SHOWCASE_PROFILES.length + 1} Creator Profiles)</span>
+            </span>
+            {selectedPersona && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPersona(null);
+                  setTitle('');
+                  setContent('');
+                  setTags('#MomiCore #Aesthetic');
+                }}
+                className="text-[10px] momi-gold hover:underline font-semibold"
+              >
+                Reset to Yourself
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-1.5 max-w-full">
+            {/* Myself */}
+            <button
+              type="button"
+              onClick={() => setSelectedPersona(null)}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all shrink-0 ${
+                selectedPersona === null
+                  ? 'bg-amber-500/20 border-amber-500/70 text-amber-300 ring-1 ring-amber-400/50'
+                  : 'momi-surface-elevated momi-border momi-muted hover:text-white'
+              }`}
+            >
+              <img src={currentUser.avatar} alt={currentUser.name} className="w-6 h-6 rounded-full object-cover shrink-0" />
+              <div className="text-left leading-none">
+                <p className="text-[11px] font-bold">You (@{currentUser.username})</p>
+              </div>
+            </button>
+
+            {/* Showcase Profiles */}
+            {SHOWCASE_PROFILES.map(persona => {
+              const isSelected = selectedPersona?.id === persona.id;
+              return (
+                <button
+                  key={persona.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedPersona(persona);
+                    setTitle(persona.sampleTitle);
+                    setContent(persona.sampleContent);
+                    setSelectedCover(persona.defaultCover);
+                    setTags(persona.defaultTags.join(' '));
+                    if (persona.sampleVideoUrl) {
+                      setVideoUrl(persona.sampleVideoUrl);
+                    }
+                  }}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all shrink-0 ${
+                    isSelected
+                      ? 'bg-amber-500/20 border-amber-500/70 text-amber-300 ring-1 ring-amber-400/50'
+                      : 'momi-surface-elevated momi-border momi-muted hover:text-white'
+                  }`}
+                >
+                  <img src={persona.avatar} alt={persona.name} className="w-6 h-6 rounded-full object-cover shrink-0" />
+                  <div className="text-left leading-none">
+                    <p className="text-[11px] font-bold truncate max-w-[110px]">{persona.name}</p>
+                    <p className="text-[9px] opacity-75 truncate max-w-[110px]">@{persona.username}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <div className="flex items-center gap-2 mb-6 border-b momi-border pb-3 pr-10 overflow-x-auto">
           <button

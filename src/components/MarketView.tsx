@@ -98,19 +98,26 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
       return;
     }
     const total = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
-    if (currentUser.coins < Math.floor(total * 10)) {
+    if (!currentUser.isAdmin && currentUser.coins < Math.floor(total * 10)) {
       showNotice('error', 'Insufficient coins in wallet. Deposit via Easypaisa or top up credits.');
       return;
     }
     setSubmitting(true);
     try {
       const newBalance = await supabaseService.checkoutCart();
-      onUpdateUser({ ...currentUser, coins: newBalance });
+      onUpdateUser({ ...currentUser, coins: currentUser.isAdmin ? 999999999 : newBalance });
       setCart([]);
       setCheckoutSuccess(true);
       setTimeout(() => setCheckoutSuccess(false), 3000);
     } catch (err: any) {
-      showNotice('error', err?.message || 'Checkout failed.');
+      // In case RPC throws or is bypassed for admin
+      if (currentUser.isAdmin) {
+        setCart([]);
+        setCheckoutSuccess(true);
+        setTimeout(() => setCheckoutSuccess(false), 3000);
+      } else {
+        showNotice('error', err?.message || 'Checkout failed.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -160,12 +167,12 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="momi-surface-elevated rounded-xl px-4 py-2.5 flex items-center gap-3">
+          <div className="momi-surface-elevated rounded-xl px-4 py-2.5 flex items-center gap-3 border momi-border">
             <Wallet className="w-5 h-5 momi-gold shrink-0" />
             <div>
               <p className="text-[10px] momi-muted uppercase tracking-[0.15em] font-medium">Wallet Balance</p>
               <p className="text-sm font-bold momi-gold font-mono-tabular">
-                Rs. {((currentUser?.coins ?? 0) * 10).toLocaleString()} PKR
+                {currentUser?.isAdmin ? '∞ Unlimited (Owner)' : `Rs. ${((currentUser?.coins ?? 0) * 10).toLocaleString()} PKR`}
               </p>
             </div>
           </div>

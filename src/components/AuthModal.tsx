@@ -58,6 +58,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
         return;
       }
 
+      if (rememberMe) {
+        window.localStorage.setItem('momicore_stay_signed_in', 'true');
+      } else {
+        window.localStorage.setItem('momicore_stay_signed_in', 'false');
+      }
+
       if (mode === 'signup') {
         if (!email.trim() || !password || !username.trim()) {
           setErrorMsg('Please fill in your email, username, and password.');

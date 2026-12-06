@@ -1,6 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { Note, Product, User } from '../types';
 import { supabaseService } from '../services/supabaseService';
+import { getStarterShowcaseNotes } from '../data/showcaseProfiles';
 import {
   Heart,
   Search,
@@ -55,6 +56,9 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const startY = useRef(0);
 
+  const starterShowcaseNotes = useMemo(() => getStarterShowcaseNotes(), []);
+  const activeNotes = notes && notes.length > 0 ? notes : starterShowcaseNotes;
+
   const productCategories = ['All', ...Array.from(new Set(products.map(p => p.category)))];
 
   const filteredProducts = products.filter(p => {
@@ -69,7 +73,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
     );
   });
 
-  const filteredNotes = notes.filter(n => {
+  const filteredNotes = activeNotes.filter(n => {
     if (subTab === 'following' && !n.isLiked && !n.isSaved && n.userId !== currentUser?.id) {
       return false;
     }

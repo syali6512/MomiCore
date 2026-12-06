@@ -1,10 +1,12 @@
 export interface User {
   id: string;
+  email?: string;
   username: string;
   name: string;
   avatar: string;
   bio: string;
   isAdmin: boolean;
+  isOwner?: boolean;
   isVerified: boolean;
   isBanned: boolean;
   coins: number;

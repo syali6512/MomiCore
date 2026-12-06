@@ -40,7 +40,7 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
     { label: 'History', icon: History, view: 'history' },
     { label: 'Orders', icon: ShoppingBag, view: 'orders' },
     { label: 'Cart', icon: ShoppingCart, view: 'cart' },
-    { label: `Wallet (Coins: ${currentUser?.coins ?? 0})`, icon: Wallet, view: 'wallet' },
+    { label: currentUser?.isAdmin ? 'Wallet (Unlimited Credits ∞)' : `Wallet (Coins: ${currentUser?.coins ?? 0})`, icon: Wallet, view: 'wallet' },
     { label: 'Community Guidelines', icon: ShieldCheck, view: 'guidelines' },
     { label: 'Scan QR Code', icon: QrCode, view: 'scan' },
     { label: 'Help & Feedback', icon: HelpCircle, view: 'help' },
@@ -77,16 +77,25 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
         </div>
 
         {currentUser?.isAdmin && (
-          <div className="my-3">
+          <div className="my-3 space-y-2">
+            <div className="p-3 bg-gradient-to-r from-amber-500/15 via-emerald-500/10 to-amber-500/15 border border-amber-500/40 rounded-xl">
+              <div className="flex items-center gap-2 mb-1 text-amber-300 text-xs font-bold">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
+                <span>Owner Master Clearance</span>
+              </div>
+              <p className="text-[11px] momi-muted leading-tight">
+                Unlimited Credits active (∞). Full access to Treasury, Audit Ledger &amp; Management.
+              </p>
+            </div>
             <button
               onClick={() => {
                 onNavigate('admin');
                 onClose();
               }}
-              className="w-full min-h-[44px] py-3 momi-btn-primary font-semibold rounded-xl flex items-center justify-center gap-2 transition-all text-xs tracking-wide"
+              className="w-full min-h-[44px] py-3 momi-btn-primary font-semibold rounded-xl flex items-center justify-center gap-2 transition-all text-xs tracking-wide shadow-lg"
             >
               <ShieldAlert className="w-4 h-4" />
-              Admin Console
+              Admin &amp; Treasury Console
             </button>
           </div>
         )}

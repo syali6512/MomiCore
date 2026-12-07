@@ -37,16 +37,21 @@ function mapProfile(row: any, emailOrIndex?: string | number): User {
     coins = 999999999;
   }
 
+  const badgeTitle =
+    row.badge_title ||
+    (isOwner ? 'Platform Master' : isAdmin ? 'Administrator' : isVerified ? 'Verified Creator' : 'Momi Creator');
+
   return {
     id: row.id,
     email: email || row.email,
     username: row.username,
     name: row.name,
     avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
-    bio: row.bio || (isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨'),
+    bio: row.bio || (isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Creator ✨'),
     isAdmin,
     isOwner,
     isVerified,
+    badgeTitle,
     isBanned: Boolean(row.is_banned),
     coins,
     followersCount: Number(row.followers_count ?? (isOwner ? 12500 : 0)),

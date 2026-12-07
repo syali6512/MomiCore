@@ -143,17 +143,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           />
 
           <div className="flex-1 text-center md:text-left min-w-0">
-            <div className="flex flex-col md:flex-row md:items-baseline gap-2 mb-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-1.5">
                 <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text">{currentUser.name}</h2>
-                {(currentUser.isVerified || currentUser.isAdmin) && (
-                  <span className="w-5 h-5 rounded-full bg-amber-400 text-zinc-950 flex items-center justify-center font-bold text-xs" title="Verified Creator & Monetization Enabled">✓</span>
-                )}
+                <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500/20 to-emerald-500/20 border border-amber-500/50 text-amber-300 text-[11px] font-bold shadow-sm">
+                  <span className="w-3.5 h-3.5 rounded-full bg-amber-400 text-zinc-950 flex items-center justify-center text-[9px] font-black">✓</span>
+                  <span>{currentUser.badgeTitle || (currentUser.isAdmin ? 'Platform Master' : currentUser.isVerified ? 'Verified Creator' : 'Momi Creator')}</span>
+                </div>
               </div>
               <span className="text-xs momi-gold font-mono-tabular">
-                @{currentUser.username} {currentUser.isAdmin ? '· Administrator' : currentUser.isVerified ? '· Verified Creator' : '· Creator'}
+                @{currentUser.username}
               </span>
-            </div>
 
             <p className="text-xs momi-muted max-w-lg mb-4 leading-relaxed">{currentUser.bio}</p>
 

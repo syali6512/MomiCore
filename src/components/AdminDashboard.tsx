@@ -37,7 +37,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
   const [loading, setLoading] = useState(true);
 
   // Transaction filter & search
-  const [auditFilter, setAuditFilter] = useState<'all' | 'deposit' | 'game_win' | 'game_fee' | 'admin_grant' | 'market_purchase'>('all');
+  const [auditFilter, setAuditFilter] = useState<'all' | 'deposit' | 'admin_grant' | 'market_purchase'>('all');
   const [auditSearch, setAuditSearch] = useState('');
 
   // Credit Injector form
@@ -210,13 +210,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
     .filter(t => t.type === 'deposit' && t.status === 'completed')
     .reduce((sum, t) => sum + Math.abs(t.amountPkr), 0);
 
-  const totalWinningsDisbursedPkr = transactions
-    .filter(t => t.type === 'game_win' && t.status === 'completed')
-    .reduce((sum, t) => sum + Math.abs(t.amountPkr), 0);
 
-  const totalFeesCollectedPkr = transactions
-    .filter(t => t.type === 'game_fee' && t.status === 'completed')
-    .reduce((sum, t) => sum + Math.abs(t.amountPkr), 0);
 
   const totalAdminGrantsCoins = transactions
     .filter(t => t.type === 'admin_grant' && t.status === 'completed')
@@ -369,24 +363,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
 
                 <div className="momi-card rounded-2xl p-5">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-semibold momi-muted uppercase tracking-[0.16em]">Winnings Disbursed</span>
-                    <Trophy className="w-4 h-4 momi-gold" />
+                    <span className="text-[10px] font-semibold momi-muted uppercase tracking-[0.16em]">Marketplace Volume</span>
+                    <ShoppingBag className="w-4 h-4 text-sky-400" />
                   </div>
-                  <p className="text-xl font-bold momi-gold font-mono-tabular">
-                    Rs. {totalWinningsDisbursedPkr.toLocaleString()} PKR
+                  <p className="text-xl font-bold text-sky-400 font-mono-tabular">
+                    Rs. {transactions.filter(t => t.type === 'market_purchase' && t.status === 'completed').reduce((s, t) => s + Math.abs(t.amountPkr), 0).toLocaleString()} PKR
                   </p>
-                  <p className="text-[11px] momi-muted mt-1">Ludo Star &amp; Arena prizes</p>
-                </div>
-
-                <div className="momi-card rounded-2xl p-5">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-semibold momi-muted uppercase tracking-[0.16em]">Match Entry Fees</span>
-                    <Coins className="w-4 h-4 text-rose-400" />
-                  </div>
-                  <p className="text-xl font-bold text-rose-400 font-mono-tabular">
-                    Rs. {totalFeesCollectedPkr.toLocaleString()} PKR
-                  </p>
-                  <p className="text-[11px] momi-muted mt-1">20 Rs paid rooms</p>
+                  <p className="text-[11px] momi-muted mt-1">Creator store sales</p>
                 </div>
 
                 <div className="momi-card rounded-2xl p-5">
@@ -419,8 +402,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                   {[
                     { id: 'all', label: `All (${transactions.length})` },
                     { id: 'deposit', label: `Deposits (${transactions.filter(t => t.type === 'deposit').length})` },
-                    { id: 'game_win', label: `Winnings (${transactions.filter(t => t.type === 'game_win').length})` },
-                    { id: 'game_fee', label: `Fees (${transactions.filter(t => t.type === 'game_fee').length})` },
                     { id: 'admin_grant', label: `Grants (${transactions.filter(t => t.type === 'admin_grant').length})` },
                     { id: 'market_purchase', label: `Market (${transactions.filter(t => t.type === 'market_purchase').length})` },
                   ].map(f => (
@@ -461,18 +442,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                                 tx.type === 'deposit'
                                   ? 'bg-emerald-500/15 text-emerald-400'
-                                  : tx.type === 'game_win'
-                                  ? 'bg-amber-500/15 text-amber-400'
-                                  : tx.type === 'game_fee'
-                                  ? 'bg-rose-500/15 text-rose-400'
                                   : tx.type === 'admin_grant'
                                   ? 'bg-purple-500/15 text-purple-400'
                                   : 'bg-sky-500/15 text-sky-400'
                               }`}
                             >
                               {tx.type === 'deposit' && <ArrowDownLeft className="w-4 h-4" />}
-                              {tx.type === 'game_win' && <Trophy className="w-4 h-4" />}
-                              {tx.type === 'game_fee' && <Coins className="w-4 h-4" />}
                               {tx.type === 'admin_grant' && <Sparkles className="w-4 h-4" />}
                               {tx.type === 'market_purchase' && <ShoppingBag className="w-4 h-4" />}
                             </div>
@@ -729,7 +704,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                     Control &amp; Post From Starter Showcase Profiles
                   </h3>
                   <p className="text-xs momi-muted mt-1 max-w-xl">
-                    These 8 curated creator identities span luxury fashion, desk setups, pro Ludo arena, quiet luxury, and cinema broadcasting. Seed them into the live feed with 1 click or use them anytime in the Compose modal.
+                    These 8 curated creator identities span luxury fashion, desk setups, culinary arts, quiet luxury, and cinema broadcasting. Seed them into the live feed with 1 click or use them anytime in the Compose modal.
                   </p>
                 </div>
 

@@ -562,7 +562,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                   required
                   value={vidTitle}
                   onChange={e => setVidTitle(e.target.value)}
-                  placeholder="e.g. Complete Ludo Championship Episode 1"
+                  placeholder="e.g. Cinematic Masterclass Episode 1"
                   className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                 />
               </div>

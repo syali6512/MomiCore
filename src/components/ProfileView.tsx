@@ -31,7 +31,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onRequireAuth,
 }) => {
   const [profileTab, setProfileTab] = useState<'notes' | 'saves' | 'likes' | 'transactions'>('notes');
-  const [txFilter, setTxFilter] = useState<'all' | 'deposit' | 'game_win' | 'game_fee' | 'admin_grant' | 'market_purchase'>('all');
+  const [txFilter, setTxFilter] = useState<'all' | 'deposit' | 'admin_grant' | 'market_purchase'>('all');
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(currentUser?.name || '');
   const [bio, setBio] = useState(currentUser?.bio || '');
@@ -106,13 +106,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     .filter(t => t.type === 'deposit' && t.status === 'completed')
     .reduce((sum, t) => sum + Math.abs(t.amountPkr), 0);
 
-  const totalWonPkr = userTransactions
-    .filter(t => t.type === 'game_win' && t.status === 'completed')
-    .reduce((sum, t) => sum + Math.abs(t.amountPkr), 0);
 
-  const totalFeesPkr = userTransactions
-    .filter(t => t.type === 'game_fee' && t.status === 'completed')
-    .reduce((sum, t) => sum + Math.abs(t.amountPkr), 0);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -324,18 +318,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             <div className="momi-card rounded-2xl p-3 sm:p-4 min-w-0">
               <span className="text-[10px] uppercase tracking-[0.12em] momi-muted flex items-center gap-1">
-                <Trophy className="w-3.5 h-3.5 momi-gold shrink-0" /> <span className="truncate">Winnings</span>
+                <Sparkles className="w-3.5 h-3.5 text-purple-400 shrink-0" /> <span className="truncate">Grants</span>
               </span>
-              <p className="text-sm sm:text-base font-bold momi-gold mt-1.5 font-mono-tabular break-words">+Rs. {totalWonPkr.toLocaleString()} PKR</p>
-              <p className="text-[10px] momi-muted">Arena Matches</p>
+              <p className="text-sm sm:text-base font-bold text-purple-400 mt-1.5 font-mono-tabular break-words">
+                +Rs. {userTransactions.filter(t => t.type === 'admin_grant' && t.status === 'completed').reduce((s, t) => s + Math.abs(t.amountPkr), 0).toLocaleString()} PKR
+              </p>
+              <p className="text-[10px] momi-muted">Admin Additions</p>
             </div>
 
             <div className="momi-card rounded-2xl p-3 sm:p-4 min-w-0">
               <span className="text-[10px] uppercase tracking-[0.12em] momi-muted flex items-center gap-1">
-                <ArrowUpRight className="w-3.5 h-3.5 text-rose-400 shrink-0" /> <span className="truncate">Entry Fees</span>
+                <ShoppingBag className="w-3.5 h-3.5 text-sky-400 shrink-0" /> <span className="truncate">Purchases</span>
               </span>
-              <p className="text-sm sm:text-base font-bold text-rose-400 mt-1.5 font-mono-tabular break-words">-Rs. {totalFeesPkr.toLocaleString()} PKR</p>
-              <p className="text-[10px] momi-muted">Paid Rooms</p>
+              <p className="text-sm sm:text-base font-bold text-sky-400 mt-1.5 font-mono-tabular break-words">
+                -Rs. {userTransactions.filter(t => t.type === 'market_purchase' && t.status === 'completed').reduce((s, t) => s + Math.abs(t.amountPkr), 0).toLocaleString()} PKR
+              </p>
+              <p className="text-[10px] momi-muted">Creator Store</p>
             </div>
           </div>
 
@@ -347,8 +345,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {[
               { id: 'all', label: `All (${userTransactions.length})` },
               { id: 'deposit', label: `Deposits (${userTransactions.filter(t => t.type === 'deposit').length})` },
-              { id: 'game_win', label: `Winnings (${userTransactions.filter(t => t.type === 'game_win').length})` },
-              { id: 'game_fee', label: `Fees (${userTransactions.filter(t => t.type === 'game_fee').length})` },
               { id: 'admin_grant', label: `Grants (${userTransactions.filter(t => t.type === 'admin_grant').length})` },
               { id: 'market_purchase', label: `Purchases (${userTransactions.filter(t => t.type === 'market_purchase').length})` },
             ].map(f => (
@@ -370,7 +366,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <History className="w-10 h-10 momi-muted mx-auto mb-3 opacity-60" />
               <h4 className="text-sm font-semibold momi-text">No transactions recorded yet</h4>
               <p className="text-xs momi-muted mt-1 max-w-sm mx-auto">
-                Enter a Ludo Star room or submit an Easypaisa deposit to view live ledger updates here.
+                Submit an Easypaisa deposit or make a marketplace purchase to view live ledger updates here.
               </p>
             </div>
           ) : (
@@ -387,18 +383,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                           tx.type === 'deposit'
                             ? 'bg-emerald-500/15 text-emerald-400'
-                            : tx.type === 'game_win'
-                            ? 'bg-amber-500/15 text-amber-400'
-                            : tx.type === 'game_fee'
-                            ? 'bg-rose-500/15 text-rose-400'
                             : tx.type === 'admin_grant'
                             ? 'bg-purple-500/15 text-purple-400'
                             : 'bg-sky-500/15 text-sky-400'
                         }`}
                       >
                         {tx.type === 'deposit' && <ArrowDownLeft className="w-4 h-4" />}
-                        {tx.type === 'game_win' && <Trophy className="w-4 h-4" />}
-                        {tx.type === 'game_fee' && <Coins className="w-4 h-4" />}
                         {tx.type === 'admin_grant' && <Sparkles className="w-4 h-4" />}
                         {tx.type === 'market_purchase' && <ShoppingBag className="w-4 h-4" />}
                       </div>

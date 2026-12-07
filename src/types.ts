@@ -89,17 +89,6 @@ export interface CartItem {
   quantity: number;
 }
 
-export interface GameScore {
-  id: string;
-  userId: string;
-  username: string;
-  avatar: string;
-  gameName: 'memory' | 'speed' | 'quiz' | 'ludo';
-  score: number;
-  coinsEarned: number;
-  createdAt: string;
-}
-
 export interface Message {
   id: string;
   senderId: string;
@@ -125,7 +114,7 @@ export interface Transaction {
   id: string;
   userId: string;
   username: string;
-  type: 'deposit' | 'game_win' | 'game_fee' | 'market_purchase' | 'admin_grant';
+  type: 'deposit' | 'market_purchase' | 'admin_grant';
   amountCoins: number;
   amountPkr: number;
   description: string;

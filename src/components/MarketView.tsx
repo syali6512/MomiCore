@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Product, User, CartItem } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { ShoppingBag, ShoppingCart, Search, Star, Wallet, CheckCircle2, CreditCard, AlertCircle, Loader2, Trash2, X } from 'lucide-react';
+import { AdsterraBanner300x250 } from './AdsterraBanner300x250';
 
 interface MarketViewProps {
   currentUser: User | null;
@@ -486,6 +487,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
           </div>
         </div>
       )}
+      <AdsterraBanner300x250 />
     </div>
   );
 };

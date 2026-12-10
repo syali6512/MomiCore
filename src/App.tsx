@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense, useRef } from 'react';
 import { User, Note, Product } from './types';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
-import { initMonetag } from './lib/monetag';
 import { initAutoUpdate, AppUpdateInfo } from './lib/autoUpdate';
 import { supabaseService } from './services/supabaseService';
 import { HomeFeed } from './components/HomeFeed';
@@ -249,7 +248,6 @@ export default function App() {
   }, [handleRefresh]);
 
   useEffect(() => {
-    initMonetag();
     const stopAutoUpdate = initAutoUpdate(info => setAvailableUpdate(info));
     loadProducts();
     return () => {

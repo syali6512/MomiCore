@@ -2,6 +2,7 @@ import React, { useState, useRef, useMemo } from 'react';
 import { Note, Product, User } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { getStarterShowcaseNotes } from '../data/showcaseProfiles';
+import { AdsterraNativeBanner } from './AdsterraNativeBanner';
 import {
   Heart,
   Search,
@@ -463,6 +464,8 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
           </div>
         )}
       </section>
+
+      <AdsterraNativeBanner />
 
       {/* Product Detail Modal */}
       {activeProduct && (

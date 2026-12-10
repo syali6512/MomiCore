@@ -19,6 +19,8 @@ import {
   Loader2,
   Send,
   Users,
+  Pencil,
+  X,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -46,6 +48,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
 
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  const [personas, setPersonas] = useState<ShowcasePersona[]>(() => {
+    try {
+      const saved = localStorage.getItem('momicore_showcase_overrides');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return SHOWCASE_PROFILES;
+  });
+  const [editingPersona, setEditingPersona] = useState<ShowcasePersona | null>(null);
+
+  const handleSavePersona = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPersona) return;
+    const updated = personas.map(p => p.id === editingPersona.id ? editingPersona : p);
+    setPersonas(updated);
+    try {
+      localStorage.setItem('momicore_showcase_overrides', JSON.stringify(updated));
+    } catch {}
+    setEditingPersona(null);
+    setSuccessMsg(`Successfully updated persona @${editingPersona.username}`);
+    setTimeout(() => setSuccessMsg(''), 3000);
+  };
 
   const refreshAll = async () => {
     if (!currentUser?.isAdmin) {
@@ -170,11 +194,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
   const handleSeedAll = async () => {
     setSeedingAll(true);
     try {
-      for (const p of SHOWCASE_PROFILES) {
+      for (const p of personas) {
         await supabaseService.seedShowcaseNote(p);
       }
       await refreshAll();
-      showSuccess(`Successfully published all ${SHOWCASE_PROFILES.length} showcase creator dispatches to the feed!`);
+      showSuccess(`Successfully published all ${personas.length} showcase creator dispatches to the feed!`);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed while seeding showcase profiles.');
     } finally {
@@ -185,7 +209,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
   const handleBulkInsertProfiles = async () => {
     setBulkInserting(true);
     try {
-      const count = await supabaseService.bulkInsertCuratedProfiles(SHOWCASE_PROFILES);
+      const count = await supabaseService.bulkInsertCuratedProfiles(personas);
       await refreshAll();
       showSuccess(`Successfully inserted ${count} curated creator profiles into Supabase database!`);
     } catch (err: any) {
@@ -321,7 +345,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
       <div className="flex items-center gap-2 border-b momi-border pb-3 overflow-x-auto max-w-full">
         {[
           { id: 'audit_log', label: `Audit Ledger (${transactions.length})`, icon: History },
-          { id: 'showcase', label: `Showcase Profiles (${SHOWCASE_PROFILES.length})`, icon: Users },
+          { id: 'showcase', label: `Showcase Profiles (${personas.length})`, icon: Users },
           { id: 'deposits', label: `Deposits (${deposits.filter(d => d.status === 'pending').length} Pending)` },
           { id: 'credits', label: 'Grant Credits' },
           { id: 'videos', label: `Long Videos (${longVideos.filter(v => v.status === 'pending').length})` },
@@ -741,7 +765,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
 
               {/* Grid of Showcase Profiles */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {SHOWCASE_PROFILES.map(persona => (
+                {personas.map(persona => (
                   <div
                     key={persona.id}
                     className="momi-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between border momi-border hover:border-amber-500/40 transition-colors"
@@ -761,9 +785,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                           </div>
                         </div>
 
-                        <span className="text-[10px] uppercase tracking-wider bg-white/5 border momi-border px-2.5 py-1 rounded-lg momi-muted whitespace-nowrap shrink-0">
-                          {persona.category}
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setEditingPersona({ ...persona })}
+                            className="w-8 h-8 rounded-xl momi-btn-secondary flex items-center justify-center text-amber-400 hover:scale-105 transition-transform"
+                            title="Edit Persona"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="text-[10px] uppercase tracking-wider bg-white/5 border momi-border px-2.5 py-1 rounded-lg momi-muted whitespace-nowrap">
+                            {persona.category}
+                          </span>
+                        </div>
                       </div>
 
                       <p className="text-xs momi-muted mb-3 leading-relaxed">{persona.bio}</p>
@@ -801,6 +835,129 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* Edit Showcase Persona Modal */}
+          {editingPersona && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
+              <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-display text-base font-bold momi-text">Edit Showcase Persona</h3>
+                  <button
+                    onClick={() => setEditingPersona(null)}
+                    className="w-8 h-8 rounded-xl momi-btn-secondary flex items-center justify-center"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <form onSubmit={handleSavePersona} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs momi-muted mb-1">Display Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={editingPersona.name}
+                        onChange={e => setEditingPersona({ ...editingPersona, name: e.target.value })}
+                        className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs momi-muted mb-1">Username (@)</label>
+                      <input
+                        type="text"
+                        required
+                        value={editingPersona.username}
+                        onChange={e => setEditingPersona({ ...editingPersona, username: e.target.value })}
+                        className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs momi-muted mb-1">Role / Title</label>
+                      <input
+                        type="text"
+                        required
+                        value={editingPersona.role}
+                        onChange={e => setEditingPersona({ ...editingPersona, role: e.target.value })}
+                        className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs momi-muted mb-1">Category</label>
+                      <input
+                        type="text"
+                        required
+                        value={editingPersona.category}
+                        onChange={e => setEditingPersona({ ...editingPersona, category: e.target.value })}
+                        className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs momi-muted mb-1">Avatar Image URL</label>
+                    <input
+                      type="url"
+                      required
+                      value={editingPersona.avatar}
+                      onChange={e => setEditingPersona({ ...editingPersona, avatar: e.target.value })}
+                      className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs momi-muted mb-1">Bio</label>
+                    <textarea
+                      rows={2}
+                      value={editingPersona.bio}
+                      onChange={e => setEditingPersona({ ...editingPersona, bio: e.target.value })}
+                      className="w-full momi-input rounded-xl px-4 py-2.5 text-xs resize-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs momi-muted mb-1">Sample Note Title</label>
+                    <input
+                      type="text"
+                      required
+                      value={editingPersona.sampleTitle}
+                      onChange={e => setEditingPersona({ ...editingPersona, sampleTitle: e.target.value })}
+                      className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs momi-muted mb-1">Sample Note Content</label>
+                    <textarea
+                      rows={3}
+                      value={editingPersona.sampleContent}
+                      onChange={e => setEditingPersona({ ...editingPersona, sampleContent: e.target.value })}
+                      className="w-full momi-input rounded-xl px-4 py-2.5 text-xs resize-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingPersona(null)}
+                      className="min-h-[40px] px-4 py-2 momi-btn-secondary text-xs rounded-xl"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="min-h-[40px] px-5 py-2 momi-btn-primary text-xs font-semibold rounded-xl"
+                    >
+                      Save Persona Changes
+                    </button>
+                  </div>
+                </form>
               </div>
             </div>
           )}

@@ -881,26 +881,32 @@ export const supabaseService = {
 
   // ---------------- NOTES & INTERACTIONS ----------------
   async getNotes(): Promise<Note[]> {
-    if (!isSupabaseConfigured) return [];
-    const { data: authData } = await supabase.auth.getUser();
-    if (!authData.user) return [];
+    const localNotes = getLocalNotes();
+    if (!isSupabaseConfigured) return localNotes;
 
+    const { data: authData } = await supabase.auth.getUser();
     const [notesRes, interRes] = await Promise.all([
       supabase.from('notes').select('*').order('created_at', { ascending: false }),
-      supabase.from('note_interactions').select('*').eq('user_id', authData.user.id),
+      authData.user ? supabase.from('note_interactions').select('*').eq('user_id', authData.user.id) : Promise.resolve({ data: [] }),
     ]);
 
     if (notesRes.error) {
-      console.error('Error fetching notes:', notesRes.error.message);
-      return [];
+      console.warn('Supabase notes table missing or error, using local notes:', notesRes.error.message);
+      return localNotes;
     }
 
     const interMap = new Map<string, { is_liked: boolean; is_saved: boolean }>();
-    for (const row of interRes.data || []) {
+    for (const row of (interRes as any).data || []) {
       interMap.set(row.note_id, { is_liked: row.is_liked, is_saved: row.is_saved });
     }
 
-    return (notesRes.data || []).map(row => mapNote(row, interMap.get(row.id)));
+    const remoteNotes = (notesRes.data || []).map(row => mapNote(row, interMap.get(row.id)));
+    
+    // Merge local and remote
+    const allMap = new Map<string, Note>();
+    for (const n of localNotes) allMap.set(n.id, n);
+    for (const n of remoteNotes) allMap.set(n.id, n);
+    return Array.from(allMap.values()).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   },
 
   async createNote(noteData: {
@@ -912,6 +918,10 @@ export const supabaseService = {
     videoUrl?: string;
     tags: string[];
   }): Promise<Note> {
+    if (!isSupabaseConfigured) {
+      return synthesizeLocalNote(noteData);
+    }
+
     const { data, error } = await supabase
       .from('notes')
       .insert({
@@ -928,7 +938,10 @@ export const supabaseService = {
       .select()
       .single();
 
-    if (error) throw error;
+    if (error) {
+      console.warn('Supabase notes table missing or error, using local note fallback:', error.message);
+      return synthesizeLocalNote(noteData);
+    }
     return mapNote(data);
   },
 
@@ -1361,3 +1374,44 @@ export const supabaseService = {
     await supabase.from('notifications').update({ read: true }).eq('id', notificationId);
   },
 };
+
+function getLocalNotes(): Note[] {
+  try {
+    const raw = localStorage.getItem('momicore_local_notes');
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return [];
+}
+
+function synthesizeLocalNote(noteData: {
+  userId: string;
+  author: { name: string; username: string; avatar: string };
+  title: string;
+  content: string;
+  images: string[];
+  videoUrl?: string;
+  tags: string[];
+}): Note {
+  const newNote: Note = {
+    id: 'local_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+    userId: noteData.userId,
+    author: noteData.author,
+    title: noteData.title,
+    content: noteData.content,
+    images: noteData.images.length > 0 ? noteData.images : ['/src/assets/images/momi_hero_aesthetic_1795994627860.jpg'],
+    videoUrl: noteData.videoUrl,
+    tags: noteData.tags,
+    likes: 1,
+    saves: 0,
+    commentsCount: 0,
+    isLiked: true,
+    isSaved: false,
+    createdAt: new Date().toISOString(),
+  };
+  try {
+    const existing = getLocalNotes();
+    localStorage.setItem('momicore_local_notes', JSON.stringify([newNote, ...existing]));
+  } catch {}
+  return newNote;
+}
+

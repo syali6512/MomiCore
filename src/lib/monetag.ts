@@ -50,21 +50,15 @@ const rawScriptUrl = readEnvValue(
   import.meta.env.VITE_MONETAG_SCRIPT_URL,
   typeof __MONETAG_SCRIPT_URL__ !== 'undefined' ? __MONETAG_SCRIPT_URL__ : ''
 );
-const rawDirectLink = readEnvValue(
-  import.meta.env.VITE_MONETAG_DIRECT_LINK,
-  typeof __MONETAG_DIRECT_LINK__ !== 'undefined' ? __MONETAG_DIRECT_LINK__ : ''
-);
 
 const verificationCode = validateVerificationToken(rawVerification);
 const zoneId = validateZoneId(rawZoneId);
 const scriptUrl = validateHttpsUrl(rawScriptUrl) || DEFAULT_MONETAG_SCRIPT_URL;
-const directLinkUrl = validateHttpsUrl(rawDirectLink);
 
 export const monetagConfig = {
   verificationCode,
   zoneId,
   scriptUrl,
-  directLinkUrl,
   isEnabled: Boolean(zoneId),
 };
 

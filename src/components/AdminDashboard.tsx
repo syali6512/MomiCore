@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { User, LongVideo, Transaction, EasypaisaDeposit } from '../types';
 import { supabaseService } from '../services/supabaseService';
+import { FEATURES } from '../config/features';
 import { SHOWCASE_PROFILES, ShowcasePersona } from '../data/showcaseProfiles';
+import { VerifiedBadge } from './VerifiedBadge';
 import {
   ShieldAlert,
   CheckCircle,
@@ -21,6 +23,8 @@ import {
   Users,
   Pencil,
   X,
+  BadgeCheck,
+  Lock,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -48,6 +52,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
 
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  const [userSearch, setUserSearch] = useState('');
+  const [userFilter, setUserFilter] = useState<'all' | 'verified' | 'unverified'>('all');
 
   const [personas, setPersonas] = useState<ShowcasePersona[]>(() => {
     try {
@@ -179,6 +186,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to update role.');
     }
+  };
+
+  const handleToggleVerified = async (userId: string, isVerified: boolean, badgeTitle?: string) => {
+    try {
+      await supabaseService.setVerifiedStatus(userId, isVerified, badgeTitle);
+      await refreshAll();
+      showSuccess(
+        isVerified
+          ? 'Verified Creator Badge granted — Private Chat is now unlocked for this creator!'
+          : 'Verified Creator Badge revoked — Private Chat access locked.'
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update verified badge status.');
+    }
+  };
+
+  const handleTogglePersonaVerified = (personaId: string) => {
+    const updated = personas.map(p =>
+      p.id === personaId ? { ...p, isVerified: !(p.isVerified ?? true) } : p
+    );
+    setPersonas(updated);
+    try {
+      localStorage.setItem('momicore_showcase_overrides', JSON.stringify(updated));
+    } catch {}
+    showSuccess('Updated showcase persona Verified Badge status.');
   };
 
   const handleSeedSingle = async (persona: ShowcasePersona) => {
@@ -385,16 +417,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                   <p className="text-[11px] momi-muted mt-1">Easypaisa verified volume</p>
                 </div>
 
-                <div className="momi-card rounded-2xl p-5">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-semibold momi-muted uppercase tracking-[0.16em]">Marketplace Volume</span>
-                    <ShoppingBag className="w-4 h-4 text-sky-400" />
+                {FEATURES.MARKET_ENABLED && (
+                  <div className="momi-card rounded-2xl p-5">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[10px] font-semibold momi-muted uppercase tracking-[0.16em]">Marketplace Volume</span>
+                      <ShoppingBag className="w-4 h-4 text-sky-400" />
+                    </div>
+                    <p className="text-xl font-bold text-sky-400 font-mono-tabular">
+                      Rs. {transactions.filter(t => t.type === 'market_purchase' && t.status === 'completed').reduce((s, t) => s + Math.abs(t.amountPkr), 0).toLocaleString()} PKR
+                    </p>
+                    <p className="text-[11px] momi-muted mt-1">Creator store sales</p>
                   </div>
-                  <p className="text-xl font-bold text-sky-400 font-mono-tabular">
-                    Rs. {transactions.filter(t => t.type === 'market_purchase' && t.status === 'completed').reduce((s, t) => s + Math.abs(t.amountPkr), 0).toLocaleString()} PKR
-                  </p>
-                  <p className="text-[11px] momi-muted mt-1">Creator store sales</p>
-                </div>
+                )}
 
                 <div className="momi-card rounded-2xl p-5">
                   <div className="flex items-center justify-between mb-2">
@@ -427,7 +461,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                     { id: 'all', label: `All (${transactions.length})` },
                     { id: 'deposit', label: `Deposits (${transactions.filter(t => t.type === 'deposit').length})` },
                     { id: 'admin_grant', label: `Grants (${transactions.filter(t => t.type === 'admin_grant').length})` },
-                    { id: 'market_purchase', label: `Market (${transactions.filter(t => t.type === 'market_purchase').length})` },
+                    ...(FEATURES.MARKET_ENABLED
+                      ? [{ id: 'market_purchase', label: `Market (${transactions.filter(t => t.type === 'market_purchase').length})` }]
+                      : []),
                   ].map(f => (
                     <button
                       key={f.id}
@@ -670,45 +706,157 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
           )}
 
           {adminTab === 'users' && (
-            <div className="space-y-4">
-              <h3 className="text-[10px] font-semibold momi-gold uppercase tracking-[0.2em]">Registered Accounts</h3>
-              <div className="space-y-3">
-                {users.map(u => (
-                  <div key={u.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 momi-card rounded-2xl min-w-0">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <img src={u.avatar} alt={u.name} className="w-10 h-10 rounded-full object-cover shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <h4 className="font-semibold text-xs momi-text break-words">
-                          {u.name} (@{u.username}) {u.isAdmin && '· Admin'}
-                        </h4>
-                        <p className="text-[10px] momi-muted font-mono-tabular break-words">
-                          Coins: {u.coins} (Rs. {(u.coins * 10).toLocaleString()} PKR) · {u.isBanned ? 'Suspended' : 'Active'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {u.id !== currentUser.id && (
-                        <>
-                          <button
-                            onClick={() => handleToggleAdmin(u.id, !u.isAdmin)}
-                            className="min-h-[38px] px-3 py-2 text-xs font-semibold rounded-xl momi-btn-secondary"
-                          >
-                            {u.isAdmin ? 'Revoke Admin' : 'Make Admin'}
-                          </button>
-                          <button
-                            onClick={() => handleBanUser(u.id, !u.isBanned)}
-                            className={`min-h-[38px] px-4 py-2 text-xs font-semibold rounded-xl ${
-                              u.isBanned ? 'bg-emerald-700 text-white' : 'bg-red-700 text-white'
-                            }`}
-                          >
-                            {u.isBanned ? 'Restore' : 'Suspend'}
-                          </button>
-                        </>
-                      )}
-                    </div>
+            <div className="space-y-5">
+              {/* Verification Control Summary */}
+              <div className="momi-hero rounded-2xl p-4 sm:p-5 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <BadgeCheck className="w-4 h-4 text-amber-400" />
+                    <span className="text-[10px] font-bold uppercase tracking-[0.2em] momi-gold">
+                      Owner Verification Authority
+                    </span>
                   </div>
-                ))}
+                  <h3 className="font-display text-base font-bold momi-text">
+                    Creator Verified Badges &amp; Private Chat Access
+                  </h3>
+                  <p className="text-xs momi-muted mt-0.5">
+                    Only accounts you grant the <strong className="text-amber-300">Verified Badge</strong> can access Private Creator Chat.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2.5 text-xs font-mono-tabular shrink-0">
+                  <div className="momi-card px-3 py-2 rounded-xl border momi-border text-center">
+                    <p className="text-[10px] momi-muted uppercase">Verified</p>
+                    <p className="text-sm font-bold text-amber-300">
+                      {users.filter(u => u.isVerified || u.isAdmin).length}
+                    </p>
+                  </div>
+                  <div className="momi-card px-3 py-2 rounded-xl border momi-border text-center">
+                    <p className="text-[10px] momi-muted uppercase">Locked</p>
+                    <p className="text-sm font-bold momi-muted">
+                      {users.filter(u => !u.isVerified && !u.isAdmin).length}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Filter & Search Accounts */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="relative flex-1 sm:max-w-xs">
+                  <Search className="w-4 h-4 momi-muted absolute left-3.5 top-3" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={e => setUserSearch(e.target.value)}
+                    placeholder="Search creator name or @username..."
+                    className="w-full momi-input rounded-xl pl-10 pr-4 py-2 text-xs"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                  {[
+                    { id: 'all', label: `All (${users.length})` },
+                    { id: 'verified', label: `Verified (${users.filter(u => u.isVerified || u.isAdmin).length})` },
+                    { id: 'unverified', label: `Unverified (${users.filter(u => !u.isVerified && !u.isAdmin).length})` },
+                  ].map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setUserFilter(tab.id as any)}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap ${
+                        userFilter === tab.id ? 'momi-btn-primary' : 'momi-btn-secondary'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {users
+                  .filter(u => {
+                    const isVer = Boolean(u.isVerified || u.isAdmin);
+                    if (userFilter === 'verified' && !isVer) return false;
+                    if (userFilter === 'unverified' && isVer) return false;
+                    const q = userSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      u.name.toLowerCase().includes(q) ||
+                      u.username.toLowerCase().includes(q) ||
+                      (u.email || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map(u => {
+                    const isVer = Boolean(u.isVerified || u.isAdmin);
+                    return (
+                      <div key={u.id} className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-4 momi-card rounded-2xl min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <img src={u.avatar} alt={u.name} className="w-11 h-11 rounded-full object-cover shrink-0 border momi-border-strong" />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h4 className="font-semibold text-xs sm:text-sm momi-text break-words">
+                                {u.name} <span className="momi-muted font-mono-tabular">(@{u.username})</span>
+                              </h4>
+                              {isVer ? (
+                                <VerifiedBadge isVerified={u.isVerified} isAdmin={u.isAdmin} badgeTitle={u.badgeTitle} mode="pill" />
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/5 border momi-border text-[10px] momi-muted">
+                                  <Lock className="w-3 h-3" /> Chat Locked
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] momi-muted font-mono-tabular break-words mt-1">
+                              Coins: {u.coins >= 999999999 ? '∞ Unlimited' : u.coins.toLocaleString()} · {u.isBanned ? 'Suspended' : 'Active'}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {u.id !== currentUser.id && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleToggleVerified(
+                                    u.id,
+                                    !u.isVerified,
+                                    !u.isVerified ? 'Verified Creator' : undefined
+                                  )
+                                }
+                                className={`min-h-[38px] px-3.5 py-2 text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors ${
+                                  u.isVerified
+                                    ? 'momi-btn-secondary text-amber-300 border-amber-500/40'
+                                    : 'bg-gradient-to-r from-amber-400 to-amber-500 text-zinc-950 font-bold shadow-md'
+                                }`}
+                              >
+                                <BadgeCheck className="w-3.5 h-3.5" />
+                                <span>{u.isVerified ? 'Revoke Verified Badge' : 'Grant Verified Badge'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleToggleAdmin(u.id, !u.isAdmin)}
+                                className="min-h-[38px] px-3 py-2 text-xs font-semibold rounded-xl momi-btn-secondary"
+                              >
+                                {u.isAdmin ? 'Revoke Admin' : 'Make Admin'}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleBanUser(u.id, !u.isBanned)}
+                                className={`min-h-[38px] px-4 py-2 text-xs font-semibold rounded-xl ${
+                                  u.isBanned ? 'bg-emerald-700 text-white' : 'bg-red-700 text-white'
+                                }`}
+                              >
+                                {u.isBanned ? 'Restore' : 'Suspend'}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
               </div>
             </div>
           )}
@@ -779,13 +927,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                             className="w-12 h-12 rounded-xl object-cover border momi-border-strong shrink-0"
                           />
                           <div className="min-w-0">
-                            <h4 className="font-bold text-sm momi-text truncate">{persona.name}</h4>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <h4 className="font-bold text-sm momi-text truncate">{persona.name}</h4>
+                              <VerifiedBadge isVerified={persona.isVerified ?? true} badgeTitle={persona.badgeTitle} mode="icon" />
+                            </div>
                             <p className="text-xs momi-gold font-mono-tabular truncate">@{persona.username}</p>
                             <p className="text-[10px] momi-muted truncate">{persona.role}</p>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePersonaVerified(persona.id)}
+                            className={`w-8 h-8 rounded-xl momi-btn-secondary flex items-center justify-center transition-transform hover:scale-105 ${
+                              (persona.isVerified ?? true) ? 'text-amber-400 border-amber-500/40' : 'momi-muted'
+                            }`}
+                            title={(persona.isVerified ?? true) ? 'Revoke Verified Badge' : 'Grant Verified Badge'}
+                          >
+                            <BadgeCheck className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => setEditingPersona({ ...persona })}
@@ -939,6 +1100,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                       value={editingPersona.sampleContent}
                       onChange={e => setEditingPersona({ ...editingPersona, sampleContent: e.target.value })}
                       className="w-full momi-input rounded-xl px-4 py-2.5 text-xs resize-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 momi-surface-elevated rounded-xl border momi-border">
+                    <div className="flex items-center gap-2">
+                      <BadgeCheck className="w-4 h-4 text-amber-400" />
+                      <div>
+                        <p className="text-xs font-semibold momi-text">Verified Creator Badge</p>
+                        <p className="text-[10px] momi-muted">Display official verified seal on this creator&apos;s notes</p>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={editingPersona.isVerified ?? true}
+                      onChange={e => setEditingPersona({ ...editingPersona, isVerified: e.target.checked })}
+                      className="w-4 h-4 accent-amber-400 cursor-pointer"
                     />
                   </div>
 

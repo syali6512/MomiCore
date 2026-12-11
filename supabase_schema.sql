@@ -17,6 +17,8 @@ create table if not exists public.profiles (
   bio text not null default 'Exploring MoMi world ✨',
   is_admin boolean not null default false,
   is_verified boolean not null default false,
+  badge_title text,
+  banner_url text,
   is_banned boolean not null default false,
   coins integer not null default 0 check (coins >= 0),
   followers_count integer not null default 0,
@@ -24,6 +26,9 @@ create table if not exists public.profiles (
   likes_count integer not null default 0,
   created_at timestamptz not null default now()
 );
+
+alter table public.profiles add column if not exists badge_title text;
+alter table public.profiles add column if not exists banner_url text;
 
 -- Security-definer helper to check admin status without RLS recursion
 create or replace function public.is_admin()
@@ -142,17 +147,26 @@ update public.profiles
 set is_admin = true, is_verified = true, coins = greatest(coins, 999999999)
 where username ilike '%syali6512%' or id in (select id from auth.users where email ilike 'syali6512@gmail.com');
 
--- Minimal safe chat contacts lookup (never exposes coins, is_admin, or banned state)
+-- Minimal safe chat contacts lookup (Verified Content Creators & Admins only)
 create or replace function public.get_chat_contacts()
-returns table (id uuid, username text, name text, avatar text)
+returns table (id uuid, username text, name text, avatar text, is_verified boolean, badge_title text)
 language sql
 stable
 security definer
 set search_path = public
 as $$
-  select p.id, p.username, p.name, p.avatar
+  select p.id, p.username, p.name, p.avatar, p.is_verified, p.badge_title
   from public.profiles p
-  where auth.uid() is not null and p.id <> auth.uid() and p.is_banned = false
+  where auth.uid() is not null
+    and p.id <> auth.uid()
+    and p.is_banned = false
+    and (p.is_verified = true or p.is_admin = true)
+    and exists (
+      select 1 from public.profiles caller
+      where caller.id = auth.uid()
+        and caller.is_banned = false
+        and (caller.is_verified = true or caller.is_admin = true)
+    )
   order by p.created_at desc;
 $$;
 
@@ -487,12 +501,24 @@ alter table public.messages enable row level security;
 drop policy if exists "Users read only messages they sent or received" on public.messages;
 create policy "Users read only messages they sent or received"
   on public.messages for select
-  using (auth.uid() = sender_id or auth.uid() = receiver_id);
+  using (
+    (auth.uid() = sender_id or auth.uid() = receiver_id)
+    and exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.is_banned = false and (p.is_verified = true or p.is_admin = true)
+    )
+  );
 
 drop policy if exists "Users send messages as themselves" on public.messages;
 create policy "Users send messages as themselves"
   on public.messages for insert
-  with check (auth.uid() = sender_id);
+  with check (
+    auth.uid() = sender_id
+    and exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.is_banned = false and (p.is_verified = true or p.is_admin = true)
+    )
+  );
 
 create table if not exists public.notifications (
   id uuid primary key default gen_random_uuid(),

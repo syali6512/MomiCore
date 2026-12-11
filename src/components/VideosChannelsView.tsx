@@ -2,6 +2,9 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Channel, LongVideo, User } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { VerifiedBadge } from './VerifiedBadge';
+import { MomiWatermarkOverlay } from './WatermarkedMedia';
+import { applyMomiCoreWatermarkToImageFile, extractWatermarkedVideoPoster } from '../utils/watermark';
 import {
   Tv,
   Play,
@@ -14,8 +17,11 @@ import {
   X,
   AlertCircle,
   Loader2,
-  Sparkles,
   Heart,
+  ImagePlus,
+  Camera,
+  Pencil,
+  Video as VideoIcon,
 } from 'lucide-react';
 
 interface VideosChannelsViewProps {
@@ -45,15 +51,28 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
   const [chName, setChName] = useState('');
   const [chHandle, setChHandle] = useState('');
   const [chDesc, setChDesc] = useState('');
+  const [chAvatar, setChAvatar] = useState(currentUser?.avatar || '/assets/aistudio/momiroot_custom_logo.jpg');
+  const [chBannerUrl, setChBannerUrl] = useState('/src/assets/images/momi_hero_aesthetic_1795994627860.jpg');
   const [submitting, setSubmitting] = useState(false);
+  const [processingUpload, setProcessingUpload] = useState(false);
+
+  // Edit Channel Art & DP modal
+  const [editingChannel, setEditingChannel] = useState<Channel | null>(null);
 
   // Upload Long Video modal
   const [showUploadVideo, setShowUploadVideo] = useState(false);
   const [vidTitle, setVidTitle] = useState('');
   const [vidDesc, setVidDesc] = useState('');
   const [vidUrl, setVidUrl] = useState('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
+  const [vidThumb, setVidThumb] = useState('/src/assets/images/momi_hero_aesthetic_1795994627860.jpg');
   const [vidChannelId, setVidChannelId] = useState('');
   const [vidDurationMins, setVidDurationMins] = useState(15);
+
+  useEffect(() => {
+    if (currentUser?.avatar) {
+      setChAvatar(currentUser.avatar);
+    }
+  }, [currentUser?.avatar]);
 
   const loadData = useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -86,6 +105,46 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
   const showToast = (msg: string) => {
     setNotice(msg);
     setTimeout(() => setNotice(null), 3500);
+  };
+
+  const handleImageWatermarkUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    variant: 'avatar' | 'banner' | 'media',
+    onResult: (dataUrl: string) => void
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProcessingUpload(true);
+    setErrorMsg(null);
+    try {
+      const dataUrl = await applyMomiCoreWatermarkToImageFile(file, variant);
+      onResult(dataUrl);
+      showToast('Image processed with automated © MomiCore watermark.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to apply MomiCore watermark to image.');
+    } finally {
+      setProcessingUpload(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleVideoFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProcessingUpload(true);
+    setErrorMsg(null);
+    try {
+      const { videoUrl, posterDataUrl, durationSeconds } = await extractWatermarkedVideoPoster(file);
+      setVidUrl(videoUrl);
+      setVidThumb(posterDataUrl);
+      setVidDurationMins(Math.max(1, Math.min(30, Math.round(durationSeconds / 60))));
+      showToast('Video uploaded with automated MomiCore watermark & thumbnail.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not process video file.');
+    } finally {
+      setProcessingUpload(false);
+      e.target.value = '';
+    }
   };
 
   const handleSubscribeToggle = async (e: React.MouseEvent, channelId: string) => {
@@ -124,8 +183,8 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
         name: chName,
         handle: chHandle,
         description: chDesc,
-        avatar: currentUser.avatar,
-        bannerUrl: '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
+        avatar: chAvatar || currentUser.avatar,
+        bannerUrl: chBannerUrl || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
       });
       setChannels(prev => [created, ...prev]);
       setSelectedChannelId(created.id);
@@ -133,9 +192,33 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
       setChName('');
       setChHandle('');
       setChDesc('');
-      showToast(`Channel "${created.name}" created in Supabase.`);
+      showToast(`Channel "${created.name}" created with Channel Art & DP!`);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Could not create channel.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveChannelBranding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingChannel) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const updated = await supabaseService.updateChannelBranding(editingChannel.id, {
+        name: editingChannel.name,
+        description: editingChannel.description,
+        avatar: editingChannel.avatar,
+        bannerUrl: editingChannel.bannerUrl,
+      });
+      setChannels(prev =>
+        prev.map(c => (c.id === updated.id ? { ...updated, isSubscribed: c.isSubscribed } : c))
+      );
+      setEditingChannel(null);
+      showToast(`Updated Channel Art & DP for "${updated.name}".`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not update channel branding.');
     } finally {
       setSubmitting(false);
     }
@@ -164,7 +247,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
         title: vidTitle.trim(),
         description: vidDesc.trim() || 'Long-form creator video on MomiCore Channels.',
         videoUrl: vidUrl.trim(),
-        thumbnailUrl: targetCh?.bannerUrl || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
+        thumbnailUrl: vidThumb || targetCh?.bannerUrl || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
         duration: vidDurationMins * 60,
       });
       setVideos(prev => [created, ...prev]);
@@ -172,7 +255,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
       setShowUploadVideo(false);
       setVidTitle('');
       setVidDesc('');
-      showToast('Long video uploaded to Supabase (queued for admin approval).');
+      showToast('Long video uploaded with MomiCore watermark (queued for admin approval).');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to upload long video.');
     } finally {
@@ -203,6 +286,9 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
   });
 
   const activeChannel = channels.find(c => c.id === selectedChannelId) || null;
+  const canEditActiveChannel = Boolean(
+    currentUser && activeChannel && (currentUser.isAdmin || activeChannel.ownerId === currentUser.id)
+  );
 
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 space-y-5 sm:space-y-6 overflow-x-clip">
@@ -217,7 +303,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
             Long-Form Screening &amp; Channels
           </h2>
           <p className="text-xs momi-muted mt-1">
-            Stream 30-minute studio broadcasts and subscribe to flagship channels in one screen.
+            Customize Channel Art &amp; DP, upload long videos, and stream with automated MomiCore watermark protection.
           </p>
         </div>
 
@@ -273,7 +359,67 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
         </div>
       ) : (
         <>
-          {/* CHANNELS PLACE */}
+          {/* Selected Channel Art & DP Showcase Banner */}
+          {activeChannel && (
+            <section className="momi-hero rounded-2xl overflow-hidden border momi-border-strong">
+              <div className="relative h-36 sm:h-52 w-full bg-black overflow-hidden">
+                <img
+                  src={activeChannel.bannerUrl}
+                  alt={`${activeChannel.name} Channel Art`}
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+                <MomiWatermarkOverlay variant="banner" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
+                {canEditActiveChannel && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingChannel({ ...activeChannel })}
+                    className="absolute top-3 right-3 z-20 min-h-[34px] px-3 py-1.5 rounded-xl bg-black/70 hover:bg-black/90 border border-white/20 text-[11px] font-semibold text-white flex items-center gap-1.5"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Edit Channel Art &amp; DP</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="p-4 sm:p-6 -mt-10 sm:-mt-12 relative z-20 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div className="flex items-end gap-4 min-w-0">
+                  <img
+                    src={activeChannel.avatar}
+                    alt={activeChannel.name}
+                    className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 momi-border-strong shadow-2xl bg-black shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div className="min-w-0 pb-1">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="font-display text-lg sm:text-xl font-bold momi-text truncate">
+                        {activeChannel.name}
+                      </h3>
+                      <VerifiedBadge isVerified badgeTitle="Verified Channel" mode="icon" />
+                    </div>
+                    <p className="text-xs momi-gold font-mono-tabular">
+                      @{activeChannel.handle} · {activeChannel.subscribersCount.toLocaleString()} subscribers
+                    </p>
+                    <p className="text-xs momi-muted mt-1 line-clamp-2">{activeChannel.description}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={e => handleSubscribeToggle(e, activeChannel.id)}
+                    className={`min-h-[40px] px-5 py-2 rounded-xl text-xs font-semibold ${
+                      activeChannel.isSubscribed ? 'momi-btn-secondary' : 'momi-btn-primary'
+                    }`}
+                  >
+                    {activeChannel.isSubscribed ? 'Subscribed' : 'Subscribe'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* CHANNELS DIRECTORY */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -294,47 +440,76 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
 
             {filteredChannels.length === 0 ? (
               <div className="momi-card rounded-2xl p-6 text-center text-xs momi-muted">
-                No channels found yet. Run the updated <code className="momi-gold font-mono">supabase_schema.sql</code> or create the first channel above.
+                No channels found yet. Create the first channel with Channel Art &amp; DP above.
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {filteredChannels.map(ch => {
                   const isSelected = selectedChannelId === ch.id;
+                  const canEdit = Boolean(currentUser && (currentUser.isAdmin || ch.ownerId === currentUser.id));
                   return (
                     <div
                       key={ch.id}
                       onClick={() => setSelectedChannelId(isSelected ? 'all' : ch.id)}
-                      className={`p-4 rounded-2xl cursor-pointer transition-all flex items-center justify-between gap-3 ${
+                      className={`rounded-2xl overflow-hidden cursor-pointer transition-all flex flex-col ${
                         isSelected ? 'momi-hero' : 'momi-card hover:border-[var(--momi-gold)]'
                       }`}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      {/* Mini Channel Art Strip */}
+                      <div className="relative h-16 w-full bg-black overflow-hidden">
                         <img
-                          src={ch.avatar}
-                          alt={ch.name}
-                          className="w-12 h-12 rounded-xl object-cover border momi-border-strong shrink-0"
+                          src={ch.bannerUrl}
+                          alt={`${ch.name} art`}
+                          className="w-full h-full object-cover opacity-85"
                           referrerPolicy="no-referrer"
                         />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <h4 className="text-sm font-semibold momi-text truncate">{ch.name}</h4>
-                            <Sparkles className="w-3.5 h-3.5 momi-gold shrink-0" />
-                          </div>
-                          <p className="text-[11px] momi-muted truncate font-mono-tabular">
-                            @{ch.handle} · {ch.subscribersCount.toLocaleString()} subs
-                          </p>
-                          <p className="text-[10px] momi-muted line-clamp-1 mt-0.5">{ch.description}</p>
-                        </div>
+                        <MomiWatermarkOverlay variant="compact" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 to-transparent" />
                       </div>
 
-                      <button
-                        onClick={e => handleSubscribeToggle(e, ch.id)}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-semibold shrink-0 transition-colors whitespace-nowrap ${
-                          ch.isSubscribed ? 'momi-btn-secondary' : 'momi-btn-primary'
-                        }`}
-                      >
-                        {ch.isSubscribed ? 'Subscribed' : 'Subscribe'}
-                      </button>
+                      <div className="p-4 -mt-6 relative z-10 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={ch.avatar}
+                            alt={ch.name}
+                            className="w-12 h-12 rounded-xl object-cover border-2 momi-border-strong shrink-0 bg-black shadow-lg"
+                            referrerPolicy="no-referrer"
+                          />
+                          <div className="min-w-0 pt-3">
+                            <div className="flex items-center gap-1.5">
+                              <h4 className="text-sm font-semibold momi-text truncate">{ch.name}</h4>
+                              <VerifiedBadge isVerified badgeTitle="Verified Channel" mode="icon" />
+                            </div>
+                            <p className="text-[11px] momi-muted truncate font-mono-tabular">
+                              @{ch.handle} · {ch.subscribersCount.toLocaleString()} subs
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0 pt-3">
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setEditingChannel({ ...ch });
+                              }}
+                              title="Edit Channel Art & DP"
+                              className="w-8 h-8 rounded-xl momi-btn-secondary flex items-center justify-center text-amber-400"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            onClick={e => handleSubscribeToggle(e, ch.id)}
+                            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-semibold shrink-0 transition-colors whitespace-nowrap ${
+                              ch.isSubscribed ? 'momi-btn-secondary' : 'momi-btn-primary'
+                            }`}
+                          >
+                            {ch.isSubscribed ? 'Subscribed' : 'Subscribe'}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   );
                 })}
@@ -342,10 +517,10 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
             )}
           </section>
 
-          {/* INLINE LONG VIDEO THEATER PLAYER */}
+          {/* INLINE LONG VIDEO THEATER PLAYER WITH AUTOMATED WATERMARK */}
           {activeVideo && (
             <section className="momi-card rounded-2xl overflow-hidden">
-              <div className="aspect-video bg-black relative">
+              <div className="aspect-video bg-black relative overflow-hidden">
                 <video
                   key={activeVideo.id}
                   src={activeVideo.videoUrl}
@@ -354,12 +529,14 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                   playsInline
                   className="w-full h-full object-contain bg-black"
                 />
+                <MomiWatermarkOverlay variant="video" />
               </div>
               <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <span className="uppercase tracking-[0.16em] momi-gold font-semibold">
+                    <span className="uppercase tracking-[0.16em] momi-gold font-semibold inline-flex items-center gap-1">
                       {activeVideo.channelName || activeVideo.author.name}
+                      <VerifiedBadge isVerified badgeTitle="Verified Broadcaster" mode="icon" />
                     </span>
                     <span className="momi-muted">·</span>
                     <span className="inline-flex items-center gap-1 momi-muted font-mono-tabular">
@@ -422,12 +599,13 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                           referrerPolicy="no-referrer"
                         />
+                        <MomiWatermarkOverlay variant="compact" />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent flex items-center justify-center">
                           <div className="w-12 h-12 rounded-full momi-btn-primary flex items-center justify-center shadow-xl group-hover:scale-105 transition-transform">
                             <Play className="w-5 h-5 fill-white ml-0.5" />
                           </div>
                         </div>
-                        <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 bg-black/80 rounded text-[10px] font-semibold text-white font-mono-tabular">
+                        <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 bg-black/80 rounded text-[10px] font-semibold text-white font-mono-tabular z-20">
                           {formatDuration(video.duration)}
                         </span>
                       </div>
@@ -453,6 +631,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                             <span className="text-xs momi-text truncate">
                               {video.channelName || video.author.name}
                             </span>
+                            <VerifiedBadge isVerified mode="icon" />
                           </div>
                           <span className="text-[11px] momi-muted font-mono-tabular">
                             {new Date(video.createdAt).toLocaleDateString()}
@@ -468,10 +647,10 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
         </>
       )}
 
-      {/* Create Channel Modal */}
+      {/* Create Channel Modal (with Channel Art & DP) */}
       {showCreateChannel && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
-          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-5 sm:p-6">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-5 sm:p-6">
             <button
               onClick={() => setShowCreateChannel(false)}
               className="absolute top-4 right-4 w-9 h-9 rounded-xl momi-btn-secondary flex items-center justify-center"
@@ -479,9 +658,66 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
               <X className="w-4 h-4" />
             </button>
             <h3 className="font-display text-lg font-bold mb-1 momi-text">Establish a Channel</h3>
-            <p className="text-xs momi-muted mb-4">Launch a public creator channel stored directly in Supabase.</p>
+            <p className="text-xs momi-muted mb-4">
+              Upload your Channel Art &amp; DP (automatically stamped with the MomiCore watermark).
+            </p>
 
             <form onSubmit={handleCreateChannel} className="space-y-4">
+              {/* Channel Art */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs momi-muted">Channel Art (Banner)</label>
+                  <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1">
+                    {processingUpload ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImagePlus className="w-3.5 h-3.5" />}
+                    <span>Upload Banner</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={e => handleImageWatermarkUpload(e, 'banner', setChBannerUrl)}
+                    />
+                  </label>
+                </div>
+                <div className="relative h-24 w-full rounded-xl overflow-hidden border momi-border mb-2 bg-black">
+                  <img src={chBannerUrl} alt="Channel Art Preview" className="w-full h-full object-cover" />
+                  <MomiWatermarkOverlay variant="compact" />
+                </div>
+                <input
+                  type="text"
+                  value={chBannerUrl}
+                  onChange={e => setChBannerUrl(e.target.value)}
+                  placeholder="Or paste Channel Art URL..."
+                  className="w-full momi-input rounded-xl px-4 py-2 text-xs"
+                />
+              </div>
+
+              {/* Channel DP */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs momi-muted">Channel DP (Display Picture)</label>
+                  <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1">
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Upload Channel DP</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={e => handleImageWatermarkUpload(e, 'avatar', setChAvatar)}
+                    />
+                  </label>
+                </div>
+                <div className="flex items-center gap-3">
+                  <img src={chAvatar} alt="Channel DP" className="w-12 h-12 rounded-xl object-cover border momi-border-strong shrink-0" />
+                  <input
+                    type="text"
+                    value={chAvatar}
+                    onChange={e => setChAvatar(e.target.value)}
+                    placeholder="Channel DP image URL..."
+                    className="flex-1 momi-input rounded-xl px-4 py-2.5 text-xs"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs momi-muted mb-1">Channel Name</label>
                 <input
@@ -489,7 +725,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                   required
                   value={chName}
                   onChange={e => setChName(e.target.value)}
-                  placeholder="e.g. Ali Gaming Studio"
+                  placeholder="e.g. MomiCore Cinema Studio"
                   className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                 />
               </div>
@@ -500,7 +736,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                   required
                   value={chHandle}
                   onChange={e => setChHandle(e.target.value)}
-                  placeholder="e.g. ali_gaming"
+                  placeholder="e.g. momi_cinema"
                   className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                 />
               </div>
@@ -516,10 +752,122 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
               </div>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || processingUpload}
                 className="w-full min-h-[44px] py-3 momi-btn-primary text-xs font-semibold rounded-xl disabled:opacity-50"
               >
                 {submitting ? 'Creating Channel...' : 'Create Channel'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Channel Art & DP Modal */}
+      {editingChannel && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-5 sm:p-6">
+            <button
+              onClick={() => setEditingChannel(null)}
+              className="absolute top-4 right-4 w-9 h-9 rounded-xl momi-btn-secondary flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <h3 className="font-display text-lg font-bold mb-1 momi-text">Edit Channel Art &amp; DP</h3>
+            <p className="text-xs momi-muted mb-4">
+              Changes save directly to Supabase with automated MomiCore watermarking.
+            </p>
+
+            <form onSubmit={handleSaveChannelBranding} className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs momi-muted">Channel Art (Banner)</label>
+                  <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1">
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>Upload Banner</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={e =>
+                        handleImageWatermarkUpload(e, 'banner', url =>
+                          setEditingChannel(prev => (prev ? { ...prev, bannerUrl: url } : null))
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="relative h-24 w-full rounded-xl overflow-hidden border momi-border mb-2 bg-black">
+                  <img src={editingChannel.bannerUrl} alt="Banner Preview" className="w-full h-full object-cover" />
+                  <MomiWatermarkOverlay variant="compact" />
+                </div>
+                <input
+                  type="text"
+                  value={editingChannel.bannerUrl}
+                  onChange={e => setEditingChannel({ ...editingChannel, bannerUrl: e.target.value })}
+                  className="w-full momi-input rounded-xl px-4 py-2 text-xs"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs momi-muted">Channel DP</label>
+                  <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1">
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Upload DP</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={e =>
+                        handleImageWatermarkUpload(e, 'avatar', url =>
+                          setEditingChannel(prev => (prev ? { ...prev, avatar: url } : null))
+                        )
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="flex items-center gap-3">
+                  <img
+                    src={editingChannel.avatar}
+                    alt="Channel DP Preview"
+                    className="w-12 h-12 rounded-xl object-cover border momi-border-strong shrink-0"
+                  />
+                  <input
+                    type="text"
+                    value={editingChannel.avatar}
+                    onChange={e => setEditingChannel({ ...editingChannel, avatar: e.target.value })}
+                    className="flex-1 momi-input rounded-xl px-4 py-2.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs momi-muted mb-1">Channel Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editingChannel.name}
+                  onChange={e => setEditingChannel({ ...editingChannel, name: e.target.value })}
+                  className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs momi-muted mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  value={editingChannel.description}
+                  onChange={e => setEditingChannel({ ...editingChannel, description: e.target.value })}
+                  className="w-full momi-input rounded-xl p-3 text-xs"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || processingUpload}
+                className="w-full min-h-[44px] py-3 momi-btn-primary text-xs font-semibold rounded-xl disabled:opacity-50"
+              >
+                {submitting ? 'Saving Branding...' : 'Save Channel Art & DP'}
               </button>
             </form>
           </div>
@@ -537,7 +885,9 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
               <X className="w-4 h-4" />
             </button>
             <h3 className="font-display text-lg font-bold mb-1 momi-text">Upload Long Broadcast</h3>
-            <p className="text-xs momi-muted mb-4">Publish a long-form video (up to 30 minutes) to your channel.</p>
+            <p className="text-xs momi-muted mb-4">
+              Every uploaded video &amp; thumbnail automatically receives the protected MomiCore watermark.
+            </p>
 
             <form onSubmit={handleUploadVideo} className="space-y-4">
               <div>
@@ -566,10 +916,23 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                   className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
                 />
               </div>
-              <div>
-                <label className="block text-xs momi-muted mb-1">Video MP4 URL</label>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs momi-muted">Video File or MP4 URL</label>
+                  <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1">
+                    {processingUpload ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <VideoIcon className="w-3.5 h-3.5" />}
+                    <span>Upload Video File</span>
+                    <input
+                      type="file"
+                      accept="video/*"
+                      className="hidden"
+                      onChange={handleVideoFileSelect}
+                    />
+                  </label>
+                </div>
                 <input
-                  type="url"
+                  type="text"
                   required
                   value={vidUrl}
                   onChange={e => setVidUrl(e.target.value)}
@@ -577,6 +940,27 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                   className="w-full momi-input rounded-xl px-4 py-2.5 text-xs font-mono"
                 />
               </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs momi-muted">Video Thumbnail (Auto Watermarked)</label>
+                  <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1">
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>Upload Thumbnail Photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={e => handleImageWatermarkUpload(e, 'media', setVidThumb)}
+                    />
+                  </label>
+                </div>
+                <div className="relative h-24 w-full rounded-xl overflow-hidden border momi-border bg-black">
+                  <img src={vidThumb} alt="Video Thumbnail" className="w-full h-full object-cover" />
+                  <MomiWatermarkOverlay variant="compact" />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs momi-muted mb-1">Description</label>
                 <textarea
@@ -600,7 +984,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
               </div>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || processingUpload}
                 className="w-full min-h-[44px] py-3 momi-btn-primary text-xs font-semibold rounded-xl disabled:opacity-50"
               >
                 {submitting ? 'Uploading...' : 'Submit Video'}

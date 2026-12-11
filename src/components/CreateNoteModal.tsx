@@ -2,7 +2,19 @@ import React, { useState } from 'react';
 import { User } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { SHOWCASE_PROFILES, ShowcasePersona } from '../data/showcaseProfiles';
-import { X, FileText, Upload, CheckCircle2, AlertCircle, Loader2, Sparkles, UserCheck } from 'lucide-react';
+import { applyMomiCoreWatermarkToImageFile, extractWatermarkedVideoPoster } from '../utils/watermark';
+import { MomiWatermarkOverlay } from './WatermarkedMedia';
+import {
+  X,
+  FileText,
+  Upload,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Sparkles,
+  ImagePlus,
+  Video as VideoIcon,
+} from 'lucide-react';
 
 interface CreateNoteModalProps {
   isOpen: boolean;
@@ -27,6 +39,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
   const [selectedCover, setSelectedCover] = useState(COVER_PRESETS[0].url);
   const [videoUrl, setVideoUrl] = useState('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
   const [videoDuration, setVideoDuration] = useState(600);
+  const [watermarkProcessing, setWatermarkProcessing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -37,6 +50,44 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
   const currentAuthorUsername = selectedPersona ? selectedPersona.username : currentUser.username;
   const currentAuthorAvatar = selectedPersona ? selectedPersona.avatar : currentUser.avatar;
   const currentAuthorId = selectedPersona ? `showcase_${selectedPersona.id}` : currentUser.id;
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setWatermarkProcessing(true);
+    try {
+      const watermarked = await applyMomiCoreWatermarkToImageFile(file, 'media');
+      setSelectedCover(watermarked);
+      setSuccessMsg('Photo uploaded & automatically stamped with © MomiCore watermark.');
+      setTimeout(() => setSuccessMsg(''), 2500);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to apply MomiCore watermark to photo.');
+    } finally {
+      setWatermarkProcessing(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    setWatermarkProcessing(true);
+    try {
+      const { videoUrl: processedUrl, posterDataUrl, durationSeconds } = await extractWatermarkedVideoPoster(file);
+      setVideoUrl(processedUrl);
+      setSelectedCover(posterDataUrl);
+      setVideoDuration(durationSeconds);
+      setSuccessMsg('Video loaded with automated MomiCore watermark overlay & watermarked cover frame.');
+      setTimeout(() => setSuccessMsg(''), 3000);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not process the selected video file.');
+    } finally {
+      setWatermarkProcessing(false);
+      e.target.value = '';
+    }
+  };
 
   const handlePublishNote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,7 +108,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
         tags: tags.split(' ').filter(t => t.startsWith('#')),
       });
 
-      setSuccessMsg(`Note published as @${currentAuthorUsername}!`);
+      setSuccessMsg(`Note published as @${currentAuthorUsername} with MomiCore watermark!`);
       setTitle('');
       setContent('');
       await onNoteCreated();
@@ -92,7 +143,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
         duration: videoDuration,
       });
 
-      setSuccessMsg(`Long video published as @${currentAuthorUsername}!`);
+      setSuccessMsg(`Long video published as @${currentAuthorUsername} with MomiCore watermark!`);
       setTitle('');
       setContent('');
       await onNoteCreated();
@@ -215,7 +266,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
               tab === 'drafts' ? 'momi-btn-primary' : 'momi-muted hover:opacity-90'
             }`}
           >
-            Pipeline Info
+            Watermark &amp; Pipeline
           </button>
         </div>
 
@@ -265,13 +316,37 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
                 type="text"
                 value={tags}
                 onChange={e => setTags(e.target.value)}
-                placeholder="#Fashion #Aesthetic #Momi"
+                placeholder="#Fashion #Aesthetic #MomiCore"
                 className="w-full momi-input rounded-xl px-4 py-2 text-sm"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium momi-muted mb-2">Cover Artwork</label>
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-medium momi-muted">
+                  Cover Photo <span className="momi-gold">(Auto MomiCore Watermark)</span>
+                </label>
+                <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1.5">
+                  {watermarkProcessing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="w-3.5 h-3.5" />
+                  )}
+                  <span>Upload Photo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handlePhotoUpload}
+                  />
+                </label>
+              </div>
+
+              <div className="relative h-36 w-full rounded-xl overflow-hidden border momi-border bg-black">
+                <img src={selectedCover} alt="Selected Cover" className="w-full h-full object-cover" />
+                <MomiWatermarkOverlay variant="media" />
+              </div>
+
               <div className="grid grid-cols-4 gap-2">
                 {COVER_PRESETS.map(preset => (
                   <button
@@ -290,7 +365,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || watermarkProcessing}
               className="w-full min-h-[44px] py-3 momi-btn-primary font-semibold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 text-xs tracking-wide"
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -304,8 +379,10 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
             <div className="p-4 momi-surface-elevated rounded-xl flex items-start gap-3">
               <Upload className="w-5 h-5 momi-gold shrink-0 mt-0.5" />
               <div className="text-xs">
-                <p className="font-semibold momi-text mb-1">Cinema Broadcast Pipeline (Up to 30 Mins)</p>
-                <p className="momi-muted">Long videos are stored in Supabase and queued for approval.</p>
+                <p className="font-semibold momi-text mb-1">Cinema Broadcast Pipeline (Auto Watermarked)</p>
+                <p className="momi-muted">
+                  All uploaded videos &amp; thumbnails automatically carry the protected MomiCore watermark.
+                </p>
               </div>
             </div>
 
@@ -321,10 +398,26 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium momi-muted mb-1">Video URL (MP4 / HTTPS)</label>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-medium momi-muted">Video File or MP4 URL</label>
+                <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1.5">
+                  {watermarkProcessing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <VideoIcon className="w-3.5 h-3.5" />
+                  )}
+                  <span>Upload Video File</span>
+                  <input
+                    type="file"
+                    accept="video/*"
+                    className="hidden"
+                    onChange={handleVideoFileUpload}
+                  />
+                </label>
+              </div>
               <input
-                type="url"
+                type="text"
                 required
                 value={videoUrl}
                 onChange={e => setVideoUrl(e.target.value)}
@@ -361,7 +454,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || watermarkProcessing}
               className="w-full min-h-[44px] py-3 momi-btn-primary font-semibold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 text-xs tracking-wide"
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -373,9 +466,9 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
         {tab === 'drafts' && (
           <div className="space-y-4 py-6 text-center">
             <FileText className="w-12 h-12 momi-gold mx-auto mb-2 opacity-75" />
-            <h4 className="font-display font-bold text-sm momi-text">Direct Supabase Persistence</h4>
+            <h4 className="font-display font-bold text-sm momi-text">Automated MomiCore Watermark &amp; Persistence</h4>
             <p className="text-xs momi-muted max-w-xs mx-auto leading-relaxed">
-              All published notes and cinema broadcasts persist directly in Supabase with Row-Level Security.
+              Every uploaded photo, channel art, DP, and video is automatically protected with the MomiCore watermark and stored in Supabase.
             </p>
           </div>
         )}

@@ -2,7 +2,10 @@ import React, { useState, useRef, useMemo } from 'react';
 import { Note, Product, User } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { getStarterShowcaseNotes } from '../data/showcaseProfiles';
+import { FEATURES } from '../config/features';
 import { AdsterraNativeBanner } from './AdsterraNativeBanner';
+import { MomiWatermarkOverlay } from './WatermarkedMedia';
+import { VerifiedBadge } from './VerifiedBadge';
 import {
   Heart,
   Search,
@@ -196,13 +199,13 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search atelier, notes & tags..."
+            placeholder={FEATURES.MARKET_ENABLED ? 'Search atelier, notes & tags...' : 'Search notes & tags...'}
             className="w-full momi-input rounded-xl pl-10 pr-4 py-2.5 text-xs"
           />
         </div>
       </div>
 
-      {cartNotice && (
+      {FEATURES.MARKET_ENABLED && cartNotice && (
         <div
           className={`p-3.5 rounded-xl flex items-center gap-2 text-xs font-medium border ${
             cartNotice.type === 'error'
@@ -216,6 +219,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
       )}
 
       {/* Supabase Live Products Section */}
+      {FEATURES.MARKET_ENABLED && (
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -328,6 +332,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {subTab === 'nearby' && (
         <div className="p-3.5 momi-surface rounded-xl flex items-center gap-3 text-xs momi-text">
@@ -363,7 +368,9 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
               Sign In to MomiCore
             </h3>
             <p className="text-xs momi-muted max-w-md mx-auto leading-relaxed">
-              The storefront is open for browsing. Sign in to unlock private creator dispatches, your PKR wallet ledger, and video channels.
+              {FEATURES.MARKET_ENABLED
+                ? 'The storefront is open for browsing. Sign in to unlock private creator dispatches, your PKR wallet ledger, and video channels.'
+                : 'Sign in to unlock creator dispatches, likes, comments, and video channels.'}
             </p>
             <button
               onClick={onRequireAuth}
@@ -405,13 +412,16 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                 >
                   <div className={`relative w-full ${isTall ? 'h-64 md:h-80' : 'h-48 md:h-60'} bg-black overflow-hidden`}>
                     {isVideo && playingVideoId === note.id ? (
-                      <video
-                        src={note.videoUrl}
-                        autoPlay
-                        controls
-                        className="w-full h-full object-cover"
-                        onEnded={() => setPlayingVideoId(null)}
-                      />
+                      <>
+                        <video
+                          src={note.videoUrl}
+                          autoPlay
+                          controls
+                          className="w-full h-full object-cover"
+                          onEnded={() => setPlayingVideoId(null)}
+                        />
+                        <MomiWatermarkOverlay variant="video" />
+                      </>
                     ) : (
                       <>
                         <img
@@ -420,9 +430,10 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                           referrerPolicy="no-referrer"
                         />
+                        <MomiWatermarkOverlay variant="compact" />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent" />
                         {isVideo && (
-                          <div className="absolute inset-0 flex items-center justify-center">
+                          <div className="absolute inset-0 z-20 flex items-center justify-center">
                             <button
                               onClick={e => {
                                 e.stopPropagation();
@@ -444,9 +455,10 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                     </h4>
 
                     <div className="flex items-center justify-between pt-2.5 border-t momi-border mt-auto">
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <img src={note.author.avatar} alt={note.author.name} className="w-5 h-5 rounded-full object-cover shrink-0" />
                         <span className="text-[11px] momi-muted truncate">{note.author.name}</span>
+                        {note.author.isVerified && <VerifiedBadge isVerified mode="icon" />}
                       </div>
 
                       <button
@@ -468,7 +480,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
       <AdsterraNativeBanner />
 
       {/* Product Detail Modal */}
-      {activeProduct && (
+      {FEATURES.MARKET_ENABLED && activeProduct && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
           <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-5 sm:p-6">
             <button

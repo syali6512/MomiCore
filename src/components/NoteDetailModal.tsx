@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Note, User, NoteComment } from '../types';
 import { supabaseService } from '../services/supabaseService';
+import { MomiWatermarkOverlay } from './WatermarkedMedia';
+import { VerifiedBadge } from './VerifiedBadge';
 import { X, Heart, Bookmark, MessageCircle, Send, Share2, Check, Loader2, AlertCircle } from 'lucide-react';
 
 interface NoteDetailModalProps {
@@ -108,17 +110,23 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
           <X className="w-5 h-5" />
         </button>
 
-        {/* Left: Media Gallery */}
+        {/* Left: Media Gallery (Auto Watermarked) */}
         <div className="w-full h-52 sm:h-72 md:h-full md:w-3/5 bg-black flex items-center justify-center relative overflow-hidden shrink-0">
           {currentNote.images && currentNote.images.length > 0 ? (
-            <img
-              src={currentNote.images[0]}
-              alt={currentNote.title}
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
+            <>
+              <img
+                src={currentNote.images[0]}
+                alt={currentNote.title}
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+              <MomiWatermarkOverlay variant="media" />
+            </>
           ) : currentNote.videoUrl ? (
-            <video src={currentNote.videoUrl} controls autoPlay className="w-full h-full object-contain" />
+            <>
+              <video src={currentNote.videoUrl} controls autoPlay className="w-full h-full object-contain" />
+              <MomiWatermarkOverlay variant="video" />
+            </>
           ) : (
             <div className="w-full h-full bg-zinc-950 flex items-center justify-center momi-muted">No Media</div>
           )}
@@ -132,7 +140,7 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
               <div className="min-w-0">
                 <div className="flex items-center gap-1 min-w-0">
                   <h4 className="font-semibold text-sm momi-text truncate">{currentNote.author.name}</h4>
-                  <span className="text-amber-400 font-bold text-xs" title="Verified Creator">✓</span>
+                  <VerifiedBadge isVerified={currentNote.author.isVerified ?? true} mode="icon" />
                 </div>
                 <p className="text-xs momi-muted font-mono-tabular truncate">@{currentNote.author.username}</p>
               </div>

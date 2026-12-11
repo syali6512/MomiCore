@@ -3,6 +3,7 @@ import { User, Note, Product } from './types';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { initAutoUpdate, AppUpdateInfo } from './lib/autoUpdate';
 import { supabaseService } from './services/supabaseService';
+import { FEATURES } from './config/features';
 import { HomeFeed } from './components/HomeFeed';
 import { AuthModal } from './components/AuthModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
@@ -34,6 +35,7 @@ import {
   X as CloseIcon,
   ShieldAlert,
   Sparkles,
+  Lock,
 } from 'lucide-react';
 
 export type ThemeMode = 'obsidian' | 'crimson_jade' | 'aurelian_emerald' | 'astral_nocturne' | 'ivory_marble';
@@ -144,7 +146,7 @@ export default function App() {
   }, [isThemeMenuOpen]);
 
   const loadProducts = useCallback(async () => {
-    if (!isSupabaseConfigured) {
+    if (!FEATURES.MARKET_ENABLED || !isSupabaseConfigured) {
       setProducts([]);
       setProductsLoading(false);
       setProductsError(null);
@@ -267,10 +269,11 @@ export default function App() {
       }, 600);
     };
 
-    const channel = supabase
-      .channel('momicore-live-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, scheduleRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, scheduleRefresh);
+    const channel = supabase.channel('momicore-live-sync');
+    if (FEATURES.MARKET_ENABLED) {
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, scheduleRefresh);
+    }
+    channel.on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, scheduleRefresh);
 
     if (currentUser?.id) {
       channel.on(
@@ -327,7 +330,7 @@ export default function App() {
                 MomiCore
               </span>
               <span className="text-[8px] sm:text-[9px] uppercase tracking-[0.14em] sm:tracking-[0.2em] momi-gold font-semibold mt-0.5 truncate">
-                Official Platform
+                Create · Broadcast · Connect
               </span>
             </div>
           </button>
@@ -397,8 +400,18 @@ export default function App() {
               {/* Wallet Credits / Unlimited Coins Badge */}
               <button
                 type="button"
-                onClick={() => setCurrentView(currentUser.isAdmin ? 'admin' : 'market')}
-                title={currentUser.isAdmin ? 'Master Administrator: Unlimited Platform Credits' : 'Open Wallet & Market'}
+                onClick={() =>
+                  setCurrentView(
+                    currentUser.isAdmin ? 'admin' : FEATURES.MARKET_ENABLED ? 'market' : 'profile'
+                  )
+                }
+                title={
+                  currentUser.isAdmin
+                    ? 'Master Administrator: Unlimited Platform Credits'
+                    : FEATURES.MARKET_ENABLED
+                    ? 'Open Wallet & Market'
+                    : 'Open Profile & Credits'
+                }
                 className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 momi-surface-elevated rounded-xl text-[11px] sm:text-xs font-semibold momi-gold whitespace-nowrap border momi-border hover:border-amber-500/50 transition-colors"
               >
                 {currentUser.isAdmin ? (
@@ -526,11 +539,11 @@ export default function App() {
               onRefresh={handleRefresh}
               onRequireAuth={() => setIsAuthOpen(true)}
               onOpenCreate={() => setIsCreateOpen(true)}
-              onNavigateMarket={() => setCurrentView('market')}
+              onNavigateMarket={FEATURES.MARKET_ENABLED ? () => setCurrentView('market') : undefined}
             />
           )}
 
-          {currentView === 'market' && (
+          {FEATURES.MARKET_ENABLED && currentView === 'market' && (
             <MarketView
               currentUser={currentUser}
               onUpdateUser={u => setCurrentUser(u)}
@@ -575,7 +588,11 @@ export default function App() {
       </main>
 
       {/* Bottom Navigation Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 w-full backdrop-blur-xl border-t grid grid-cols-6 items-center h-auto min-h-[4rem] pt-1 pb-[calc(env(safe-area-inset-bottom,0px)+0.35rem)] transition-colors momi-nav">
+      <nav
+        className={`fixed bottom-0 left-0 right-0 z-40 w-full backdrop-blur-xl border-t grid ${
+          FEATURES.MARKET_ENABLED ? 'grid-cols-6' : 'grid-cols-5'
+        } items-center h-auto min-h-[4rem] pt-1 pb-[calc(env(safe-area-inset-bottom,0px)+0.35rem)] transition-colors momi-nav`}
+      >
         <button
           onClick={() => setCurrentView('home')}
           className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
@@ -586,15 +603,17 @@ export default function App() {
           <span className="text-[10px] tracking-tight truncate max-w-full">Home</span>
         </button>
 
-        <button
-          onClick={() => setCurrentView('market')}
-          className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
-            currentView === 'market' ? 'momi-gold font-semibold' : 'opacity-70 hover:opacity-100'
-          }`}
-        >
-          <ShoppingBag className="w-[18px] h-[18px] mb-0.5" />
-          <span className="text-[10px] tracking-tight truncate max-w-full">Market</span>
-        </button>
+        {FEATURES.MARKET_ENABLED && (
+          <button
+            onClick={() => setCurrentView('market')}
+            className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
+              currentView === 'market' ? 'momi-gold font-semibold' : 'opacity-70 hover:opacity-100'
+            }`}
+          >
+            <ShoppingBag className="w-[18px] h-[18px] mb-0.5" />
+            <span className="text-[10px] tracking-tight truncate max-w-full">Market</span>
+          </button>
+        )}
 
         <button
           onClick={() => setCurrentView('videos')}
@@ -621,11 +640,16 @@ export default function App() {
 
         <button
           onClick={() => setCurrentView('messages')}
-          className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors ${
+          className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center transition-colors relative ${
             currentView === 'messages' ? 'momi-gold font-semibold' : 'opacity-70 hover:opacity-100'
           }`}
         >
-          <MessageCircle className="w-[18px] h-[18px] mb-0.5" />
+          <div className="relative">
+            <MessageCircle className="w-[18px] h-[18px] mb-0.5" />
+            {currentUser && !currentUser.isVerified && !currentUser.isAdmin && (
+              <Lock className="w-2.5 h-2.5 text-amber-400 absolute -top-1 -right-1.5" />
+            )}
+          </div>
           <span className="text-[10px] tracking-tight truncate max-w-full">Chat</span>
         </button>
 
@@ -667,7 +691,7 @@ export default function App() {
         currentUser={currentUser}
         onNavigate={view => {
           if (view === 'wallet' || view === 'cart' || view === 'orders') {
-            setCurrentView('market');
+            setCurrentView(FEATURES.MARKET_ENABLED ? 'market' : 'profile');
           } else if (view === 'history' || view === 'drafts') {
             setCurrentView('profile');
           } else if (view === 'creator_center' || view === 'videos') {

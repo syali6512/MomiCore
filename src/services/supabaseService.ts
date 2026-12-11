@@ -20,6 +20,30 @@ export function isOwnerEmail(email?: string | null): boolean {
   return clean === 'syali6512@gmail.com' || clean.startsWith('admin@') || clean === 'admin';
 }
 
+function getLocalProfileBanner(userId?: string): string | undefined {
+  if (!userId || typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem('momicore_profile_banners');
+    if (!raw) return undefined;
+    const map = JSON.parse(raw);
+    return map[userId] || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveLocalProfileBanner(userId: string, bannerUrl?: string): void {
+  if (!userId || !bannerUrl || typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem('momicore_profile_banners');
+    const map = raw ? JSON.parse(raw) : {};
+    map[userId] = bannerUrl;
+    window.localStorage.setItem('momicore_profile_banners', JSON.stringify(map));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
 function mapProfile(row: any, emailOrIndex?: string | number): User {
   const email = typeof emailOrIndex === 'string' ? emailOrIndex : undefined;
   const isOwner =
@@ -46,6 +70,10 @@ function mapProfile(row: any, emailOrIndex?: string | number): User {
     username: row.username,
     name: row.name,
     avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+    bannerUrl:
+      row.banner_url ||
+      getLocalProfileBanner(row.id) ||
+      '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
     bio: row.bio || (isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Creator ✨'),
     isAdmin,
     isOwner,
@@ -819,20 +847,67 @@ export const supabaseService = {
     return 999999999;
   },
 
-  async updateProfile(userId: string, updates: { name: string; bio: string; avatar: string }): Promise<User> {
-    const { data, error } = await supabase
+  async updateProfile(
+    userId: string,
+    updates: { name: string; bio: string; avatar: string; bannerUrl?: string }
+  ): Promise<User> {
+    if (updates.bannerUrl) {
+      saveLocalProfileBanner(userId, updates.bannerUrl.trim());
+    }
+
+    const basePayload = {
+      name: updates.name.trim(),
+      bio: updates.bio.trim(),
+      avatar: updates.avatar.trim(),
+    };
+
+    const fullPayload = updates.bannerUrl
+      ? { ...basePayload, banner_url: updates.bannerUrl.trim() }
+      : basePayload;
+
+    let { data, error } = await supabase
       .from('profiles')
-      .update({
-        name: updates.name.trim(),
-        bio: updates.bio.trim(),
-        avatar: updates.avatar.trim(),
-      })
+      .update(fullPayload)
       .eq('id', userId)
       .select()
       .single();
 
-    if (error) throw error;
-    return mapProfile(data);
+    if (error && updates.bannerUrl && String(error.message || '').toLowerCase().includes('banner_url')) {
+      const retry = await supabase
+        .from('profiles')
+        .update(basePayload)
+        .eq('id', userId)
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      const cached = this.getLocallyStoredUser();
+      if (cached && cached.id === userId) {
+        const merged = {
+          ...cached,
+          name: basePayload.name,
+          bio: basePayload.bio,
+          avatar: basePayload.avatar,
+          bannerUrl: updates.bannerUrl?.trim() || cached.bannerUrl,
+        };
+        this.saveLocallyStoredUser(merged);
+        return merged;
+      }
+      throw error;
+    }
+
+    const profile = mapProfile(data);
+    if (updates.bannerUrl && !profile.bannerUrl) {
+      profile.bannerUrl = updates.bannerUrl.trim();
+    }
+    const cached = this.getLocallyStoredUser();
+    if (cached && cached.id === userId) {
+      this.saveLocallyStoredUser({ ...cached, ...profile });
+    }
+    return profile;
   },
 
   async getAllUsersAdmin(): Promise<User[]> {
@@ -850,16 +925,48 @@ export const supabaseService = {
 
   async getChatContacts(): Promise<ChatProfile[]> {
     if (!isSupabaseConfigured) return [];
-    const { data, error } = await supabase.rpc('get_chat_contacts');
-    if (error) {
-      console.error('Error fetching chat contacts:', error.message);
+    let currentUid: string | null = null;
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      currentUid = authData.user?.id ?? null;
+    } catch {
+      currentUid = null;
+    }
+
+    // Only Verified Content Creators (or Admins) appear in Private Creator Chat
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id, username, name, avatar, is_verified, is_admin, badge_title, is_banned')
+      .eq('is_banned', false)
+      .or('is_verified.eq.true,is_admin.eq.true')
+      .order('created_at', { ascending: false });
+
+    if (!error && data) {
+      return data
+        .filter((row: any) => !currentUid || row.id !== currentUid)
+        .map((row: any) => ({
+          id: row.id,
+          username: row.username,
+          name: row.name,
+          avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+          isVerified: Boolean(row.is_verified || row.is_admin),
+          badgeTitle: row.badge_title || (row.is_admin ? 'Platform Master' : 'Verified Creator'),
+        }));
+    }
+
+    // Fallback to RPC if direct query is blocked
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('get_chat_contacts');
+    if (rpcErr) {
+      console.error('Error fetching chat contacts:', rpcErr.message);
       return [];
     }
-    return (data || []).map((row: any) => ({
+    return (rpcData || []).map((row: any) => ({
       id: row.id,
       username: row.username,
       name: row.name,
       avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+      isVerified: Boolean(row.is_verified ?? true),
+      badgeTitle: row.badge_title || 'Verified Creator',
     }));
   },
 
@@ -874,9 +981,44 @@ export const supabaseService = {
   async setAdminRole(userId: string, isAdmin: boolean): Promise<void> {
     const { error } = await supabase
       .from('profiles')
-      .update({ is_admin: isAdmin })
+      .update({ is_admin: isAdmin, ...(isAdmin ? { is_verified: true } : {}) })
       .eq('id', userId);
     if (error) throw error;
+  },
+
+  async setVerifiedStatus(userId: string, isVerified: boolean, badgeTitle?: string): Promise<void> {
+    const payload: Record<string, any> = { is_verified: isVerified };
+    if (badgeTitle !== undefined) {
+      payload.badge_title = isVerified ? badgeTitle.trim() || 'Verified Creator' : null;
+    }
+
+    let { error } = await supabase.from('profiles').update(payload).eq('id', userId);
+
+    if (error && badgeTitle !== undefined && String(error.message || '').toLowerCase().includes('badge_title')) {
+      const retry = await supabase.from('profiles').update({ is_verified: isVerified }).eq('id', userId);
+      error = retry.error;
+    }
+    if (error) throw error;
+
+    const cached = this.getLocallyStoredUser();
+    if (cached && cached.id === userId) {
+      cached.isVerified = isVerified;
+      if (badgeTitle !== undefined) cached.badgeTitle = badgeTitle;
+      this.saveLocallyStoredUser(cached);
+    }
+
+    try {
+      await supabase.from('notifications').insert({
+        user_id: userId,
+        type: 'system',
+        title: isVerified ? 'Verified Creator Badge Granted' : 'Verified Badge Revoked',
+        description: isVerified
+          ? 'An Administrator granted you the official MomiCore Verified Creator Badge. Private Creator Chat is now unlocked!'
+          : 'Your Verified Creator Badge was removed by an Administrator.',
+      });
+    } catch {
+      // Ignore notification insert errors if RLS blocks cross-user notification inserts
+    }
   },
 
   // ---------------- NOTES & INTERACTIONS ----------------
@@ -1062,6 +1204,27 @@ export const supabaseService = {
         avatar: channelData.avatar,
         banner_url: channelData.bannerUrl,
       })
+      .select()
+      .single();
+
+    if (error) throw error;
+    return mapChannel(data, false);
+  },
+
+  async updateChannelBranding(
+    channelId: string,
+    updates: { name?: string; description?: string; avatar?: string; bannerUrl?: string }
+  ): Promise<Channel> {
+    const payload: Record<string, any> = {};
+    if (updates.name !== undefined) payload.name = updates.name.trim();
+    if (updates.description !== undefined) payload.description = updates.description.trim();
+    if (updates.avatar !== undefined) payload.avatar = updates.avatar.trim();
+    if (updates.bannerUrl !== undefined) payload.banner_url = updates.bannerUrl.trim();
+
+    const { data, error } = await supabase
+      .from('channels')
+      .update(payload)
+      .eq('id', channelId)
       .select()
       .single();
 
@@ -1323,6 +1486,9 @@ export const supabaseService = {
   },
 
   async sendMessage(sender: User, receiverId: string, text: string): Promise<Message> {
+    if (!sender.isVerified && !sender.isAdmin) {
+      throw new Error('Private Chat is restricted to Verified Content Creators with an official badge.');
+    }
     const { data, error } = await supabase
       .from('messages')
       .insert({

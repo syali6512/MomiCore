@@ -4,6 +4,7 @@ export interface User {
   username: string;
   name: string;
   avatar: string;
+  bannerUrl?: string;
   bio: string;
   isAdmin: boolean;
   isOwner?: boolean;
@@ -23,6 +24,7 @@ export interface Note {
     name: string;
     username: string;
     avatar: string;
+    isVerified?: boolean;
   };
   title: string;
   content: string;
@@ -59,6 +61,7 @@ export interface LongVideo {
     name: string;
     username: string;
     avatar: string;
+    isVerified?: boolean;
   };
   title: string;
   description: string;
@@ -148,4 +151,6 @@ export interface ChatProfile {
   username: string;
   name: string;
   avatar: string;
+  isVerified?: boolean;
+  badgeTitle?: string;
 }

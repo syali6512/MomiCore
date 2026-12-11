@@ -13,6 +13,8 @@ export interface ShowcasePersona {
   sampleTitle: string;
   sampleContent: string;
   sampleVideoUrl?: string;
+  isVerified?: boolean;
+  badgeTitle?: string;
 }
 
 export const SHOWCASE_PROFILES: ShowcasePersona[] = [
@@ -168,6 +170,7 @@ export function getStarterShowcaseNotes(): Note[] {
       name: p.name,
       username: p.username,
       avatar: p.avatar,
+      isVerified: p.isVerified ?? true,
     },
     title: p.sampleTitle,
     content: p.sampleContent,

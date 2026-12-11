@@ -60,7 +60,7 @@ export default defineConfig(({ mode }) => {
           id: '/',
           name: 'MomiCore',
           short_name: 'MomiCore',
-          description: 'MomiCore — Social notes, channels & long videos, and creator market.',
+          description: 'MomiCore — Social notes, channels & long videos.',
           theme_color: '#FF2442',
           background_color: '#000000',
           display: 'standalone',

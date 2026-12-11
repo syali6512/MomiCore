@@ -1,6 +1,8 @@
 import React from 'react';
 import { User } from '../types';
+import { FEATURES } from '../config/features';
 import { PWAInstallButton } from './PWAInstallButton';
+import { VerifiedBadge } from './VerifiedBadge';
 import {
   X,
   UserPlus,
@@ -38,9 +40,17 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
     { label: 'Creator Center', icon: Sparkles, view: 'creator_center' },
     { label: 'Drafts', icon: FileText, view: 'drafts' },
     { label: 'History', icon: History, view: 'history' },
-    { label: 'Orders', icon: ShoppingBag, view: 'orders' },
-    { label: 'Cart', icon: ShoppingCart, view: 'cart' },
-    { label: currentUser?.isAdmin ? 'Wallet (Unlimited Credits ∞)' : `Wallet (Coins: ${currentUser?.coins ?? 0})`, icon: Wallet, view: 'wallet' },
+    ...(FEATURES.MARKET_ENABLED
+      ? [
+          { label: 'Orders', icon: ShoppingBag, view: 'orders' },
+          { label: 'Cart', icon: ShoppingCart, view: 'cart' },
+          {
+            label: currentUser?.isAdmin ? 'Wallet (Unlimited Credits ∞)' : `Wallet (Coins: ${currentUser?.coins ?? 0})`,
+            icon: Wallet,
+            view: 'wallet',
+          },
+        ]
+      : []),
     { label: 'Community Guidelines', icon: ShieldCheck, view: 'guidelines' },
     { label: 'Scan QR Code', icon: QrCode, view: 'scan' },
     { label: 'Help & Feedback', icon: HelpCircle, view: 'help' },
@@ -57,7 +67,10 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
             <div className="flex items-center gap-3 min-w-0">
               <img src={currentUser.avatar} alt={currentUser.name} className="w-12 h-12 rounded-xl object-cover border momi-border-strong shrink-0" />
               <div className="min-w-0">
-                <h3 className="font-display font-bold text-sm truncate momi-text">{currentUser.name}</h3>
+                <div className="flex items-center gap-1 min-w-0">
+                  <h3 className="font-display font-bold text-sm truncate momi-text">{currentUser.name}</h3>
+                  <VerifiedBadge isVerified={currentUser.isVerified} isAdmin={currentUser.isAdmin} badgeTitle={currentUser.badgeTitle} mode="icon" />
+                </div>
                 <p className="text-xs momi-gold font-mono-tabular truncate">@{currentUser.username}</p>
               </div>
             </div>

@@ -33,6 +33,7 @@ export default defineConfig(({ mode }) => {
   const runNumber = Number(process.env.GITHUB_RUN_NUMBER || 1);
   const appVersionCode = Number.isFinite(runNumber) && runNumber > 0 ? runNumber : 1;
   const appVersion = (env.VITE_APP_VERSION || process.env.VITE_APP_VERSION || `1.0.${appVersionCode}`).trim();
+  const buildId = (env.VITE_APP_BUILD_ID || process.env.GITHUB_RUN_ID || String(Date.now())).trim();
   const rawAppUpdateUrl = (env.VITE_APP_UPDATE_URL || process.env.VITE_APP_UPDATE_URL || '').trim();
   const appUpdateUrl = rawAppUpdateUrl.startsWith('https://') ? rawAppUpdateUrl : '';
 
@@ -42,6 +43,7 @@ export default defineConfig(({ mode }) => {
       __SUPABASE_KEY__: JSON.stringify(resolvedSupabaseKey),
       __APP_VERSION__: JSON.stringify(appVersion),
       __APP_VERSION_CODE__: JSON.stringify(appVersionCode),
+      __APP_BUILD_ID__: JSON.stringify(buildId),
       __APP_UPDATE_URL__: JSON.stringify(appUpdateUrl),
     },
     plugins: [
@@ -54,13 +56,21 @@ export default defineConfig(({ mode }) => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          globIgnores: ['**/version.json', '**/sw.js', '**/workbox-*.js'],
+          navigateFallbackDenylist: [/^\/api\//, /\/version\.json/],
+          runtimeCaching: [
+            {
+              urlPattern: /\/version\.json.*/i,
+              handler: 'NetworkOnly',
+            },
+          ],
           ...(monetagSwUrl ? { importScripts: [monetagSwUrl] } : {}),
         },
         manifest: {
           id: '/',
           name: 'MomiCore',
           short_name: 'MomiCore',
-          description: 'MomiCore — Social notes, channels & long videos.',
+          description: 'MomiCore — Create · Broadcast · Connect. Social notes, channels & long videos.',
           theme_color: '#FF2442',
           background_color: '#000000',
           display: 'standalone',
@@ -107,6 +117,7 @@ export default defineConfig(({ mode }) => {
                 {
                   version: appVersion,
                   versionCode: appVersionCode,
+                  buildId,
                   builtAt: new Date().toISOString(),
                 },
                 null,

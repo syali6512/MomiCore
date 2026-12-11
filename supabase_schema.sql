@@ -1160,5 +1160,339 @@ values
   )
 on conflict (id) do nothing;
 
+-- ------------------------------------------------------------------------------
+-- 10. LIVE PASSKEY (WEBAUTHN) & QUICK PIN AUTHENTICATION
+-- ------------------------------------------------------------------------------
+create table if not exists public.user_pin_credentials (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  pin_hash text not null,
+  failed_attempts integer not null default 0,
+  locked_until timestamptz,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.user_pin_credentials enable row level security;
+-- Intentionally no public/user SELECT policy on user_pin_credentials so pin_hash stays server-side only.
+
+create table if not exists public.user_passkeys (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  credential_id text unique not null,
+  public_key_spki text not null,
+  device_label text not null default 'Biometric Passkey',
+  transports text[] not null default '{}',
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz
+);
+
+alter table public.user_passkeys enable row level security;
+
+drop policy if exists "Users view own passkeys" on public.user_passkeys;
+create policy "Users view own passkeys"
+  on public.user_passkeys for select
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users delete own passkeys" on public.user_passkeys;
+create policy "Users delete own passkeys"
+  on public.user_passkeys for delete
+  using (auth.uid() = user_id);
+
+-- Return caller security status (PIN existence + registered passkeys, never pin_hash)
+create or replace function public.get_my_security_status()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_pin_updated timestamptz;
+  v_passkeys jsonb;
+begin
+  if v_uid is null then
+    return jsonb_build_object('has_pin', false, 'pin_updated_at', null, 'passkeys', '[]'::jsonb);
+  end if;
+
+  select updated_at into v_pin_updated
+  from public.user_pin_credentials
+  where user_id = v_uid;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', k.id,
+        'credentialId', k.credential_id,
+        'deviceLabel', k.device_label,
+        'createdAt', k.created_at,
+        'lastUsedAt', k.last_used_at
+      )
+      order by k.created_at desc
+    ),
+    '[]'::jsonb
+  )
+  into v_passkeys
+  from public.user_passkeys k
+  where k.user_id = v_uid;
+
+  return jsonb_build_object(
+    'has_pin', v_pin_updated is not null,
+    'pin_updated_at', v_pin_updated,
+    'passkeys', v_passkeys
+  );
+end;
+$$;
+
+-- Set or update 4-6 digit Quick PIN using bcrypt
+create or replace function public.set_user_pin(p_pin text)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_clean_pin text := trim(coalesce(p_pin, ''));
+begin
+  if v_uid is null then
+    raise exception 'Please sign in with your account first to set a PIN.';
+  end if;
+
+  if v_clean_pin !~ '^\d{4,6}$' then
+    raise exception 'PIN must be 4 to 6 numeric digits.';
+  end if;
+
+  insert into public.user_pin_credentials (user_id, pin_hash, failed_attempts, locked_until, updated_at)
+  values (v_uid, crypt(v_clean_pin, gen_salt('bf', 10)), 0, null, now())
+  on conflict (user_id) do update set
+    pin_hash = excluded.pin_hash,
+    failed_attempts = 0,
+    locked_until = null,
+    updated_at = now();
+end;
+$$;
+
+-- Remove Quick PIN
+create or replace function public.remove_user_pin()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.';
+  end if;
+  delete from public.user_pin_credentials where user_id = auth.uid();
+end;
+$$;
+
+-- Live PIN login verification with brute-force lockout protection
+create or replace function public.verify_user_pin(p_identifier text, p_pin text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions, auth
+as $$
+declare
+  v_ident text := lower(trim(coalesce(p_identifier, '')));
+  v_pin text := trim(coalesce(p_pin, ''));
+  v_profile public.profiles;
+  v_email text;
+  v_cred public.user_pin_credentials;
+  v_attempts integer;
+begin
+  if v_ident = '' then
+    raise exception 'Enter your email or username.';
+  end if;
+  if v_pin !~ '^\d{4,6}$' then
+    raise exception 'PIN must be 4 to 6 digits.';
+  end if;
+
+  select p.*, u.email
+  into v_profile
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  where lower(u.email) = v_ident or lower(p.username) = v_ident
+  limit 1;
+
+  if v_profile.id is null then
+    raise exception 'Invalid account or PIN.';
+  end if;
+
+  select u.email into v_email from auth.users u where u.id = v_profile.id;
+
+  if v_profile.is_banned then
+    raise exception 'This account has been suspended by an administrator.';
+  end if;
+
+  select * into v_cred
+  from public.user_pin_credentials
+  where user_id = v_profile.id
+  for update;
+
+  if v_cred.user_id is null then
+    raise exception 'No Quick PIN is configured for this account yet. Sign in with password or passkey first.';
+  end if;
+
+  if v_cred.locked_until is not null and v_cred.locked_until > now() then
+    raise exception 'PIN temporarily locked after repeated wrong attempts. Try again in a few minutes.';
+  end if;
+
+  if crypt(v_pin, v_cred.pin_hash) <> v_cred.pin_hash then
+    v_attempts := coalesce(v_cred.failed_attempts, 0) + 1;
+    update public.user_pin_credentials
+    set
+      failed_attempts = v_attempts,
+      locked_until = case when v_attempts >= 5 then now() + interval '5 minutes' else null end
+    where user_id = v_profile.id;
+    raise exception 'Invalid account or PIN.';
+  end if;
+
+  update public.user_pin_credentials
+  set failed_attempts = 0, locked_until = null
+  where user_id = v_profile.id;
+
+  return jsonb_build_object(
+    'profile', to_jsonb(v_profile),
+    'email', v_email
+  );
+end;
+$$;
+
+-- Register a WebAuthn Passkey for the signed-in account
+create or replace function public.register_user_passkey(
+  p_credential_id text,
+  p_public_key_spki text,
+  p_device_label text default 'Biometric Passkey',
+  p_transports text[] default '{}'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_id uuid;
+begin
+  if v_uid is null then
+    raise exception 'Please sign in with your account first to register a passkey.';
+  end if;
+
+  if trim(coalesce(p_credential_id, '')) = '' or trim(coalesce(p_public_key_spki, '')) = '' then
+    raise exception 'Invalid passkey credential payload.';
+  end if;
+
+  insert into public.user_passkeys (user_id, credential_id, public_key_spki, device_label, transports)
+  values (
+    v_uid,
+    trim(p_credential_id),
+    trim(p_public_key_spki),
+    coalesce(nullif(trim(p_device_label), ''), 'Biometric Passkey'),
+    coalesce(p_transports, '{}')
+  )
+  on conflict (credential_id) do update set
+    public_key_spki = excluded.public_key_spki,
+    device_label = excluded.device_label,
+    transports = excluded.transports
+  returning id into v_id;
+
+  return v_id;
+end;
+$$;
+
+-- Delete one of caller's Passkeys
+create or replace function public.delete_user_passkey(p_passkey_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.';
+  end if;
+  delete from public.user_passkeys where id = p_passkey_id and user_id = auth.uid();
+end;
+$$;
+
+-- Generate server-side WebAuthn challenge + optional credential filter
+create or replace function public.get_passkey_options_for_identifier(p_identifier text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions, auth
+as $$
+declare
+  v_ident text := lower(trim(coalesce(p_identifier, '')));
+  v_challenge text;
+  v_cred_ids text[] := '{}';
+begin
+  v_challenge := replace(replace(replace(encode(gen_random_bytes(32), 'base64'), '+', '-'), '/', '_'), '=', '');
+
+  if v_ident <> '' then
+    select coalesce(array_agg(k.credential_id), '{}')
+    into v_cred_ids
+    from public.user_passkeys k
+    join public.profiles p on p.id = k.user_id
+    join auth.users u on u.id = k.user_id
+    where lower(u.email) = v_ident or lower(p.username) = v_ident;
+  end if;
+
+  return jsonb_build_object(
+    'challenge', v_challenge,
+    'credential_ids', v_cred_ids
+  );
+end;
+$$;
+
+-- Verify live WebAuthn Passkey credential & return public key for assertion check
+create or replace function public.verify_user_passkey(p_credential_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  v_key public.user_passkeys;
+  v_profile public.profiles;
+  v_email text;
+begin
+  select * into v_key
+  from public.user_passkeys
+  where credential_id = trim(coalesce(p_credential_id, ''))
+  limit 1;
+
+  if v_key.id is null then
+    raise exception 'Passkey not recognized. Register a passkey in Settings or sign in with password/PIN.';
+  end if;
+
+  select * into v_profile from public.profiles where id = v_key.user_id;
+  select u.email into v_email from auth.users u where u.id = v_key.user_id;
+
+  if v_profile.id is null or v_profile.is_banned then
+    raise exception 'Account is unavailable or suspended.';
+  end if;
+
+  update public.user_passkeys set last_used_at = now() where id = v_key.id;
+
+  return jsonb_build_object(
+    'profile', to_jsonb(v_profile),
+    'email', v_email,
+    'public_key_spki', v_key.public_key_spki
+  );
+end;
+$$;
+
+grant execute on function public.get_my_security_status() to authenticated;
+grant execute on function public.set_user_pin(text) to authenticated;
+grant execute on function public.remove_user_pin() to authenticated;
+grant execute on function public.register_user_passkey(text, text, text, text[]) to authenticated;
+grant execute on function public.delete_user_passkey(uuid) to authenticated;
+grant execute on function public.verify_user_pin(text, text) to anon, authenticated;
+grant execute on function public.get_passkey_options_for_identifier(text) to anon, authenticated;
+grant execute on function public.verify_user_passkey(text) to anon, authenticated;
+
 -- Refresh PostgREST API schema cache immediately
 notify pgrst, 'reload schema';

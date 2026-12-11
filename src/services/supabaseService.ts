@@ -12,7 +12,17 @@ import {
   EasypaisaDeposit,
   NoteComment,
   ChatProfile,
+  PasskeyCredentialInfo,
+  SecurityStatus,
 } from '../types';
+import {
+  createDevicePasskeyCredential,
+  getDefaultDeviceLabel,
+  isWebAuthnSupported,
+  normalizeWebAuthnError,
+  requestPasskeyAssertion,
+  verifyWebAuthnAssertionSignature,
+} from '../lib/webauthn';
 
 export function isOwnerEmail(email?: string | null): boolean {
   if (!email) return false;
@@ -1545,6 +1555,313 @@ export const supabaseService = {
 
   async markNotificationRead(notificationId: string): Promise<void> {
     await supabase.from('notifications').update({ read: true }).eq('id', notificationId);
+  },
+
+  // ---------------- LIVE PASSKEY & QUICK PIN SECURITY ----------------
+  async getSecurityStatus(): Promise<SecurityStatus> {
+    if (!isSupabaseConfigured) {
+      return { hasPin: false, pinUpdatedAt: null, passkeys: [] };
+    }
+
+    let hasPin = false;
+    let pinUpdatedAt: string | null = null;
+    let passkeys: PasskeyCredentialInfo[] = [];
+
+    try {
+      const { data, error } = await supabase.rpc('get_my_security_status');
+      if (!error && data) {
+        hasPin = Boolean(data.has_pin);
+        pinUpdatedAt = data.pin_updated_at || null;
+        if (Array.isArray(data.passkeys)) {
+          passkeys = data.passkeys.map((k: any) => ({
+            id: String(k.id),
+            credentialId: String(k.credentialId || k.credential_id || ''),
+            deviceLabel: String(k.deviceLabel || k.device_label || 'Biometric Passkey'),
+            createdAt: String(k.createdAt || k.created_at || new Date().toISOString()),
+            lastUsedAt: k.lastUsedAt || k.last_used_at || null,
+          }));
+        }
+      }
+    } catch {
+      // Schema not applied yet or unauthenticated
+    }
+
+    // Merge Supabase native passkeys if enabled on project
+    try {
+      const passkeyApi = (supabase.auth as unknown as {
+        passkey?: {
+          listPasskeys?: () => Promise<{ data?: { passkeys?: any[] } | null; error?: any }>;
+        };
+      }).passkey;
+      if (passkeyApi?.listPasskeys) {
+        const { data: nativeData, error: nativeErr } = await passkeyApi.listPasskeys();
+        if (!nativeErr && Array.isArray(nativeData?.passkeys)) {
+          const existingIds = new Set(passkeys.map(p => p.credentialId));
+          for (const nk of nativeData.passkeys) {
+            const credId = String(nk.credential_id || nk.id);
+            if (!existingIds.has(credId)) {
+              passkeys.push({
+                id: String(nk.id),
+                credentialId: credId,
+                deviceLabel: String(nk.friendly_name || 'Supabase Passkey'),
+                createdAt: String(nk.created_at || new Date().toISOString()),
+                lastUsedAt: nk.last_used_at || null,
+              });
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore if native passkeys not enabled
+    }
+
+    return { hasPin, pinUpdatedAt, passkeys };
+  },
+
+  async setUserPin(pin: string): Promise<void> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase is not configured yet.');
+    }
+    const cleanPin = pin.trim();
+    if (!/^\d{4,6}$/.test(cleanPin)) {
+      throw new Error('PIN must be 4 to 6 numeric digits.');
+    }
+    const { data: authData } = await supabase.auth.getUser();
+    if (!authData?.user) {
+      throw new Error('Please sign in with your email and password (or Magic Code) first before setting a PIN.');
+    }
+    const { error } = await supabase.rpc('set_user_pin', { p_pin: cleanPin });
+    if (error) {
+      if (/could not find the function|schema cache/i.test(error.message)) {
+        throw new Error('Run the latest supabase_schema.sql in your Supabase SQL Editor to enable live PIN authentication.');
+      }
+      throw new Error(error.message || 'Could not save PIN.');
+    }
+  },
+
+  async removeUserPin(): Promise<void> {
+    if (!isSupabaseConfigured) return;
+    const { error } = await supabase.rpc('remove_user_pin');
+    if (error) throw new Error(error.message || 'Could not remove PIN.');
+  },
+
+  async signInWithPin(identifier: string, pin: string): Promise<User> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Authentication service is not configured yet.');
+    }
+    const cleanIdent = identifier.trim();
+    const cleanPin = pin.trim();
+    if (!cleanIdent) {
+      throw new Error('Please enter your email or username.');
+    }
+    if (!/^\d{4,6}$/.test(cleanPin)) {
+      throw new Error('PIN must be 4 to 6 numeric digits.');
+    }
+
+    const { data, error } = await supabase.rpc('verify_user_pin', {
+      p_identifier: cleanIdent,
+      p_pin: cleanPin,
+    });
+
+    if (error) {
+      if (/could not find the function|schema cache/i.test(error.message)) {
+        throw new Error('Run the latest supabase_schema.sql in your Supabase SQL Editor to enable live PIN sign-in.');
+      }
+      throw new Error(error.message || 'Invalid account or PIN.');
+    }
+
+    const row = data?.profile;
+    const email = typeof data?.email === 'string' ? data.email : undefined;
+    if (!row || !row.id) {
+      throw new Error('Invalid account or PIN.');
+    }
+
+    const profile = mapProfile(row, email);
+    if (profile.isBanned) {
+      throw new Error('This account has been suspended by an administrator.');
+    }
+
+    this.saveLocallyStoredUser(profile);
+    return profile;
+  },
+
+  async registerPasskey(deviceLabel?: string): Promise<PasskeyCredentialInfo> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Supabase is not configured yet.');
+    }
+    if (!isWebAuthnSupported()) {
+      throw new Error('This browser or device does not support WebAuthn passkeys.');
+    }
+
+    const { data: authData } = await supabase.auth.getUser();
+    const authUser = authData?.user;
+    if (!authUser) {
+      throw new Error('Please sign in with your email and password first before registering a passkey.');
+    }
+
+    const profile = await this.getCurrentProfile();
+    const label = (deviceLabel || '').trim() || getDefaultDeviceLabel();
+
+    // 1. Try Supabase Native Passkey endpoint first (if enabled in Supabase Dashboard)
+    const passkeyApi = (supabase.auth as unknown as {
+      passkey?: {
+        registerPasskey?: (opts?: { friendlyName?: string }) => Promise<{ data?: any; error?: any }>;
+      };
+    }).passkey;
+
+    if (passkeyApi?.registerPasskey) {
+      const { data: nativeData, error: nativeErr } = await passkeyApi.registerPasskey({ friendlyName: label });
+      if (!nativeErr && nativeData) {
+        return {
+          id: String(nativeData.id || Date.now()),
+          credentialId: String(nativeData.credential_id || nativeData.id || ''),
+          deviceLabel: label,
+          createdAt: String(nativeData.created_at || new Date().toISOString()),
+          lastUsedAt: null,
+        };
+      }
+      // If user explicitly cancelled or iframe blocked, propagate that immediately
+      const errName = nativeErr?.name || '';
+      const errMsg = String(nativeErr?.message || '');
+      if (errName === 'NotAllowedError' || /cancelled|permissions policy|iframe/i.test(errMsg)) {
+        throw normalizeWebAuthnError(nativeErr);
+      }
+      // Otherwise fall through to live WebAuthn + user_passkeys RPC when GoTrue passkeys aren't toggled on
+    }
+
+    // 2. Live WebAuthn credential creation + Supabase user_passkeys registration
+    const cred = await createDevicePasskeyCredential({
+      userId: authUser.id,
+      username: profile?.username || authUser.email || 'momicore_user',
+      displayName: profile?.name || profile?.username || 'MomiCore Creator',
+    });
+
+    const { data: passkeyId, error: rpcErr } = await supabase.rpc('register_user_passkey', {
+      p_credential_id: cred.credentialId,
+      p_public_key_spki: cred.publicKeySpki,
+      p_device_label: label,
+      p_transports: cred.transports,
+    });
+
+    if (rpcErr) {
+      if (/could not find the function|schema cache/i.test(rpcErr.message)) {
+        throw new Error('Run the latest supabase_schema.sql in your Supabase SQL Editor to enable live Passkey registration.');
+      }
+      throw new Error(rpcErr.message || 'Could not save passkey to Supabase.');
+    }
+
+    return {
+      id: String(passkeyId || Date.now()),
+      credentialId: cred.credentialId,
+      deviceLabel: label,
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+    };
+  },
+
+  async removePasskey(passkeyId: string): Promise<void> {
+    if (!isSupabaseConfigured) return;
+
+    const passkeyApi = (supabase.auth as unknown as {
+      passkey?: {
+        deletePasskey?: (params: { passkeyId: string }) => Promise<{ error?: any }>;
+      };
+    }).passkey;
+
+    if (passkeyApi?.deletePasskey) {
+      await passkeyApi.deletePasskey({ passkeyId }).catch(() => {});
+    }
+
+    const { error } = await supabase.rpc('delete_user_passkey', { p_passkey_id: passkeyId });
+    if (error) {
+      throw new Error(error.message || 'Failed to remove passkey.');
+    }
+  },
+
+  async signInWithPasskey(identifier?: string): Promise<User> {
+    if (!isSupabaseConfigured) {
+      throw new Error('Authentication service is not configured yet.');
+    }
+    if (!isWebAuthnSupported()) {
+      throw new Error('Passkeys are not supported in this browser. Try PIN or Email sign-in.');
+    }
+
+    // 1. Try Supabase Native Passkey sign-in first
+    const passkeyApi = (supabase.auth as unknown as {
+      passkey?: {
+        signInWithPasskey?: () => Promise<{ data?: any; error?: any }>;
+      };
+    }).passkey;
+
+    if (passkeyApi?.signInWithPasskey) {
+      const { data: nativeData, error: nativeErr } = await passkeyApi.signInWithPasskey();
+      if (!nativeErr && nativeData?.user) {
+        const profile = await this.getCurrentProfile();
+        if (profile) {
+          if (profile.isBanned) {
+            await this.signOut();
+            throw new Error('This account has been suspended by an administrator.');
+          }
+          this.saveLocallyStoredUser(profile);
+          return profile;
+        }
+      }
+      const errName = nativeErr?.name || '';
+      const errMsg = String(nativeErr?.message || '');
+      if (errName === 'NotAllowedError' || /cancelled|permissions policy|iframe/i.test(errMsg)) {
+        throw normalizeWebAuthnError(nativeErr);
+      }
+    }
+
+    // 2. Live WebAuthn challenge + cryptographic assertion verified against Supabase user_passkeys
+    const { data: optData, error: optErr } = await supabase.rpc('get_passkey_options_for_identifier', {
+      p_identifier: identifier?.trim() || null,
+    });
+
+    if (optErr || !optData?.challenge) {
+      if (optErr && /could not find the function|schema cache/i.test(optErr.message)) {
+        throw new Error('Run the latest supabase_schema.sql in your Supabase SQL Editor to enable live Passkey sign-in.');
+      }
+      throw new Error(optErr?.message || 'Could not start passkey sign-in.');
+    }
+
+    const challenge = String(optData.challenge);
+    const allowCredentialIds = Array.isArray(optData.credential_ids)
+      ? optData.credential_ids.map((x: unknown) => String(x)).filter(Boolean)
+      : undefined;
+
+    const assertion = await requestPasskeyAssertion({
+      challengeBase64Url: challenge,
+      allowCredentialIds,
+    });
+
+    const { data: verified, error: verifyErr } = await supabase.rpc('verify_user_passkey', {
+      p_credential_id: assertion.credentialId,
+    });
+
+    if (verifyErr || !verified?.profile) {
+      throw new Error(verifyErr?.message || 'Passkey not recognized for any MomiCore account.');
+    }
+
+    const isCryptoValid = await verifyWebAuthnAssertionSignature({
+      expectedChallenge: challenge,
+      storedPublicKeySpki: String(verified.public_key_spki || ''),
+      authenticatorData: assertion.authenticatorData,
+      clientDataJSON: assertion.clientDataJSON,
+      signature: assertion.signature,
+    });
+
+    if (!isCryptoValid) {
+      throw new Error('Passkey cryptographic signature verification failed.');
+    }
+
+    const profile = mapProfile(verified.profile, typeof verified.email === 'string' ? verified.email : undefined);
+    if (profile.isBanned) {
+      throw new Error('This account has been suspended by an administrator.');
+    }
+
+    this.saveLocallyStoredUser(profile);
+    return profile;
   },
 };
 

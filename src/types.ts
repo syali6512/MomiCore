@@ -155,3 +155,17 @@ export interface ChatProfile {
   isAdmin?: boolean;
   badgeTitle?: string;
 }
+
+export interface PasskeyCredentialInfo {
+  id: string;
+  credentialId: string;
+  deviceLabel: string;
+  createdAt: string;
+  lastUsedAt?: string | null;
+}
+
+export interface SecurityStatus {
+  hasPin: boolean;
+  pinUpdatedAt?: string | null;
+  passkeys: PasskeyCredentialInfo[];
+}

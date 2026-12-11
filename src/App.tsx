@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense, useRef } from 'react';
 import { User, Note, Product } from './types';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
-import { initAutoUpdate, AppUpdateInfo } from './lib/autoUpdate';
+import { initAutoUpdate, applyAppUpdate, AppUpdateInfo } from './lib/autoUpdate';
 import { supabaseService } from './services/supabaseService';
 import { FEATURES } from './config/features';
 import { HomeFeed } from './components/HomeFeed';
@@ -497,15 +497,26 @@ export default function App() {
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <a
-                href={availableUpdate.downloadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[34px] px-3.5 py-1.5 momi-btn-primary text-xs font-semibold rounded-lg flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Update Now</span>
-              </a>
+              {availableUpdate.isWebUpdate ? (
+                <button
+                  type="button"
+                  onClick={() => void applyAppUpdate(availableUpdate.buildId)}
+                  className="min-h-[34px] px-3.5 py-1.5 momi-btn-primary text-xs font-semibold rounded-lg flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Update Now</span>
+                </button>
+              ) : (
+                <a
+                  href={availableUpdate.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[34px] px-3.5 py-1.5 momi-btn-primary text-xs font-semibold rounded-lg flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Update Now</span>
+                </a>
+              )}
               <button
                 type="button"
                 aria-label="Dismiss update banner"
@@ -582,7 +593,7 @@ export default function App() {
           )}
 
           {currentView === 'settings' && (
-            <SettingsView currentUser={currentUser} />
+            <SettingsView currentUser={currentUser} onRequireAuth={() => setIsAuthOpen(true)} />
           )}
         </Suspense>
       </main>

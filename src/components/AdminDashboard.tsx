@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { User, LongVideo, Transaction, EasypaisaDeposit } from '../types';
+import { User, LongVideo, Transaction, EasypaisaDeposit, Note } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { FEATURES } from '../config/features';
 import { SHOWCASE_PROFILES, ShowcasePersona } from '../data/showcaseProfiles';
 import { VerifiedBadge } from './VerifiedBadge';
+import { CountdownBanner } from './CountdownBanner';
 import {
   ShieldAlert,
   CheckCircle,
@@ -25,6 +26,9 @@ import {
   X,
   BadgeCheck,
   Lock,
+  Trash2,
+  Timer,
+  FileText,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -33,14 +37,19 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onRefresh }) => {
-  const [adminTab, setAdminTab] = useState<'audit_log' | 'deposits' | 'credits' | 'videos' | 'users' | 'showcase'>('audit_log');
+  const [adminTab, setAdminTab] = useState<'audit_log' | 'deposits' | 'credits' | 'videos' | 'notes' | 'countdown' | 'users' | 'showcase'>('audit_log');
   const [seedingAll, setSeedingAll] = useState(false);
   const [bulkInserting, setBulkInserting] = useState(false);
   const [longVideos, setLongVideos] = useState<LongVideo[]>([]);
+  const [allNotes, setAllNotes] = useState<Note[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [deposits, setDeposits] = useState<EasypaisaDeposit[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [confirmDeleteVideoId, setConfirmDeleteVideoId] = useState<string | null>(null);
+  const [deletingVideoId, setDeletingVideoId] = useState<string | null>(null);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
+  const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
 
   // Transaction filter & search
   const [auditFilter, setAuditFilter] = useState<'all' | 'deposit' | 'admin_grant' | 'market_purchase'>('all');
@@ -85,16 +94,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
     }
     setLoading(true);
     try {
-      const [vids, allUsers, deps, txs] = await Promise.all([
+      const [vids, allUsers, deps, txs, notesList] = await Promise.all([
         supabaseService.getLongVideos(),
         supabaseService.getAllUsersAdmin(),
         supabaseService.getDeposits(),
         supabaseService.getTransactions(),
+        supabaseService.getNotes(),
       ]);
       setLongVideos(vids);
       setUsers(allUsers);
       setDeposits(deps);
       setTransactions(txs);
+      setAllNotes(notesList);
       await onRefresh();
     } finally {
       setLoading(false);
@@ -165,6 +176,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
       showSuccess(`Long video ${status} successfully.`);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to update video status.');
+    }
+  };
+
+  const handleDeleteVideo = async (videoId: string) => {
+    setDeletingVideoId(videoId);
+    try {
+      await supabaseService.deleteLongVideo(videoId);
+      setConfirmDeleteVideoId(null);
+      await refreshAll();
+      showSuccess('Long video deleted permanently.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to delete video.');
+    } finally {
+      setDeletingVideoId(null);
+    }
+  };
+
+  const handleDeleteNote = async (noteId: string) => {
+    setDeletingNoteId(noteId);
+    try {
+      await supabaseService.deleteNote(noteId);
+      setConfirmDeleteNoteId(null);
+      await refreshAll();
+      showSuccess('Post deleted permanently.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to delete post.');
+    } finally {
+      setDeletingNoteId(null);
     }
   };
 
@@ -377,10 +416,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
       <div className="flex items-center gap-2 border-b momi-border pb-3 overflow-x-auto max-w-full">
         {[
           { id: 'audit_log', label: `Audit Ledger (${transactions.length})`, icon: History },
-          { id: 'showcase', label: `Showcase Profiles (${personas.length})`, icon: Users },
-          { id: 'deposits', label: `Deposits (${deposits.filter(d => d.status === 'pending').length} Pending)` },
+          { id: 'countdown', label: 'Countdown', icon: Timer },
+          { id: 'notes', label: `Posts (${allNotes.length})`, icon: FileText },
+          { id: 'videos', label: `Videos (${longVideos.length})` },
+          { id: 'showcase', label: `Showcase (${personas.length})`, icon: Users },
+          { id: 'deposits', label: `Deposits (${deposits.filter(d => d.status === 'pending').length})` },
           { id: 'credits', label: 'Grant Credits' },
-          { id: 'videos', label: `Long Videos (${longVideos.filter(v => v.status === 'pending').length})` },
           { id: 'users', label: `Accounts (${users.length})` },
         ].map(t => (
           <button
@@ -665,6 +706,84 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
             </div>
           )}
 
+          {adminTab === 'countdown' && (
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <h3 className="text-[10px] font-semibold momi-gold uppercase tracking-[0.2em]">Live Platform Countdown</h3>
+                <p className="text-xs momi-muted">
+                  Set or change the exact ending date &amp; time below. All users see updates live on the Home Feed.
+                </p>
+              </div>
+              <CountdownBanner currentUser={currentUser} />
+            </div>
+          )}
+
+          {adminTab === 'notes' && (
+            <div className="space-y-4">
+              <h3 className="text-[10px] font-semibold momi-gold uppercase tracking-[0.2em]">Published Posts &amp; Text Notes</h3>
+              {allNotes.length === 0 ? (
+                <p className="text-xs momi-muted py-8 text-center">No posts found.</p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {allNotes.map(note => {
+                    const isConfirming = confirmDeleteNoteId === note.id;
+                    const isDeleting = deletingNoteId === note.id;
+                    return (
+                      <div key={note.id} className="momi-card rounded-2xl p-4 flex flex-col justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                          <img
+                            src={note.images?.[0] || note.author.avatar}
+                            alt={note.title}
+                            className="w-14 h-14 rounded-xl object-cover shrink-0 border momi-border"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <h4 className="font-semibold text-sm momi-text truncate">{note.title}</h4>
+                            <p className="text-[11px] momi-gold font-mono-tabular truncate">
+                              @{note.author.username} · {new Date(note.createdAt).toLocaleDateString()}
+                            </p>
+                            <p className="text-xs momi-muted line-clamp-2 mt-1">{note.content}</p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-2.5 border-t momi-border">
+                          {isConfirming ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => handleDeleteNote(note.id)}
+                                className="min-h-[36px] px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white text-xs font-semibold rounded-xl flex items-center gap-1 disabled:opacity-50"
+                              >
+                                {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                <span>Confirm Delete</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteNoteId(null)}
+                                className="min-h-[36px] px-3 py-1.5 momi-btn-secondary text-xs font-semibold rounded-xl"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteNoteId(note.id)}
+                              className="min-h-[36px] px-3 py-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-red-400 text-xs font-semibold rounded-xl flex items-center gap-1.5"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete Post</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {adminTab === 'videos' && (
             <div className="space-y-4">
               <h3 className="text-[10px] font-semibold momi-gold uppercase tracking-[0.2em]">Long Video Submissions</h3>
@@ -672,34 +791,74 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                 <p className="text-xs momi-muted py-8 text-center">No long videos uploaded yet.</p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {longVideos.map(vid => (
-                    <div key={vid.id} className="momi-card rounded-2xl p-5 flex flex-col justify-between">
-                      <div>
-                        <p className={`text-[10px] uppercase tracking-[0.18em] font-semibold mb-1.5 ${vid.status === 'pending' ? 'momi-gold' : 'text-emerald-400'}`}>
-                          {vid.status}
-                        </p>
-                        <h4 className="font-semibold text-sm mb-1 momi-text">{vid.title}</h4>
-                        <p className="text-xs momi-muted mb-4">{vid.description}</p>
-                      </div>
-
-                      {vid.status === 'pending' && (
-                        <div className="flex gap-2 pt-3 border-t momi-border">
-                          <button
-                            onClick={() => handleApproveVideo(vid.id, 'approved')}
-                            className="min-h-[38px] px-4 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-xl flex items-center gap-1"
-                          >
-                            <CheckCircle className="w-3.5 h-3.5" /> Approve
-                          </button>
-                          <button
-                            onClick={() => handleApproveVideo(vid.id, 'rejected')}
-                            className="min-h-[38px] px-4 py-1.5 bg-red-700 hover:bg-red-600 text-white text-xs font-semibold rounded-xl flex items-center gap-1"
-                          >
-                            <XCircle className="w-3.5 h-3.5" /> Reject
-                          </button>
+                  {longVideos.map(vid => {
+                    const isConfirming = confirmDeleteVideoId === vid.id;
+                    const isDeleting = deletingVideoId === vid.id;
+                    return (
+                      <div key={vid.id} className="momi-card rounded-2xl p-5 flex flex-col justify-between">
+                        <div>
+                          <p className={`text-[10px] uppercase tracking-[0.18em] font-semibold mb-1.5 ${vid.status === 'pending' ? 'momi-gold' : vid.status === 'rejected' ? 'text-rose-400' : 'text-emerald-400'}`}>
+                            {vid.status}
+                          </p>
+                          <h4 className="font-semibold text-sm mb-1 momi-text">{vid.title}</h4>
+                          <p className="text-xs momi-muted mb-4">{vid.description}</p>
                         </div>
-                      )}
-                    </div>
-                  ))}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t momi-border">
+                          {vid.status === 'pending' ? (
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleApproveVideo(vid.id, 'approved')}
+                                className="min-h-[38px] px-4 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-xl flex items-center gap-1"
+                              >
+                                <CheckCircle className="w-3.5 h-3.5" /> Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleApproveVideo(vid.id, 'rejected')}
+                                className="min-h-[38px] px-4 py-1.5 bg-red-700 hover:bg-red-600 text-white text-xs font-semibold rounded-xl flex items-center gap-1"
+                              >
+                                <XCircle className="w-3.5 h-3.5" /> Reject
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] momi-muted font-mono-tabular">@{vid.author.username}</span>
+                          )}
+
+                          {isConfirming ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => handleDeleteVideo(vid.id)}
+                                className="min-h-[36px] px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white text-xs font-semibold rounded-xl flex items-center gap-1 disabled:opacity-50"
+                              >
+                                {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                <span>Confirm Delete</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteVideoId(null)}
+                                className="min-h-[36px] px-3 py-1.5 momi-btn-secondary text-xs font-semibold rounded-xl"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteVideoId(vid.id)}
+                              className="min-h-[36px] px-3 py-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-red-400 text-xs font-semibold rounded-xl flex items-center gap-1.5"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete Video</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

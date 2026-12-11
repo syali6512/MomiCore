@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { User } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { SHOWCASE_PROFILES, ShowcasePersona } from '../data/showcaseProfiles';
+import { BUILTIN_ROYALTY_FREE_MEDIA } from '../lib/royaltyFreeCatalog';
 import { applyMomiCoreWatermarkToImageFile, extractWatermarkedVideoPoster } from '../utils/watermark';
 import { MomiWatermarkOverlay } from './WatermarkedMedia';
 import {
@@ -21,28 +22,52 @@ interface CreateNoteModalProps {
   onClose: () => void;
   currentUser: User | null;
   onNoteCreated: () => Promise<void> | void;
+  initialTab?: 'note' | 'long_video' | 'drafts';
+  initialVideoUrl?: string;
+  initialTitle?: string;
+  initialContent?: string;
 }
 
 const COVER_PRESETS = [
   { label: 'Studio Hero', url: '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg' },
-  { label: 'Fashion Grid', url: '/src/assets/images/rednote_grid_fashion_1795994626965.jpg' },
+  { label: 'Fashion Grid', url: '/src/assets/images/momiroot_grid_fashion_1795994626965.jpg' },
   { label: 'Noir Bag', url: '/src/assets/images/market_product_bag_1795994626770.jpg' },
   { label: 'Studio Showcase', url: '/assets/aistudio/unnamed_e2efdf1d.png' },
 ];
 
-export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClose, currentUser, onNoteCreated }) => {
-  const [tab, setTab] = useState<'note' | 'long_video' | 'drafts'>('note');
+export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
+  isOpen,
+  onClose,
+  currentUser,
+  onNoteCreated,
+  initialTab,
+  initialVideoUrl,
+  initialTitle,
+  initialContent,
+}) => {
+  const [tab, setTab] = useState<'note' | 'long_video' | 'drafts'>(initialTab || 'note');
   const [selectedPersona, setSelectedPersona] = useState<ShowcasePersona | null>(null);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('#MomiCore #Aesthetic');
   const [selectedCover, setSelectedCover] = useState(COVER_PRESETS[0].url);
-  const [videoUrl, setVideoUrl] = useState('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
+  const [videoUrl, setVideoUrl] = useState('/media/video/atelier_editorial_reel.mp4');
   const [videoDuration, setVideoDuration] = useState(600);
   const [watermarkProcessing, setWatermarkProcessing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setTab(initialTab || 'note');
+    setVideoUrl(initialVideoUrl || '/media/video/atelier_editorial_reel.mp4');
+    setTitle(initialTitle || '');
+    setContent(initialContent || '');
+    setSelectedPersona(null);
+    setErrorMsg('');
+    setSuccessMsg('');
+  }, [isOpen, initialTab, initialVideoUrl, initialTitle, initialContent]);
 
   if (!isOpen || !currentUser) return null;
 
@@ -400,7 +425,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-medium momi-muted">Video File or MP4 URL</label>
+                <label className="block text-xs font-medium momi-muted">Video File, Royalty-Free Clip, or URL</label>
                 <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1.5">
                   {watermarkProcessing ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -416,6 +441,25 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({ isOpen, onClos
                   />
                 </label>
               </div>
+              <select
+                value=""
+                onChange={e => {
+                  const clip = BUILTIN_ROYALTY_FREE_MEDIA.find(m => m.id === e.target.value);
+                  if (clip) {
+                    setVideoUrl(clip.mediaUrl);
+                    if (!title.trim()) setTitle(clip.title);
+                    if (clip.thumbnailUrl) setSelectedCover(clip.thumbnailUrl);
+                  }
+                }}
+                className="w-full momi-input rounded-xl px-3.5 py-2 text-xs"
+              >
+                <option value="">Or pick a No-Copyright Stock Video clip...</option>
+                {BUILTIN_ROYALTY_FREE_MEDIA.filter(m => m.mediaType === 'video').map(clip => (
+                  <option key={clip.id} value={clip.id}>
+                    {clip.title} ({clip.category})
+                  </option>
+                ))}
+              </select>
               <input
                 type="text"
                 required

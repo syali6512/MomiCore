@@ -56,7 +56,7 @@ export default defineConfig(({ mode }) => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          globIgnores: ['**/version.json', '**/sw.js', '**/workbox-*.js'],
+          globIgnores: ['**/version.json', '**/sw.js', '**/workbox-*.js', '**/media/**'],
           navigateFallbackDenylist: [/^\/api\//, /\/version\.json/],
           runtimeCaching: [
             {

@@ -3,7 +3,7 @@ import { Note, User, NoteComment } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { MomiWatermarkOverlay } from './WatermarkedMedia';
 import { VerifiedBadge } from './VerifiedBadge';
-import { X, Heart, Bookmark, MessageCircle, Send, Share2, Check, Loader2, AlertCircle } from 'lucide-react';
+import { X, Heart, Bookmark, MessageCircle, Send, Share2, Check, Loader2, AlertCircle, Trash2, CheckCircle2 } from 'lucide-react';
 
 interface NoteDetailModalProps {
   note: Note | null;
@@ -21,9 +21,14 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
   const [loadingComments, setLoadingComments] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
   const [commentError, setCommentError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     setCurrentNote(note);
+    setConfirmDelete(false);
+    setStatusNotice(null);
     if (isOpen && note) {
       setLoadingComments(true);
       supabaseService
@@ -36,6 +41,27 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
   }, [isOpen, note]);
 
   if (!isOpen || !currentNote) return null;
+
+  const canDelete = Boolean(
+    currentUser &&
+      (currentUser.isAdmin ||
+        currentUser.id === currentNote.userId ||
+        currentNote.id.startsWith('local_') ||
+        currentNote.id.startsWith('starter_'))
+  );
+
+  const handleDeletePost = async () => {
+    setDeleting(true);
+    setStatusNotice(null);
+    try {
+      await supabaseService.deleteNote(currentNote.id);
+      await onRefresh?.();
+      onClose();
+    } catch (err: any) {
+      setStatusNotice({ type: 'error', text: err?.message || 'Could not delete post.' });
+      setDeleting(false);
+    }
+  };
 
   const handleLike = async () => {
     if (!currentUser) return;
@@ -146,24 +172,77 @@ export const NoteDetailModal: React.FC<NoteDetailModalProps> = ({ note, isOpen, 
               </div>
             </div>
 
-            {currentUser && currentUser.id !== currentNote.userId && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await supabaseService.tipCreator(currentNote.userId, 100);
-                    alert('Super Thanks Tip of Rs. 1,000 PKR sent successfully!');
-                    await onRefresh?.();
-                  } catch (err: any) {
-                    alert(err?.message || 'Could not send tip.');
-                  }
-                }}
-                className="min-h-[36px] px-3 py-1.5 momi-btn-primary text-[11px] font-semibold rounded-xl shrink-0 whitespace-nowrap"
-              >
-                Tip 1,000 PKR
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {canDelete && (
+                confirmDelete ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={handleDeletePost}
+                      className="min-h-[34px] px-2.5 py-1 bg-red-600 hover:bg-red-500 text-white text-[11px] font-semibold rounded-xl flex items-center gap-1 disabled:opacity-50"
+                    >
+                      {deleting && <Loader2 className="w-3 h-3 animate-spin" />}
+                      <span>Confirm Delete</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="min-h-[34px] px-2.5 py-1 momi-btn-secondary text-[11px] font-semibold rounded-xl"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    title="Delete Post"
+                    className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/35 text-red-400 text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                )
+              )}
+
+              {currentUser && currentUser.id !== currentNote.userId && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await supabaseService.tipCreator(currentNote.userId, 100);
+                      setStatusNotice({ type: 'success', text: 'Super Thanks Tip of Rs. 1,000 PKR sent!' });
+                      setTimeout(() => setStatusNotice(null), 3000);
+                      await onRefresh?.();
+                    } catch (err: any) {
+                      setStatusNotice({ type: 'error', text: err?.message || 'Could not send tip.' });
+                    }
+                  }}
+                  className="min-h-[36px] px-3 py-1.5 momi-btn-primary text-[11px] font-semibold rounded-xl shrink-0 whitespace-nowrap"
+                >
+                  Tip 1,000 PKR
+                </button>
+              )}
+            </div>
           </div>
+
+          {statusNotice && (
+            <div
+              className={`mx-3.5 mt-3 p-2.5 rounded-xl flex items-center gap-2 text-xs font-medium border ${
+                statusNotice.type === 'success'
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                  : 'bg-red-500/15 border-red-500/40 text-red-400'
+              }`}
+            >
+              {statusNotice.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              )}
+              <span>{statusNotice.text}</span>
+            </div>
+          )}
 
           <div className="p-3.5 sm:p-4 border-b momi-border space-y-2 overflow-y-auto max-h-40 md:max-h-48 shrink-0">
             <h3 className="font-display font-bold text-base leading-snug momi-text break-words">{currentNote.title}</h3>

@@ -45,7 +45,7 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     sampleTitle: '2026 Minimalist Cinema Desk Setup: Warm Lighting & Acoustic Balance',
     sampleContent:
       'Refined the studio desk space with a solid walnut riser, custom lubed holy panda switches, and calibrated OLED reference monitoring. Clean cables and zero distractions keep focus at 100%.',
-    sampleVideoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+    sampleVideoUrl: '/media/video/amber_spectrum_motion.mp4',
   },
   {
     id: 'persona_arslan',
@@ -55,7 +55,7 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Executive Chef & Culinary Artist',
     category: 'Culinary Arts',
     bio: 'Traditional spices, modern fusion gastronomy, artisan baking & slow-cooked heritage recipes.',
-    defaultCover: '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
+    defaultCover: '/src/assets/images/momiroot_grid_fashion_1795994626965.jpg',
     defaultTags: ['#HeritageSpices', '#ArtisanBaking', '#CulinaryArt', '#FoodPK'],
     sampleTitle: 'The Alchemy of Slow-Cooked Nihari: Spice Balance & Stock Reduction',
     sampleContent:
@@ -69,7 +69,7 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Horology & Quiet Luxury',
     category: 'Luxury Lifestyle',
     bio: 'Vintage chronographs, espresso bars, timeless architecture & quiet luxury living.',
-    defaultCover: '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
+    defaultCover: '/src/assets/images/momiroot_grid_fashion_1795994626965.jpg',
     defaultTags: ['#QuietLuxury', '#Horology', '#VintageWatch', '#AestheticLife'],
     sampleTitle: 'The Architecture of Time: Collecting 1970s Gold Bezels & Chronographs',
     sampleContent:
@@ -102,7 +102,7 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     sampleTitle: 'Color Grading Low-Light Studio Footage: Rich Shadows Without Digital Noise',
     sampleContent:
       'Shadow roll-off separates amateur digital video from genuine cinema look. Using custom curves in DaVinci to preserve emerald undertones while keeping skin tones luminous.',
-    sampleVideoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
+    sampleVideoUrl: '/media/video/atelier_editorial_reel.mp4',
   },
   {
     id: 'persona_elena',
@@ -112,7 +112,7 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Streetwear & Denim Curator',
     category: 'Streetwear',
     bio: 'Heavyweight loopback cotton fleece, Japanese selvedge denim & sneaker archive.',
-    defaultCover: '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
+    defaultCover: '/src/assets/images/momiroot_grid_fashion_1795994626965.jpg',
     defaultTags: ['#Streetwear', '#RawDenim', '#OOTD', '#SneakerArchive'],
     sampleTitle: 'Heavyweight Loopback Fleece & 16oz Selvedge: The Ultimate Daily Uniform',
     sampleContent:
@@ -154,7 +154,7 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Acoustic Engineer & Vinyl Collector',
     category: 'Hi-Fi Audio',
     bio: 'Vacuum tube amplifiers, horn speakers, rare jazz pressings & acoustic room treatment.',
-    defaultCover: '/src/assets/images/rednote_grid_fashion_1795994626965.jpg',
+    defaultCover: '/src/assets/images/momiroot_grid_fashion_1795994626965.jpg',
     defaultTags: ['#HiFiAudio', '#VacuumTube', '#VinylCollection', '#AcousticDesign'],
     sampleTitle: 'The Warmth of Triode Tubes: Direct-Drive Turntables & Horn Speakers',
     sampleContent:

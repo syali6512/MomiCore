@@ -169,3 +169,40 @@ export interface SecurityStatus {
   pinUpdatedAt?: string | null;
   passkeys: PasskeyCredentialInfo[];
 }
+
+export interface AppCountdown {
+  id: string;
+  title: string;
+  subtitle: string;
+  endsAt: string;
+  isActive: boolean;
+  updatedAt?: string;
+}
+
+export interface RoyaltyFreeMediaItem {
+  id: string;
+  userId?: string | null;
+  mediaType: 'video' | 'audio';
+  title: string;
+  category: string;
+  creatorName: string;
+  license: string;
+  durationSeconds: number;
+  mediaUrl: string;
+  thumbnailUrl?: string;
+  bpm?: number;
+  mood?: string;
+  synthPreset?: string;
+  isBuiltin?: boolean;
+  createdAt: string;
+}
+
+export interface RoyaltyFreePlaylist {
+  id: string;
+  name: string;
+  description?: string;
+  mediaType: 'video' | 'audio';
+  itemIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}

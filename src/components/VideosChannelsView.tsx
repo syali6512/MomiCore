@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Channel, LongVideo, User } from '../types';
+import { Channel, LongVideo, User, RoyaltyFreeMediaItem } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { BUILTIN_ROYALTY_FREE_MEDIA } from '../lib/royaltyFreeCatalog';
+import { RoyaltyFreeLibraryView } from './RoyaltyFreeLibraryView';
 import { VerifiedBadge } from './VerifiedBadge';
 import { MomiWatermarkOverlay } from './WatermarkedMedia';
 import { applyMomiCoreWatermarkToImageFile, extractWatermarkedVideoPoster } from '../utils/watermark';
@@ -21,7 +23,9 @@ import {
   ImagePlus,
   Camera,
   Pencil,
+  Trash2,
   Video as VideoIcon,
+  Music2,
 } from 'lucide-react';
 
 interface VideosChannelsViewProps {
@@ -36,6 +40,8 @@ function formatDuration(seconds: number): string {
 }
 
 export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentUser, onRequireAuth }) => {
+  const [sectionTab, setSectionTab] = useState<'channels' | 'library'>('channels');
+  const [libraryChannel, setLibraryChannel] = useState<'video' | 'audio'>('video');
   const [channels, setChannels] = useState<Channel[]>([]);
   const [videos, setVideos] = useState<LongVideo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,13 +64,17 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
 
   // Edit Channel Art & DP modal
   const [editingChannel, setEditingChannel] = useState<Channel | null>(null);
+  const [confirmDeleteVideoId, setConfirmDeleteVideoId] = useState<string | null>(null);
+  const [deletingVideoId, setDeletingVideoId] = useState<string | null>(null);
+  const [confirmDeleteChannelId, setConfirmDeleteChannelId] = useState<string | null>(null);
+  const [deletingChannel, setDeletingChannel] = useState(false);
 
   // Upload Long Video modal
   const [showUploadVideo, setShowUploadVideo] = useState(false);
   const [vidTitle, setVidTitle] = useState('');
   const [vidDesc, setVidDesc] = useState('');
-  const [vidUrl, setVidUrl] = useState('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
-  const [vidThumb, setVidThumb] = useState('/src/assets/images/momi_hero_aesthetic_1795994627860.jpg');
+  const [vidUrl, setVidUrl] = useState('/media/video/atelier_editorial_reel.mp4');
+  const [vidThumb, setVidThumb] = useState('/media/thumbs/hero.jpg');
   const [vidChannelId, setVidChannelId] = useState('');
   const [vidDurationMins, setVidDurationMins] = useState(15);
 
@@ -224,6 +234,77 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
     }
   };
 
+  const handleQuickChannelImageUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    channel: Channel,
+    field: 'avatar' | 'bannerUrl'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProcessingUpload(true);
+    setErrorMsg(null);
+    try {
+      const variant = field === 'avatar' ? 'avatar' : 'banner';
+      const watermarked = await applyMomiCoreWatermarkToImageFile(file, variant);
+      const updated = await supabaseService.updateChannelBranding(channel.id, {
+        [field]: watermarked,
+      });
+      setChannels(prev =>
+        prev.map(c => (c.id === updated.id ? { ...updated, isSubscribed: c.isSubscribed } : c))
+      );
+      showToast(
+        field === 'avatar'
+          ? `Channel Profile Image updated with © MomiCore watermark.`
+          : `Channel Art cover updated with © MomiCore watermark.`
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not update channel image.');
+    } finally {
+      setProcessingUpload(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleDeleteChannel = async (channelId: string) => {
+    setDeletingChannel(true);
+    setErrorMsg(null);
+    try {
+      await supabaseService.deleteChannel(channelId);
+      setChannels(prev => prev.filter(c => c.id !== channelId));
+      if (selectedChannelId === channelId) {
+        setSelectedChannelId('all');
+      }
+      setEditingChannel(null);
+      setConfirmDeleteChannelId(null);
+      showToast('Channel deleted.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not delete channel.');
+    } finally {
+      setDeletingChannel(false);
+    }
+  };
+
+  const handleDeleteVideo = async (videoId: string) => {
+    setDeletingVideoId(videoId);
+    setErrorMsg(null);
+    try {
+      await supabaseService.deleteLongVideo(videoId);
+      setVideos(prev => {
+        const remaining = prev.filter(v => v.id !== videoId);
+        if (activeVideo?.id === videoId) {
+          setActiveVideo(remaining[0] || null);
+        }
+        return remaining;
+      });
+      setConfirmDeleteVideoId(null);
+      showToast('Video deleted permanently.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not delete video.');
+    } finally {
+      setDeletingVideoId(null);
+    }
+  };
+
   const handleUploadVideo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) {
@@ -286,9 +367,17 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
   });
 
   const activeChannel = channels.find(c => c.id === selectedChannelId) || null;
-  const canEditActiveChannel = Boolean(
-    currentUser && activeChannel && (currentUser.isAdmin || activeChannel.ownerId === currentUser.id)
+  const headerChannel =
+    activeChannel ||
+    (currentUser ? channels.find(c => c.ownerId === currentUser.id) : null) ||
+    channels[0] ||
+    null;
+  const canEditHeaderChannel = Boolean(
+    currentUser && headerChannel && (currentUser.isAdmin || headerChannel.ownerId === currentUser.id)
   );
+  const headerChannelVideoCount = headerChannel
+    ? videos.filter(v => v.channelId === headerChannel.id).length
+    : 0;
 
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 space-y-5 sm:space-y-6 overflow-x-clip">
@@ -326,6 +415,78 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
         </div>
       </div>
 
+      {/* Mode Switcher: Creator Channels + No-Copyright Video & Audio Channels */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 momi-surface-elevated rounded-xl border momi-border">
+          <button
+            type="button"
+            onClick={() => setSectionTab('channels')}
+            className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+              sectionTab === 'channels' ? 'momi-btn-primary' : 'momi-muted hover:momi-text'
+            }`}
+          >
+            <Tv className="w-3.5 h-3.5" />
+            <span>Creator Channels</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLibraryChannel('video');
+              setSectionTab('library');
+            }}
+            className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+              sectionTab === 'library' && libraryChannel === 'video'
+                ? 'momi-btn-primary'
+                : 'momi-muted hover:momi-text'
+            }`}
+          >
+            <Video className="w-3.5 h-3.5" />
+            <span>No-Copyright Video Channel</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLibraryChannel('audio');
+              setSectionTab('library');
+            }}
+            className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+              sectionTab === 'library' && libraryChannel === 'audio'
+                ? 'momi-btn-primary'
+                : 'momi-muted hover:momi-text'
+            }`}
+          >
+            <Music2 className="w-3.5 h-3.5" />
+            <span>No-Copyright Audio Channel</span>
+          </button>
+        </div>
+      </div>
+
+      {sectionTab === 'library' ? (
+        <RoyaltyFreeLibraryView
+          embedded
+          initialChannel={libraryChannel}
+          currentUser={currentUser}
+          onRequireAuth={onRequireAuth}
+          onUseMediaInCreate={(item: RoyaltyFreeMediaItem, resolvedUrl: string) => {
+            if (!currentUser) {
+              onRequireAuth?.();
+              return;
+            }
+            if (item.mediaType === 'video') {
+              setVidTitle(item.title);
+              setVidUrl(resolvedUrl);
+              setVidThumb(item.thumbnailUrl || '/media/thumbs/hero.jpg');
+              setVidDurationMins(Math.max(1, Math.min(30, Math.round(item.durationSeconds / 60))));
+              setVidDesc(`${item.license} · ${item.category}`);
+            } else {
+              setVidTitle(`${item.title} Showcase`);
+              setVidDesc(`Background Track: ${item.title} (${item.license})`);
+            }
+            setShowUploadVideo(true);
+          }}
+        />
+      ) : (
+        <>
       {notice && (
         <div className="p-3.5 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -359,65 +520,232 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
         </div>
       ) : (
         <>
-          {/* Selected Channel Art & DP Showcase Banner */}
-          {activeChannel && (
-            <section className="momi-hero rounded-2xl overflow-hidden border momi-border-strong">
-              <div className="relative h-36 sm:h-52 w-full bg-black overflow-hidden">
+          {/* Facebook & YouTube Style Channel Art & Overlapping Circular Profile Image Header */}
+          {headerChannel && (
+            <section className="momi-hero rounded-2xl overflow-hidden border momi-border-strong shadow-2xl">
+              {/* Wide Channel Art Cover Banner */}
+              <div className="relative h-40 sm:h-56 md:h-64 w-full bg-black overflow-hidden">
                 <img
-                  src={activeChannel.bannerUrl}
-                  alt={`${activeChannel.name} Channel Art`}
+                  src={headerChannel.bannerUrl}
+                  alt={`${headerChannel.name} Channel Art`}
                   className="w-full h-full object-cover"
                   referrerPolicy="no-referrer"
                 />
                 <MomiWatermarkOverlay variant="banner" />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-                {canEditActiveChannel && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingChannel({ ...activeChannel })}
-                    className="absolute top-3 right-3 z-20 min-h-[34px] px-3 py-1.5 rounded-xl bg-black/70 hover:bg-black/90 border border-white/20 text-[11px] font-semibold text-white flex items-center gap-1.5"
-                  >
-                    <Pencil className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Edit Channel Art &amp; DP</span>
-                  </button>
+                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
+
+                {canEditHeaderChannel && (
+                  <div className="absolute top-3 right-3 sm:bottom-3 sm:top-auto z-20 flex items-center gap-2">
+                    <label className="min-h-[34px] px-3 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/25 text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer transition-colors">
+                      {processingUpload ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                      ) : (
+                        <ImagePlus className="w-3.5 h-3.5 text-amber-400" />
+                      )}
+                      <span>Edit Channel Art</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={e => handleQuickChannelImageUpload(e, headerChannel, 'bannerUrl')}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setEditingChannel({ ...headerChannel })}
+                      className="min-h-[34px] px-3 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/25 text-[11px] font-semibold text-white flex items-center gap-1.5 transition-colors"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-amber-400" />
+                      <span className="hidden sm:inline">Customize</span>
+                    </button>
+                  </div>
                 )}
               </div>
 
-              <div className="p-4 sm:p-6 -mt-10 sm:-mt-12 relative z-20 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                <div className="flex items-end gap-4 min-w-0">
-                  <img
-                    src={activeChannel.avatar}
-                    alt={activeChannel.name}
-                    className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 momi-border-strong shadow-2xl bg-black shrink-0"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="min-w-0 pb-1">
-                    <div className="flex items-center gap-1.5">
-                      <h3 className="font-display text-lg sm:text-xl font-bold momi-text truncate">
-                        {activeChannel.name}
-                      </h3>
-                      <VerifiedBadge isVerified badgeTitle="Verified Channel" mode="icon" />
+              {/* Overlapping Circular Profile Image + Channel Metadata (FB & YouTube Layout) */}
+              <div className="px-4 sm:px-6 pb-5 pt-0 -mt-12 sm:-mt-16 relative z-20">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                  <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 min-w-0 text-center sm:text-left">
+                    {/* Circular Overlapping Channel DP */}
+                    <div className="relative shrink-0">
+                      <img
+                        src={headerChannel.avatar}
+                        alt={headerChannel.name}
+                        className="w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-full object-cover ring-4 ring-[#09090d] border-2 momi-border-strong shadow-2xl bg-black"
+                        referrerPolicy="no-referrer"
+                      />
+                      {canEditHeaderChannel && (
+                        <label
+                          title="Change Channel Profile Image"
+                          className="absolute bottom-0.5 right-0.5 w-8 h-8 sm:w-9 sm:h-9 rounded-full momi-btn-primary flex items-center justify-center shadow-lg border-2 border-[#09090d] cursor-pointer"
+                        >
+                          <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={e => handleQuickChannelImageUpload(e, headerChannel, 'avatar')}
+                          />
+                        </label>
+                      )}
                     </div>
-                    <p className="text-xs momi-gold font-mono-tabular">
-                      @{activeChannel.handle} · {activeChannel.subscribersCount.toLocaleString()} subscribers
-                    </p>
-                    <p className="text-xs momi-muted mt-1 line-clamp-2">{activeChannel.description}</p>
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={e => handleSubscribeToggle(e, activeChannel.id)}
-                    className={`min-h-[40px] px-5 py-2 rounded-xl text-xs font-semibold ${
-                      activeChannel.isSubscribed ? 'momi-btn-secondary' : 'momi-btn-primary'
-                    }`}
-                  >
-                    {activeChannel.isSubscribed ? 'Subscribed' : 'Subscribe'}
-                  </button>
+                    <div className="min-w-0 sm:pb-1">
+                      <div className="flex items-center justify-center sm:justify-start gap-1.5">
+                        <h3 className="font-display text-lg sm:text-2xl font-bold momi-text truncate">
+                          {headerChannel.name}
+                        </h3>
+                        <VerifiedBadge isVerified badgeTitle="Verified Channel" mode="icon" />
+                      </div>
+                      <p className="text-xs momi-gold font-mono-tabular mt-0.5">
+                        @{headerChannel.handle} · {headerChannel.subscribersCount.toLocaleString()} subscribers · {headerChannelVideoCount} videos
+                      </p>
+                      <p className="text-xs momi-muted mt-1 line-clamp-2 max-w-2xl">{headerChannel.description}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 shrink-0 sm:pb-1">
+                    <button
+                      onClick={e => handleSubscribeToggle(e, headerChannel.id)}
+                      className={`min-h-[40px] px-5 py-2 rounded-full text-xs font-semibold ${
+                        headerChannel.isSubscribed ? 'momi-btn-secondary' : 'momi-btn-primary'
+                      }`}
+                    >
+                      {headerChannel.isSubscribed ? 'Subscribed' : 'Subscribe'}
+                    </button>
+
+                    {canEditHeaderChannel && (
+                      confirmDeleteChannelId === headerChannel.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deletingChannel}
+                            onClick={() => handleDeleteChannel(headerChannel.id)}
+                            className="min-h-[40px] px-3.5 py-2 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
+                          >
+                            {deletingChannel ? 'Deleting...' : 'Confirm Delete'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteChannelId(null)}
+                            className="min-h-[40px] px-3 py-2 rounded-full momi-btn-secondary text-xs font-semibold"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteChannelId(headerChannel.id)}
+                          title="Delete Channel"
+                          className="min-h-[40px] px-3.5 py-2 rounded-full momi-btn-secondary text-red-400 hover:bg-red-500/15 text-xs font-semibold flex items-center gap-1.5"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
               </div>
             </section>
           )}
+
+          {/* OFFICIAL NO-COPYRIGHT CHANNELS (VIDEO & AUDIO) */}
+          <section className="space-y-3">
+            <div className="flex items-center gap-2">
+              <Music2 className="w-4 h-4 momi-gold" />
+              <h3 className="font-display text-base font-bold tracking-wide momi-text">
+                No-Copyright Studio Channels (2)
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div
+                onClick={() => {
+                  setLibraryChannel('video');
+                  setSectionTab('library');
+                }}
+                className="momi-card rounded-2xl overflow-hidden cursor-pointer hover:border-[var(--momi-gold)] transition-all flex flex-col"
+              >
+                <div className="relative h-20 w-full bg-black overflow-hidden">
+                  <img
+                    src="/media/thumbs/hero.jpg"
+                    alt="MomiCore No-Copyright Video Channel"
+                    className="w-full h-full object-cover opacity-85"
+                  />
+                  <MomiWatermarkOverlay variant="compact" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent" />
+                </div>
+                <div className="p-4 -mt-7 relative z-10 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src="/assets/aistudio/momiroot_custom_logo.jpg"
+                      alt="No-Copyright Video Channel"
+                      className="w-12 h-12 rounded-full object-cover ring-2 ring-[#09090d] border momi-border-strong shrink-0 bg-black shadow-lg"
+                    />
+                    <div className="min-w-0 pt-3">
+                      <div className="flex items-center gap-1.5">
+                        <h4 className="text-sm font-semibold momi-text truncate">
+                          No-Copyright Video Channel
+                        </h4>
+                        <VerifiedBadge isVerified badgeTitle="Official CC0 Channel" mode="icon" />
+                      </div>
+                      <p className="text-[11px] momi-muted truncate font-mono-tabular">
+                        @momicore_videos_cc0 · {BUILTIN_ROYALTY_FREE_MEDIA.filter(m => m.mediaType === 'video').length}+ HD Videos
+                      </p>
+                    </div>
+                  </div>
+                  <span className="min-h-[36px] px-3.5 py-1.5 rounded-xl momi-btn-primary text-[11px] font-semibold shrink-0 mt-3 flex items-center gap-1.5">
+                    <Video className="w-3.5 h-3.5" />
+                    <span>Open</span>
+                  </span>
+                </div>
+              </div>
+
+              <div
+                onClick={() => {
+                  setLibraryChannel('audio');
+                  setSectionTab('library');
+                }}
+                className="momi-card rounded-2xl overflow-hidden cursor-pointer hover:border-[var(--momi-gold)] transition-all flex flex-col"
+              >
+                <div className="relative h-20 w-full bg-black overflow-hidden">
+                  <img
+                    src="/media/thumbs/bag.jpg"
+                    alt="MomiCore No-Copyright Audio Channel"
+                    className="w-full h-full object-cover opacity-85"
+                  />
+                  <MomiWatermarkOverlay variant="compact" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent" />
+                </div>
+                <div className="p-4 -mt-7 relative z-10 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src="/assets/aistudio/momiroot_custom_logo.jpg"
+                      alt="No-Copyright Audio Channel"
+                      className="w-12 h-12 rounded-full object-cover ring-2 ring-[#09090d] border momi-border-strong shrink-0 bg-black shadow-lg"
+                    />
+                    <div className="min-w-0 pt-3">
+                      <div className="flex items-center gap-1.5">
+                        <h4 className="text-sm font-semibold momi-text truncate">
+                          No-Copyright Audio Channel
+                        </h4>
+                        <VerifiedBadge isVerified badgeTitle="Official CC0 Channel" mode="icon" />
+                      </div>
+                      <p className="text-[11px] momi-muted truncate font-mono-tabular">
+                        @momicore_audio_cc0 · {BUILTIN_ROYALTY_FREE_MEDIA.filter(m => m.mediaType === 'audio').length}+ Studio Tracks
+                      </p>
+                    </div>
+                  </div>
+                  <span className="min-h-[36px] px-3.5 py-1.5 rounded-xl momi-btn-primary text-[11px] font-semibold shrink-0 mt-3 flex items-center gap-1.5">
+                    <Music2 className="w-3.5 h-3.5" />
+                    <span>Open</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
 
           {/* CHANNELS DIRECTORY */}
           <section className="space-y-3">
@@ -467,12 +795,12 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                         <div className="absolute inset-0 bg-gradient-to-t from-black/75 to-transparent" />
                       </div>
 
-                      <div className="p-4 -mt-6 relative z-10 flex items-center justify-between gap-3">
+                      <div className="p-4 -mt-7 relative z-10 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <img
                             src={ch.avatar}
                             alt={ch.name}
-                            className="w-12 h-12 rounded-xl object-cover border-2 momi-border-strong shrink-0 bg-black shadow-lg"
+                            className="w-12 h-12 rounded-full object-cover ring-2 ring-[#09090d] border momi-border-strong shrink-0 bg-black shadow-lg"
                             referrerPolicy="no-referrer"
                           />
                           <div className="min-w-0 pt-3">
@@ -555,11 +883,41 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                   <p className="text-xs momi-muted max-w-3xl leading-relaxed">{activeVideo.description}</p>
                 </div>
 
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                   <div className="flex items-center gap-1.5 px-3.5 py-2 momi-surface-elevated rounded-xl text-xs font-semibold momi-text font-mono-tabular">
                     <Heart className="w-4 h-4 text-[#e11d48]" />
                     <span>{activeVideo.likes}</span>
                   </div>
+                  {currentUser && (currentUser.isAdmin || currentUser.id === activeVideo.userId) && (
+                    confirmDeleteVideoId === activeVideo.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={deletingVideoId === activeVideo.id}
+                          onClick={() => handleDeleteVideo(activeVideo.id)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
+                        >
+                          {deletingVideoId === activeVideo.id ? 'Deleting...' : 'Confirm Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteVideoId(null)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl momi-btn-secondary text-xs font-semibold"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteVideoId(activeVideo.id)}
+                        className="min-h-[36px] px-3.5 py-1.5 rounded-xl momi-btn-secondary text-red-400 hover:bg-red-500/15 text-xs font-semibold flex items-center gap-1.5"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Video</span>
+                      </button>
+                    )
+                  )}
                 </div>
               </div>
             </section>
@@ -608,6 +966,41 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                         <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 bg-black/80 rounded text-[10px] font-semibold text-white font-mono-tabular z-20">
                           {formatDuration(video.duration)}
                         </span>
+                        {currentUser && (currentUser.isAdmin || currentUser.id === video.userId) && (
+                          <div
+                            className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1"
+                            onClick={e => e.stopPropagation()}
+                          >
+                            {confirmDeleteVideoId === video.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={deletingVideoId === video.id}
+                                  onClick={() => handleDeleteVideo(video.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[10px] font-bold shadow-lg"
+                                >
+                                  {deletingVideoId === video.id ? '...' : 'Confirm'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteVideoId(null)}
+                                  className="px-2 py-1 rounded-lg bg-black/80 text-white text-[10px] font-semibold"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteVideoId(video.id)}
+                                title="Delete Video"
+                                className="w-8 h-8 rounded-lg bg-black/75 hover:bg-red-600/90 text-white flex items-center justify-center border border-white/15 shadow-lg transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="p-4 flex-1 flex flex-col justify-between">
@@ -919,7 +1312,7 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs momi-muted">Video File or MP4 URL</label>
+                  <label className="block text-xs momi-muted">Video File, Royalty-Free Clip, or URL</label>
                   <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1">
                     {processingUpload ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <VideoIcon className="w-3.5 h-3.5" />}
                     <span>Upload Video File</span>
@@ -931,6 +1324,25 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
                     />
                   </label>
                 </div>
+                <select
+                  value=""
+                  onChange={e => {
+                    const clip = BUILTIN_ROYALTY_FREE_MEDIA.find(m => m.id === e.target.value);
+                    if (clip) {
+                      setVidUrl(clip.mediaUrl);
+                      if (!vidTitle.trim()) setVidTitle(clip.title);
+                      if (clip.thumbnailUrl) setVidThumb(clip.thumbnailUrl);
+                    }
+                  }}
+                  className="w-full momi-input rounded-xl px-3.5 py-2 text-xs"
+                >
+                  <option value="">Or choose a No-Copyright Stock Video clip...</option>
+                  {BUILTIN_ROYALTY_FREE_MEDIA.filter(m => m.mediaType === 'video').map(clip => (
+                    <option key={clip.id} value={clip.id}>
+                      {clip.title} ({clip.category} · {clip.license})
+                    </option>
+                  ))}
+                </select>
                 <input
                   type="text"
                   required
@@ -992,6 +1404,8 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

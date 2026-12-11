@@ -26,6 +26,7 @@ import {
   ImagePlus,
   Camera,
   Lock,
+  Trash2,
 } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
@@ -34,6 +35,7 @@ interface ProfileViewProps {
   onUpdateUser: (user: User) => void;
   onSelectNote: (note: Note) => void;
   onRequireAuth?: () => void;
+  onRefresh?: () => Promise<void> | void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
@@ -41,6 +43,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onUpdateUser,
   onSelectNote,
   onRequireAuth,
+  onRefresh,
 }) => {
   const [profileTab, setProfileTab] = useState<'notes' | 'saves' | 'likes' | 'transactions' | 'analytics'>('notes');
   const [txFilter, setTxFilter] = useState<'all' | 'deposit' | 'admin_grant' | 'market_purchase'>('all');
@@ -59,6 +62,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [allNotes, setAllNotes] = useState<Note[]>([]);
   const [userTransactions, setUserTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
+  const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
 
   useEffect(() => {
     setName(currentUser?.name || '');
@@ -123,9 +128,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     .filter(t => t.type === 'deposit' && t.status === 'completed')
     .reduce((sum, t) => sum + Math.abs(t.amountPkr), 0);
 
-  const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>, target: 'avatar' | 'banner') => {
+  const handleUploadImage = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'avatar' | 'banner',
+    saveImmediately = false
+  ) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !currentUser) return;
     setProcessingUpload(target);
     setErrorMsg('');
     try {
@@ -135,13 +144,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       } else {
         setBannerUrl(watermarkedDataUrl);
       }
-      setSuccessMsg(`${target === 'avatar' ? 'DP' : 'Channel Art'} uploaded with automated MomiCore watermark.`);
+      if (saveImmediately) {
+        const updated = await supabaseService.updateProfile(currentUser.id, {
+          name: currentUser.name,
+          bio: currentUser.bio,
+          avatar: target === 'avatar' ? watermarkedDataUrl : currentUser.avatar,
+          bannerUrl: target === 'banner' ? watermarkedDataUrl : currentUser.bannerUrl,
+        });
+        onUpdateUser(updated);
+        await onRefresh?.();
+        setSuccessMsg(
+          `${target === 'avatar' ? 'Channel Profile Image' : 'Channel Art'} updated & watermarked live.`
+        );
+      } else {
+        setSuccessMsg(`${target === 'avatar' ? 'DP' : 'Channel Art'} uploaded with automated MomiCore watermark.`);
+      }
       setTimeout(() => setSuccessMsg(''), 2500);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to process image.');
     } finally {
       setProcessingUpload(null);
       e.target.value = '';
+    }
+  };
+
+  const handleDeleteNote = async (noteId: string) => {
+    setDeletingNoteId(noteId);
+    setErrorMsg('');
+    try {
+      await supabaseService.deleteNote(noteId);
+      setAllNotes(prev => prev.filter(n => n.id !== noteId));
+      setConfirmDeleteNoteId(null);
+      await onRefresh?.();
+      setSuccessMsg('Post deleted successfully.');
+      setTimeout(() => setSuccessMsg(''), 2500);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to delete post.');
+    } finally {
+      setDeletingNoteId(null);
     }
   };
 
@@ -206,8 +246,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     <div className="w-full max-w-5xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 space-y-5 sm:space-y-6 overflow-x-clip">
       {/* Formal Profile Header Dossier with Channel Art & DP */}
       <div className="momi-hero rounded-2xl overflow-hidden relative">
-        {/* Channel Art Cover Banner */}
-        <div className="relative h-36 sm:h-48 md:h-56 w-full bg-black overflow-hidden">
+        {/* Channel Art Cover Banner (Facebook & YouTube Style) */}
+        <div className="relative h-40 sm:h-56 md:h-64 w-full bg-black overflow-hidden">
           <img
             src={currentUser.bannerUrl || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg'}
             alt={`${currentUser.name} Channel Art`}
@@ -216,32 +256,48 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           />
           <MomiWatermarkOverlay variant="banner" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-          <button
-            type="button"
-            onClick={() => setIsEditing(true)}
-            className="absolute top-3 right-3 z-20 min-h-[34px] px-3 py-1.5 rounded-xl bg-black/65 hover:bg-black/85 backdrop-blur-md border border-white/20 text-[11px] font-semibold text-white flex items-center gap-1.5 transition-colors"
-          >
-            <ImagePlus className="w-3.5 h-3.5 text-amber-400" />
-            <span>Change Channel Art</span>
-          </button>
+          <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+            <label className="min-h-[34px] px-3 py-1.5 rounded-xl bg-black/70 hover:bg-black/90 backdrop-blur-md border border-white/20 text-[11px] font-semibold text-white flex items-center gap-1.5 transition-colors cursor-pointer">
+              {processingUpload === 'banner' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+              ) : (
+                <ImagePlus className="w-3.5 h-3.5 text-amber-400" />
+              )}
+              <span>Edit Channel Art</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={e => handleUploadImage(e, 'banner', true)}
+              />
+            </label>
+          </div>
         </div>
 
-        <div className="p-5 sm:p-6 md:p-8 -mt-12 sm:-mt-14 relative z-20">
+        <div className="p-5 sm:p-6 md:p-8 -mt-12 sm:-mt-16 relative z-20">
           <div className="flex flex-col md:flex-row items-center md:items-end gap-5">
             <div className="relative shrink-0">
               <img
                 src={currentUser.avatar}
                 alt={currentUser.name}
-                className="w-24 h-24 md:w-28 md:h-28 rounded-2xl object-cover border-2 momi-border-strong shadow-2xl bg-black"
+                className="w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-full object-cover ring-4 ring-[#09090d] border-2 momi-border-strong shadow-2xl bg-black"
               />
-              <button
-                type="button"
-                onClick={() => setIsEditing(true)}
-                title="Update DP"
-                className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-xl momi-btn-primary flex items-center justify-center shadow-lg border border-black/40"
+              <label
+                title="Change Channel Profile Image (DP)"
+                className="absolute bottom-0.5 right-0.5 w-9 h-9 rounded-full momi-btn-primary flex items-center justify-center shadow-lg border-2 border-[#09090d] cursor-pointer hover:scale-105 transition-transform"
               >
-                <Camera className="w-3.5 h-3.5" />
-              </button>
+                {processingUpload === 'avatar' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Camera className="w-4 h-4" />
+                )}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={e => handleUploadImage(e, 'avatar', true)}
+                />
+              </label>
             </div>
 
             <div className="flex-1 text-center md:text-left min-w-0 pt-1">
@@ -799,35 +855,82 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {(profileTab === 'notes' ? myNotes : profileTab === 'saves' ? savedNotes : likedNotes).map(note => (
-                <div
-                  key={note.id}
-                  onClick={() => onSelectNote(note)}
-                  className="momi-card rounded-2xl p-4 cursor-pointer hover:border-[var(--momi-gold)] transition-all flex flex-col justify-between gap-3"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="relative w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-black">
-                      <img
-                        src={note.images?.[0] || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg'}
-                        alt={note.title}
-                        className="w-full h-full object-cover"
-                      />
-                      <MomiWatermarkOverlay variant="compact" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <h4 className="font-semibold text-xs momi-text truncate mb-1">{note.title}</h4>
-                      <p className="text-[11px] momi-muted line-clamp-2 leading-tight">{note.content}</p>
-                    </div>
-                  </div>
+              {(profileTab === 'notes' ? myNotes : profileTab === 'saves' ? savedNotes : likedNotes).map(note => {
+                const canDelete =
+                  currentUser.isAdmin || currentUser.id === note.userId || note.id.startsWith('local_');
+                const isConfirming = confirmDeleteNoteId === note.id;
+                const isDeleting = deletingNoteId === note.id;
 
-                  <div className="flex items-center justify-between pt-2 border-t momi-border text-[11px] momi-muted font-mono-tabular">
-                    <span>{new Date(note.createdAt).toLocaleDateString()}</span>
-                    <span className="flex items-center gap-1 text-rose-400">
-                      <Heart className="w-3.5 h-3.5 fill-current" /> {note.likes}
-                    </span>
+                return (
+                  <div
+                    key={note.id}
+                    onClick={() => onSelectNote(note)}
+                    className="momi-card rounded-2xl p-4 cursor-pointer hover:border-[var(--momi-gold)] transition-all flex flex-col justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="relative w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-black">
+                        <img
+                          src={note.images?.[0] || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg'}
+                          alt={note.title}
+                          className="w-full h-full object-cover"
+                        />
+                        <MomiWatermarkOverlay variant="compact" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-semibold text-xs momi-text truncate mb-1">{note.title}</h4>
+                        <p className="text-[11px] momi-muted line-clamp-2 leading-tight">{note.content}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t momi-border text-[11px] momi-muted font-mono-tabular">
+                      <span>{new Date(note.createdAt).toLocaleDateString()}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="flex items-center gap-1 text-rose-400">
+                          <Heart className="w-3.5 h-3.5 fill-current" /> {note.likes}
+                        </span>
+
+                        {canDelete && (
+                          isConfirming ? (
+                            <div
+                              onClick={e => e.stopPropagation()}
+                              className="flex items-center gap-1"
+                            >
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => handleDeleteNote(note.id)}
+                                className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[10px] font-semibold flex items-center gap-1 disabled:opacity-50"
+                              >
+                                {isDeleting && <Loader2 className="w-3 h-3 animate-spin" />}
+                                <span>Delete</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteNoteId(null)}
+                                className="px-2 py-1 rounded-lg momi-btn-secondary text-[10px] font-semibold"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              title="Delete post"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setConfirmDeleteNoteId(note.id);
+                              }}
+                              className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

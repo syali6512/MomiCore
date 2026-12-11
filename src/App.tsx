@@ -17,6 +17,9 @@ const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ d
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
 const SettingsView = lazy(() => import('./components/SettingsView').then(m => ({ default: m.SettingsView })));
 const VideosChannelsView = lazy(() => import('./components/VideosChannelsView').then(m => ({ default: m.VideosChannelsView })));
+const RoyaltyFreeLibraryView = lazy(() =>
+  import('./components/RoyaltyFreeLibraryView').then(m => ({ default: m.RoyaltyFreeLibraryView }))
+);
 
 import {
   Menu,
@@ -115,6 +118,12 @@ export default function App() {
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [createPrefill, setCreatePrefill] = useState<{
+    tab?: 'note' | 'long_video' | 'drafts';
+    videoUrl?: string;
+    title?: string;
+    content?: string;
+  }>({});
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<AppUpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
@@ -569,6 +578,29 @@ export default function App() {
             />
           )}
 
+          {currentView === 'library' && (
+            <RoyaltyFreeLibraryView
+              currentUser={currentUser}
+              onRequireAuth={() => setIsAuthOpen(true)}
+              onUseMediaInCreate={(item, resolvedUrl) => {
+                if (!currentUser) {
+                  setIsAuthOpen(true);
+                  return;
+                }
+                setCreatePrefill({
+                  tab: item.mediaType === 'video' ? 'long_video' : 'note',
+                  videoUrl: item.mediaType === 'video' ? resolvedUrl : undefined,
+                  title: item.title,
+                  content:
+                    item.mediaType === 'audio'
+                      ? `Featuring No-Copyright Audio Track: ${item.title} (${item.license})`
+                      : `${item.license} · ${item.category}`,
+                });
+                setIsCreateOpen(true);
+              }}
+            />
+          )}
+
           {currentView === 'messages' && (
             <MessagesView
               currentUser={currentUser}
@@ -582,6 +614,7 @@ export default function App() {
               onUpdateUser={u => setCurrentUser(u)}
               onSelectNote={note => setSelectedNote(note)}
               onRequireAuth={() => setIsAuthOpen(true)}
+              onRefresh={handleRefresh}
             />
           )}
 
@@ -729,9 +762,16 @@ export default function App() {
 
       <CreateNoteModal
         isOpen={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
+        onClose={() => {
+          setIsCreateOpen(false);
+          setCreatePrefill({});
+        }}
         currentUser={currentUser}
         onNoteCreated={handleRefresh}
+        initialTab={createPrefill.tab}
+        initialVideoUrl={createPrefill.videoUrl}
+        initialTitle={createPrefill.title}
+        initialContent={createPrefill.content}
       />
     </div>
   );

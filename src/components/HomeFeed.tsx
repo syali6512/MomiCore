@@ -4,6 +4,7 @@ import { supabaseService } from '../services/supabaseService';
 import { getStarterShowcaseNotes } from '../data/showcaseProfiles';
 import { FEATURES } from '../config/features';
 import { AdsterraNativeBanner } from './AdsterraNativeBanner';
+import { CountdownBanner } from './CountdownBanner';
 import { MomiWatermarkOverlay } from './WatermarkedMedia';
 import { VerifiedBadge } from './VerifiedBadge';
 import {
@@ -20,6 +21,7 @@ import {
   CheckCircle2,
   ArrowRight,
   X,
+  Trash2,
 } from 'lucide-react';
 
 interface HomeFeedProps {
@@ -53,6 +55,11 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
   const [playingVideoId, setPlayingVideoId] = useState<string | null>(null);
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [cartNotice, setCartNotice] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+  const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
+  const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
+  const [locallyHiddenIds, setLocallyHiddenIds] = useState<string[]>(() =>
+    supabaseService.getDeletedStarterNoteIds()
+  );
 
   // Pull to refresh state
   const [isPulling, setIsPulling] = useState(false);
@@ -60,8 +67,12 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const startY = useRef(0);
 
-  const starterShowcaseNotes = useMemo(() => getStarterShowcaseNotes(), []);
-  const activeNotes = notes && notes.length > 0 ? notes : starterShowcaseNotes;
+  const starterShowcaseNotes = useMemo(
+    () => getStarterShowcaseNotes().filter(n => !locallyHiddenIds.includes(n.id)),
+    [locallyHiddenIds]
+  );
+  const rawNotes = notes && notes.length > 0 ? notes : starterShowcaseNotes;
+  const activeNotes = rawNotes.filter(n => !locallyHiddenIds.includes(n.id));
 
   const productCategories = ['All', ...Array.from(new Set(products.map(p => p.category)))];
 
@@ -100,6 +111,24 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
     }
     await supabaseService.toggleLikeNote(noteId);
     await onRefresh();
+  };
+
+  const handleDeleteNote = async (e: React.MouseEvent, noteId: string) => {
+    e.stopPropagation();
+    setDeletingNoteId(noteId);
+    try {
+      await supabaseService.deleteNote(noteId);
+      setLocallyHiddenIds(prev => (prev.includes(noteId) ? prev : [...prev, noteId]));
+      setConfirmDeleteNoteId(null);
+      setCartNotice({ type: 'success', text: 'Post deleted.' });
+      setTimeout(() => setCartNotice(null), 2500);
+      await onRefresh();
+    } catch (err: any) {
+      setCartNotice({ type: 'error', text: err?.message || 'Failed to delete post.' });
+      setTimeout(() => setCartNotice(null), 3500);
+    } finally {
+      setDeletingNoteId(null);
+    }
   };
 
   const handleAddToCart = async (product: Product) => {
@@ -205,7 +234,10 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
         </div>
       </div>
 
-      {FEATURES.MARKET_ENABLED && cartNotice && (
+      {/* Live Event Countdown Banner */}
+      <CountdownBanner currentUser={currentUser} />
+
+      {cartNotice && (
         <div
           className={`p-3.5 rounded-xl flex items-center gap-2 text-xs font-medium border ${
             cartNotice.type === 'error'
@@ -403,6 +435,15 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
             {filteredNotes.map((note, index) => {
               const isTall = index % 3 === 0;
               const isVideo = Boolean(note.videoUrl);
+              const canDelete = Boolean(
+                currentUser &&
+                  (currentUser.isAdmin ||
+                    currentUser.id === note.userId ||
+                    note.id.startsWith('local_') ||
+                    note.id.startsWith('starter_'))
+              );
+              const isConfirmingDelete = confirmDeleteNoteId === note.id;
+              const isDeleting = deletingNoteId === note.id;
 
               return (
                 <div
@@ -411,6 +452,49 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
                   className="momi-card rounded-2xl overflow-hidden cursor-pointer hover:border-[var(--momi-gold)] transition-all group flex flex-col"
                 >
                   <div className={`relative w-full ${isTall ? 'h-64 md:h-80' : 'h-48 md:h-60'} bg-black overflow-hidden`}>
+                    {canDelete && (
+                      <div
+                        onClick={e => e.stopPropagation()}
+                        className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1"
+                      >
+                        {isConfirmingDelete ? (
+                          <div className="flex items-center gap-1 bg-black/85 backdrop-blur-md p-1 rounded-xl border border-red-500/40">
+                            <button
+                              type="button"
+                              disabled={isDeleting}
+                              onClick={e => handleDeleteNote(e, note.id)}
+                              className="px-2 py-1 bg-red-600 hover:bg-red-500 text-white text-[10px] font-bold rounded-lg flex items-center gap-1 disabled:opacity-50"
+                            >
+                              {isDeleting && <Loader2 className="w-3 h-3 animate-spin" />}
+                              <span>Delete</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setConfirmDeleteNoteId(null);
+                              }}
+                              className="px-2 py-1 momi-btn-secondary text-[10px] font-semibold rounded-lg"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            title="Delete Post"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setConfirmDeleteNoteId(note.id);
+                            }}
+                            className="w-8 h-8 rounded-xl bg-black/65 hover:bg-red-600/90 backdrop-blur-md border border-white/15 text-white flex items-center justify-center transition-colors shadow-md"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     {isVideo && playingVideoId === note.id ? (
                       <>
                         <video

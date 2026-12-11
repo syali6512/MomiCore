@@ -14,7 +14,10 @@ import {
   ChatProfile,
   PasskeyCredentialInfo,
   SecurityStatus,
+  AppCountdown,
+  RoyaltyFreeMediaItem,
 } from '../types';
+import { BUILTIN_ROYALTY_FREE_MEDIA } from '../lib/royaltyFreeCatalog';
 import {
   createDevicePasskeyCredential,
   getDefaultDeviceLabel,
@@ -28,6 +31,16 @@ export function isOwnerEmail(email?: string | null): boolean {
   if (!email) return false;
   const clean = email.trim().toLowerCase();
   return clean === 'syali6512@gmail.com' || clean.startsWith('admin@') || clean === 'admin';
+}
+
+export function canManageRoyaltyFreeLibrary(user?: User | null): boolean {
+  if (!user || user.isBanned) return false;
+  return Boolean(
+    user.isOwner ||
+      user.isAdmin ||
+      isOwnerEmail(user.email) ||
+      String(user.username || '').trim().toLowerCase() === 'syali6512'
+  );
 }
 
 function getLocalProfileBanner(userId?: string): string | undefined {
@@ -1105,8 +1118,45 @@ export const supabaseService = {
   },
 
   async deleteNote(noteId: string): Promise<void> {
+    if (typeof window !== 'undefined') {
+      try {
+        const existing = getLocalNotes();
+        if (existing.some(n => n.id === noteId)) {
+          window.localStorage.setItem(
+            'momicore_local_notes',
+            JSON.stringify(existing.filter(n => n.id !== noteId))
+          );
+        }
+        if (noteId.startsWith('starter_')) {
+          const rawDeleted = window.localStorage.getItem('momicore_deleted_note_ids');
+          const deletedIds: string[] = rawDeleted ? JSON.parse(rawDeleted) : [];
+          if (!deletedIds.includes(noteId)) {
+            deletedIds.push(noteId);
+            window.localStorage.setItem('momicore_deleted_note_ids', JSON.stringify(deletedIds));
+          }
+          return;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      if (noteId.startsWith('local_')) {
+        return;
+      }
+    }
+
+    if (!isSupabaseConfigured) return;
     const { error } = await supabase.from('notes').delete().eq('id', noteId);
     if (error) throw error;
+  },
+
+  getDeletedStarterNoteIds(): string[] {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('momicore_deleted_note_ids');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
   },
 
   async toggleLikeNote(noteId: string): Promise<{ isLiked: boolean; likes: number } | null> {
@@ -1320,6 +1370,18 @@ export const supabaseService = {
       .from('long_videos')
       .update({ status })
       .eq('id', videoId);
+    if (error) throw error;
+  },
+
+  async deleteLongVideo(videoId: string): Promise<void> {
+    if (!isSupabaseConfigured) return;
+    const { error } = await supabase.from('long_videos').delete().eq('id', videoId);
+    if (error) throw error;
+  },
+
+  async deleteChannel(channelId: string): Promise<void> {
+    if (!isSupabaseConfigured) return;
+    const { error } = await supabase.from('channels').delete().eq('id', channelId);
     if (error) throw error;
   },
 
@@ -1862,6 +1924,331 @@ export const supabaseService = {
 
     this.saveLocallyStoredUser(profile);
     return profile;
+  },
+
+  // ---------------- LIVE COUNTDOWN SETTINGS ----------------
+  async getCountdown(): Promise<AppCountdown> {
+    const defaultEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    let localFallback: AppCountdown | null = null;
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem('momicore_countdown_override');
+        if (raw) {
+          localFallback = JSON.parse(raw) as AppCountdown;
+        }
+      } catch {
+        // Ignore storage error
+      }
+    }
+
+    if (isSupabaseConfigured) {
+      try {
+        const { data, error } = await supabase
+          .from('app_countdown')
+          .select('*')
+          .eq('id', 'primary')
+          .maybeSingle();
+
+        if (!error && data) {
+          const live: AppCountdown = {
+            id: data.id,
+            title: data.title || 'MomiCore Live Countdown',
+            subtitle: data.subtitle || '',
+            endsAt: data.ends_at,
+            isActive: Boolean(data.is_active),
+            updatedAt: data.updated_at,
+          };
+          if (typeof window !== 'undefined') {
+            try {
+              window.localStorage.setItem('momicore_countdown_override', JSON.stringify(live));
+            } catch {
+              // Ignore
+            }
+          }
+          return live;
+        }
+      } catch {
+        // Fallback below if table not created yet
+      }
+    }
+
+    if (localFallback && localFallback.endsAt) {
+      return localFallback;
+    }
+
+    return {
+      id: 'primary',
+      title: 'MomiCore Live Countdown',
+      subtitle: 'Set your exact target end date & time to launch live.',
+      endsAt: defaultEndsAt,
+      isActive: true,
+    };
+  },
+
+  async updateCountdown(payload: {
+    title: string;
+    subtitle: string;
+    endsAt: string;
+    isActive: boolean;
+  }): Promise<AppCountdown> {
+    const cleanTitle = payload.title.trim() || 'MomiCore Live Countdown';
+    const cleanSubtitle = payload.subtitle.trim();
+    const parsedDate = new Date(payload.endsAt);
+    if (Number.isNaN(parsedDate.getTime())) {
+      throw new Error('Please choose a valid ending date and time.');
+    }
+    const isoEndsAt = parsedDate.toISOString();
+
+    const nextValue: AppCountdown = {
+      id: 'primary',
+      title: cleanTitle,
+      subtitle: cleanSubtitle,
+      endsAt: isoEndsAt,
+      isActive: payload.isActive,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('momicore_countdown_override', JSON.stringify(nextValue));
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (isSupabaseConfigured) {
+      const { data, error } = await supabase
+        .from('app_countdown')
+        .upsert(
+          {
+            id: 'primary',
+            title: cleanTitle,
+            subtitle: cleanSubtitle,
+            ends_at: isoEndsAt,
+            is_active: payload.isActive,
+            updated_at: nextValue.updatedAt,
+          },
+          { onConflict: 'id' }
+        )
+        .select()
+        .maybeSingle();
+
+      if (error) {
+        console.warn('Supabase app_countdown upsert warning:', error.message);
+        if (!/could not find the table|schema cache|relation/i.test(error.message)) {
+          throw new Error(error.message);
+        }
+      } else if (data) {
+        return {
+          id: data.id,
+          title: data.title,
+          subtitle: data.subtitle || '',
+          endsAt: data.ends_at,
+          isActive: Boolean(data.is_active),
+          updatedAt: data.updated_at,
+        };
+      }
+    }
+
+    return nextValue;
+  },
+
+  // ---------------- NO-COPYRIGHT VIDEO & AUDIO LIBRARY ----------------
+  async getRoyaltyFreeMedia(): Promise<RoyaltyFreeMediaItem[]> {
+    let localItems: RoyaltyFreeMediaItem[] = [];
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem('momicore_royalty_free_media');
+        if (raw) localItems = JSON.parse(raw);
+      } catch {
+        localItems = [];
+      }
+    }
+
+    let remoteItems: RoyaltyFreeMediaItem[] = [];
+    if (isSupabaseConfigured) {
+      try {
+        const { data, error } = await supabase
+          .from('royalty_free_media')
+          .select('*')
+          .order('created_at', { ascending: false });
+
+        if (!error && data) {
+          remoteItems = data.map((row: any) => ({
+            id: row.id,
+            userId: row.user_id || null,
+            mediaType: row.media_type === 'audio' ? 'audio' : 'video',
+            title: row.title,
+            category: row.category || 'General',
+            creatorName: row.creator_name || 'Community Contributor',
+            license: row.license || 'CC0 · No Copyright',
+            durationSeconds: Number(row.duration_seconds ?? 30),
+            mediaUrl: row.media_url,
+            thumbnailUrl: row.thumbnail_url || undefined,
+            bpm: row.bpm ? Number(row.bpm) : undefined,
+            mood: row.mood || undefined,
+            isBuiltin: false,
+            createdAt: row.created_at,
+          }));
+        }
+      } catch {
+        // Fallback smoothly if table isn't created yet
+      }
+    }
+
+    const mergedMap = new Map<string, RoyaltyFreeMediaItem>();
+    for (const item of remoteItems) mergedMap.set(item.id, item);
+    for (const item of localItems) mergedMap.set(item.id, item);
+    for (const item of BUILTIN_ROYALTY_FREE_MEDIA) mergedMap.set(item.id, item);
+
+    return Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  },
+
+  async addRoyaltyFreeMedia(payload: {
+    userId?: string | null;
+    mediaType: 'video' | 'audio';
+    title: string;
+    category: string;
+    creatorName: string;
+    license?: string;
+    durationSeconds: number;
+    mediaUrl: string;
+    thumbnailUrl?: string;
+    bpm?: number;
+    mood?: string;
+  }): Promise<RoyaltyFreeMediaItem> {
+    // Enforce owner/admin authorization
+    const cachedUser = this.getLocallyStoredUser();
+    let authorized = canManageRoyaltyFreeLibrary(cachedUser);
+    if (!authorized && isSupabaseConfigured) {
+      const profile = await this.getCurrentProfile();
+      authorized = canManageRoyaltyFreeLibrary(profile);
+    }
+    if (!authorized) {
+      throw new Error('Only the platform owner can publish videos or audio to the No-Copyright Library.');
+    }
+
+    const cleanTitle = payload.title.trim();
+    const cleanUrl = payload.mediaUrl.trim();
+    if (!cleanTitle || !cleanUrl) {
+      throw new Error('Title and media file or URL are required.');
+    }
+
+    const isSafeMediaUrl =
+      cleanUrl.startsWith('https://') ||
+      cleanUrl.startsWith('http://') ||
+      cleanUrl.startsWith('/media/') ||
+      cleanUrl.startsWith('/assets/') ||
+      cleanUrl.startsWith('blob:') ||
+      cleanUrl.startsWith('data:audio/') ||
+      cleanUrl.startsWith('data:video/');
+    if (!isSafeMediaUrl) {
+      throw new Error('Please provide a valid HTTPS URL, /media path, or uploaded audio/video file.');
+    }
+
+    if (isSupabaseConfigured && payload.userId && !cleanUrl.startsWith('blob:')) {
+      try {
+        const { data, error } = await supabase
+          .from('royalty_free_media')
+          .insert({
+            user_id: payload.userId,
+            media_type: payload.mediaType,
+            title: cleanTitle,
+            category: payload.category.trim() || 'General',
+            creator_name: payload.creatorName.trim() || 'MomiCore Studio',
+            license: payload.license?.trim() || 'CC0 · Zero Copyright Claims',
+            duration_seconds: Math.max(1, Math.round(payload.durationSeconds || 30)),
+            media_url: cleanUrl,
+            thumbnail_url: payload.thumbnailUrl || null,
+            bpm: payload.bpm || null,
+            mood: payload.mood?.trim() || null,
+          })
+          .select()
+          .single();
+
+        if (!error && data) {
+          return {
+            id: data.id,
+            userId: data.user_id || null,
+            mediaType: data.media_type === 'audio' ? 'audio' : 'video',
+            title: data.title,
+            category: data.category,
+            creatorName: data.creator_name,
+            license: data.license,
+            durationSeconds: Number(data.duration_seconds ?? 30),
+            mediaUrl: data.media_url,
+            thumbnailUrl: data.thumbnail_url || undefined,
+            bpm: data.bpm ? Number(data.bpm) : undefined,
+            mood: data.mood || undefined,
+            isBuiltin: false,
+            createdAt: data.created_at,
+          };
+        }
+      } catch {
+        // Fallback to local library below
+      }
+    }
+
+    const localEntry: RoyaltyFreeMediaItem = {
+      id: `local_rf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      userId: payload.userId || null,
+      mediaType: payload.mediaType,
+      title: cleanTitle,
+      category: payload.category.trim() || 'General',
+      creatorName: payload.creatorName.trim() || 'MomiCore Studio',
+      license: payload.license?.trim() || 'CC0 · Zero Copyright Claims',
+      durationSeconds: Math.max(1, Math.round(payload.durationSeconds || 30)),
+      mediaUrl: cleanUrl,
+      thumbnailUrl: payload.thumbnailUrl,
+      bpm: payload.bpm,
+      mood: payload.mood?.trim(),
+      isBuiltin: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem('momicore_royalty_free_media');
+        const list: RoyaltyFreeMediaItem[] = raw ? JSON.parse(raw) : [];
+        window.localStorage.setItem('momicore_royalty_free_media', JSON.stringify([localEntry, ...list]));
+      } catch {
+        // Ignore quota errors
+      }
+    }
+    return localEntry;
+  },
+
+  async deleteRoyaltyFreeMedia(itemId: string): Promise<void> {
+    const cachedUser = this.getLocallyStoredUser();
+    let authorized = canManageRoyaltyFreeLibrary(cachedUser);
+    if (!authorized && isSupabaseConfigured) {
+      const profile = await this.getCurrentProfile();
+      authorized = canManageRoyaltyFreeLibrary(profile);
+    }
+    if (!authorized) {
+      throw new Error('Only the platform owner can remove items from the No-Copyright Library.');
+    }
+
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem('momicore_royalty_free_media');
+        if (raw) {
+          const list: RoyaltyFreeMediaItem[] = JSON.parse(raw);
+          window.localStorage.setItem(
+            'momicore_royalty_free_media',
+            JSON.stringify(list.filter(i => i.id !== itemId))
+          );
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    if (itemId.startsWith('local_rf_') || itemId.startsWith('rf_')) return;
+    if (!isSupabaseConfigured) return;
+    const { error } = await supabase.from('royalty_free_media').delete().eq('id', itemId);
+    if (error) throw error;
   },
 };
 

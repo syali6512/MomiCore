@@ -212,7 +212,7 @@ create policy "Users can update own notes"
 drop policy if exists "Users can delete own notes or admin" on public.notes;
 create policy "Users can delete own notes or admin"
   on public.notes for delete
-  using (auth.uid() = user_id or public.is_admin());
+  using (auth.uid()::text = user_id or public.is_admin());
 
 create table if not exists public.note_interactions (
   id uuid primary key default gen_random_uuid(),
@@ -357,6 +357,11 @@ drop policy if exists "Admin can moderate long videos" on public.long_videos;
 create policy "Admin can moderate long videos"
   on public.long_videos for update
   using (public.is_admin());
+
+drop policy if exists "Owners or admin delete long videos" on public.long_videos;
+create policy "Owners or admin delete long videos"
+  on public.long_videos for delete
+  using (auth.uid() = user_id or public.is_admin());
 
 -- ------------------------------------------------------------------------------
 -- 4. MARKET PRODUCTS & USER CART ITEMS
@@ -1494,5 +1499,85 @@ grant execute on function public.verify_user_pin(text, text) to anon, authentica
 grant execute on function public.get_passkey_options_for_identifier(text) to anon, authenticated;
 grant execute on function public.verify_user_passkey(text) to anon, authenticated;
 
+-- ------------------------------------------------------------------------------
+-- 11. LIVE EVENT / LAUNCH COUNTDOWN SETTINGS
+-- ------------------------------------------------------------------------------
+create table if not exists public.app_countdown (
+  id text primary key default 'primary',
+  title text not null default 'MomiCore Live Countdown',
+  subtitle text not null default 'Set the exact ending date & time in Admin Studio or on this banner.',
+  ends_at timestamptz not null default (now() + interval '7 days'),
+  is_active boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.app_countdown enable row level security;
+
+drop policy if exists "Public read countdown" on public.app_countdown;
+create policy "Public read countdown"
+  on public.app_countdown for select
+  using (true);
+
+drop policy if exists "Admins manage countdown" on public.app_countdown;
+create policy "Admins manage countdown"
+  on public.app_countdown for all
+  using (public.is_admin())
+  with check (public.is_admin());
+
+insert into public.app_countdown (id, title, subtitle, ends_at, is_active)
+values (
+  'primary',
+  'MomiCore Live Countdown',
+  'Scheduled countdown ending time (editable live by Owner).',
+  now() + interval '7 days',
+  true
+)
+on conflict (id) do nothing;
+
+-- ------------------------------------------------------------------------------
+-- 12. NO-COPYRIGHT (ROYALTY-FREE) VIDEO & AUDIO LIBRARY
+-- ------------------------------------------------------------------------------
+create table if not exists public.royalty_free_media (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete set null,
+  media_type text not null check (media_type in ('video', 'audio')),
+  title text not null,
+  category text not null default 'General',
+  creator_name text not null default 'MomiCore Studio',
+  license text not null default 'CC0 · No Copyright',
+  duration_seconds integer not null default 30,
+  media_url text not null,
+  thumbnail_url text,
+  bpm integer,
+  mood text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.royalty_free_media enable row level security;
+
+drop policy if exists "Public read royalty free media" on public.royalty_free_media;
+create policy "Public read royalty free media"
+  on public.royalty_free_media for select
+  using (true);
+
+drop policy if exists "Authenticated insert royalty free media" on public.royalty_free_media;
+drop policy if exists "Admins insert royalty free media" on public.royalty_free_media;
+create policy "Admins insert royalty free media"
+  on public.royalty_free_media for insert
+  with check (public.is_admin());
+
+drop policy if exists "Admins update royalty free media" on public.royalty_free_media;
+create policy "Admins update royalty free media"
+  on public.royalty_free_media for update
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "Owners or admin delete royalty free media" on public.royalty_free_media;
+drop policy if exists "Admins delete royalty free media" on public.royalty_free_media;
+create policy "Admins delete royalty free media"
+  on public.royalty_free_media for delete
+  using (public.is_admin());
+
 -- Refresh PostgREST API schema cache immediately
 notify pgrst, 'reload schema';
+

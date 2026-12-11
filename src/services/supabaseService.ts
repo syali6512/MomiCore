@@ -933,6 +933,11 @@ export const supabaseService = {
       currentUid = null;
     }
 
+    const cachedUser = this.getLocallyStoredUser();
+    if (cachedUser && (!cachedUser.isVerified && !cachedUser.isAdmin || cachedUser.isBanned)) {
+      return [];
+    }
+
     // Only Verified Content Creators (or Admins) appear in Private Creator Chat
     const { data, error } = await supabase
       .from('profiles')
@@ -950,6 +955,7 @@ export const supabaseService = {
           name: row.name,
           avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
           isVerified: Boolean(row.is_verified || row.is_admin),
+          isAdmin: Boolean(row.is_admin),
           badgeTitle: row.badge_title || (row.is_admin ? 'Platform Master' : 'Verified Creator'),
         }));
     }
@@ -966,6 +972,7 @@ export const supabaseService = {
       name: row.name,
       avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
       isVerified: Boolean(row.is_verified ?? true),
+      isAdmin: Boolean(row.is_admin ?? false),
       badgeTitle: row.badge_title || 'Verified Creator',
     }));
   },
@@ -1486,8 +1493,8 @@ export const supabaseService = {
   },
 
   async sendMessage(sender: User, receiverId: string, text: string): Promise<Message> {
-    if (!sender.isVerified && !sender.isAdmin) {
-      throw new Error('Private Chat is restricted to Verified Content Creators with an official badge.');
+    if (sender.isBanned || (!sender.isVerified && !sender.isAdmin)) {
+      throw new Error('Private Chat is restricted to Verified Content Creators and Administrators.');
     }
     const { data, error } = await supabase
       .from('messages')

@@ -152,5 +152,6 @@ export interface ChatProfile {
   name: string;
   avatar: string;
   isVerified?: boolean;
+  isAdmin?: boolean;
   badgeTitle?: string;
 }

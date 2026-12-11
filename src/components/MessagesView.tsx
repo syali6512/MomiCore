@@ -13,6 +13,7 @@ import {
   Lock,
   BadgeCheck,
   ShieldCheck,
+  Search,
 } from 'lucide-react';
 
 interface MessagesViewProps {
@@ -21,9 +22,12 @@ interface MessagesViewProps {
 }
 
 export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequireAuth }) => {
-  const isVerifiedCreator = Boolean(currentUser?.isVerified || currentUser?.isAdmin);
+  const canUseCreatorChat = Boolean(
+    currentUser && !currentUser.isBanned && (currentUser.isVerified || currentUser.isAdmin)
+  );
   const [activeTab, setActiveTab] = useState<'dms' | 'notifications'>('dms');
   const [selectedChatUser, setSelectedChatUser] = useState<ChatProfile | null>(null);
+  const [contactSearch, setContactSearch] = useState('');
   const [dmText, setDmText] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -37,12 +41,17 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
       setMessages([]);
       setNotifications([]);
       setContacts([]);
+      setSelectedChatUser(null);
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const canChat = Boolean(currentUser.isVerified || currentUser.isAdmin);
+      const canChat = Boolean(!currentUser.isBanned && (currentUser.isVerified || currentUser.isAdmin));
+      if (!canChat) {
+        setSelectedChatUser(null);
+        setDmText('');
+      }
       const [msgs, notifs, chatUsers] = await Promise.all([
         canChat ? supabaseService.getMessages() : Promise.resolve([]),
         supabaseService.getNotifications(),
@@ -50,7 +59,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
       ]);
       setMessages(msgs);
       setNotifications(notifs);
-      setContacts(chatUsers);
+      setContacts(chatUsers.filter(c => Boolean(c.isVerified || c.isAdmin)));
     } finally {
       setLoading(false);
     }
@@ -58,11 +67,32 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
 
   useEffect(() => {
     loadData();
-  }, [currentUser?.id, currentUser?.isVerified, currentUser?.isAdmin]);
+  }, [currentUser?.id, currentUser?.isVerified, currentUser?.isAdmin, currentUser?.isBanned]);
+
+  const handleStartConversation = (user: ChatProfile) => {
+    if (!canUseCreatorChat) {
+      setErrorMsg('Only Verified Content Creators or Administrators can start conversations.');
+      return;
+    }
+    if (!user.isVerified && !user.isAdmin) {
+      setErrorMsg('Conversations can only be started with Verified Content Creators or Administrators.');
+      return;
+    }
+    setErrorMsg('');
+    setSelectedChatUser(user);
+  };
 
   const handleSendDm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser || !isVerifiedCreator || !dmText.trim() || !selectedChatUser || sending) return;
+    if (!currentUser || !canUseCreatorChat) {
+      setErrorMsg('Only Verified Content Creators or Administrators can send messages.');
+      return;
+    }
+    if (!selectedChatUser || (!selectedChatUser.isVerified && !selectedChatUser.isAdmin)) {
+      setErrorMsg('Select a Verified Content Creator or Administrator to message.');
+      return;
+    }
+    if (!dmText.trim() || sending) return;
     setSending(true);
     setErrorMsg('');
     try {
@@ -88,7 +118,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
           <Lock className="w-10 h-10 momi-gold mx-auto" />
           <h3 className="font-display text-lg font-bold momi-text">Verified Creators Private Chat</h3>
           <p className="text-xs momi-muted max-w-md mx-auto">
-            Private creator messaging is reserved exclusively for verified MomiCore Content Creators carrying the official Verified Badge.
+            Private creator messaging is reserved exclusively for verified MomiCore Content Creators and Administrators.
           </p>
           <button
             onClick={onRequireAuth}
@@ -100,6 +130,13 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
       </div>
     );
   }
+
+  const eligibleContacts = contacts.filter(u => {
+    if (!u.isVerified && !u.isAdmin) return false;
+    const q = contactSearch.trim().toLowerCase();
+    if (!q) return true;
+    return u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q);
+  });
 
   const likesCount = notifications.filter(n => n.type === 'like' && !n.read).length;
   const followsCount = notifications.filter(n => n.type === 'follow' && !n.read).length;
@@ -118,12 +155,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
                 : 'momi-muted border-transparent hover:opacity-90'
             }`}
           >
-            {isVerifiedCreator ? (
+            {canUseCreatorChat ? (
               <BadgeCheck className="w-4 h-4 text-amber-400" />
             ) : (
               <Lock className="w-3.5 h-3.5 text-amber-400" />
             )}
-            <span>Creator Chat {isVerifiedCreator ? `(${contacts.length})` : '(Private)'}</span>
+            <span>Creator Chat {canUseCreatorChat ? `(${contacts.length})` : '(Private)'}</span>
           </button>
 
           <button
@@ -138,7 +175,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
           </button>
         </div>
 
-        {isVerifiedCreator && (
+        {canUseCreatorChat && (
           <VerifiedBadge
             isVerified={currentUser.isVerified}
             isAdmin={currentUser.isAdmin}
@@ -225,7 +262,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
             )}
           </div>
         </div>
-      ) : !isVerifiedCreator ? (
+      ) : !canUseCreatorChat ? (
         <div className="max-w-2xl mx-auto">
           <div className="momi-hero rounded-2xl p-6 sm:p-10 text-center space-y-4 border border-amber-500/40">
             <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center mx-auto">
@@ -233,14 +270,14 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
             </div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[11px] font-bold">
               <BadgeCheck className="w-3.5 h-3.5 text-amber-400" />
-              <span>Verified Creators Only</span>
+              <span>Verified Creators &amp; Admins Only</span>
             </div>
             <h3 className="font-display text-lg sm:text-xl font-bold momi-text">
               Private Creator Chat is Locked
             </h3>
             <p className="text-xs momi-muted max-w-md mx-auto leading-relaxed">
-              To keep creator discussions authentic and spam-free, direct chat is private to Content Creators who hold an official{' '}
-              <strong className="text-amber-300">Verified Badge</strong> granted by the MomiCore Administrator.
+              Only accounts with an official <strong className="text-amber-300">Verified Badge</strong> or{' '}
+              <strong className="text-amber-300">Admin</strong> status can start conversations or send messages here.
             </p>
             <div className="momi-surface-elevated rounded-xl p-4 text-left max-w-md mx-auto space-y-2 border momi-border">
               <div className="flex items-center gap-2 text-xs font-semibold momi-text">
@@ -249,30 +286,43 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
               </div>
               <p className="text-[11px] momi-muted leading-relaxed">
                 Publish quality notes or videos on your channel. Once the MomiCore Owner grants the Verified Badge to your account{' '}
-                <span className="momi-gold font-mono">@{currentUser.username}</span>, this private lounge unlocks automatically.
+                <span className="momi-gold font-mono">@{currentUser.username}</span>, you can start conversations and send messages immediately.
               </p>
             </div>
           </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-5xl mx-auto md:min-h-[65vh]">
-          <div className="momi-card rounded-2xl p-4 overflow-y-auto space-y-2 max-h-56 md:max-h-none min-w-0">
-            <div className="flex items-center justify-between mb-3">
+          <div className="momi-card rounded-2xl p-4 overflow-y-auto space-y-2.5 max-h-64 md:max-h-none min-w-0">
+            <div className="flex items-center justify-between">
               <h4 className="text-[10px] font-semibold momi-gold uppercase tracking-[0.2em]">
                 Verified Creators
               </h4>
               <BadgeCheck className="w-3.5 h-3.5 text-amber-400" />
             </div>
-            {contacts.length === 0 ? (
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 momi-muted absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={contactSearch}
+                onChange={e => setContactSearch(e.target.value)}
+                placeholder="Start conversation..."
+                className="w-full momi-input rounded-xl pl-8 pr-3 py-2 text-[11px]"
+              />
+            </div>
+
+            {eligibleContacts.length === 0 ? (
               <p className="text-xs momi-muted text-center py-6">
-                No other verified creators are online yet. Grant Verified Badges in Admin Studio to add creators here.
+                No verified creators matched yet. Grant Verified Badges in Admin Studio to unlock conversations.
               </p>
             ) : (
-              contacts.map(u => (
-                <div
+              eligibleContacts.map(u => (
+                <button
                   key={u.id}
-                  onClick={() => setSelectedChatUser(u)}
-                  className={`flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-all min-w-0 ${
+                  type="button"
+                  onClick={() => handleStartConversation(u)}
+                  className={`w-full text-left flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-all min-w-0 ${
                     selectedChatUser?.id === u.id
                       ? 'momi-hero'
                       : 'momi-surface-elevated hover:border-[var(--momi-gold)]'
@@ -282,11 +332,11 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1 min-w-0">
                       <h4 className="font-semibold text-xs truncate momi-text">{u.name}</h4>
-                      <VerifiedBadge isVerified={u.isVerified ?? true} badgeTitle={u.badgeTitle} mode="icon" />
+                      <VerifiedBadge isVerified={u.isVerified} isAdmin={u.isAdmin} badgeTitle={u.badgeTitle} mode="icon" />
                     </div>
                     <p className="text-[10px] momi-muted truncate font-mono-tabular">@{u.username}</p>
                   </div>
-                </div>
+                </button>
               ))
             )}
           </div>
@@ -300,12 +350,23 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <h4 className="font-semibold text-xs momi-text truncate">{selectedChatUser.name}</h4>
-                        <VerifiedBadge isVerified={selectedChatUser.isVerified ?? true} badgeTitle={selectedChatUser.badgeTitle} mode="icon" />
+                        <VerifiedBadge
+                          isVerified={selectedChatUser.isVerified}
+                          isAdmin={selectedChatUser.isAdmin}
+                          badgeTitle={selectedChatUser.badgeTitle}
+                          mode="icon"
+                        />
                       </div>
                       <p className="text-[10px] momi-muted font-mono-tabular truncate">@{selectedChatUser.username}</p>
                     </div>
                   </div>
-                  <VerifiedBadge isVerified badgeTitle={selectedChatUser.badgeTitle || 'Verified Creator'} mode="pill" className="hidden sm:inline-flex" />
+                  <VerifiedBadge
+                    isVerified={selectedChatUser.isVerified}
+                    isAdmin={selectedChatUser.isAdmin}
+                    badgeTitle={selectedChatUser.badgeTitle || (selectedChatUser.isAdmin ? 'Administrator' : 'Verified Creator')}
+                    mode="pill"
+                    className="hidden sm:inline-flex"
+                  />
                 </div>
 
                 <div className="flex-1 p-3.5 sm:p-4 overflow-y-auto space-y-3">
@@ -342,13 +403,14 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
                   <input
                     type="text"
                     value={dmText}
+                    disabled={!canUseCreatorChat || sending}
                     onChange={e => setDmText(e.target.value)}
                     placeholder={`Message verified creator ${selectedChatUser.name}...`}
-                    className="flex-1 momi-input rounded-xl px-4 py-2.5 text-xs"
+                    className="flex-1 momi-input rounded-xl px-4 py-2.5 text-xs disabled:opacity-50"
                   />
                   <button
                     type="submit"
-                    disabled={sending}
+                    disabled={!canUseCreatorChat || sending || !dmText.trim()}
                     className="min-h-[42px] min-w-[42px] flex items-center justify-center momi-btn-primary rounded-xl disabled:opacity-50"
                   >
                     <Send className="w-4 h-4" />
@@ -360,7 +422,7 @@ export const MessagesView: React.FC<MessagesViewProps> = ({ currentUser, onRequi
                 <MessageCircle className="w-12 h-12 mb-1 opacity-40" />
                 <p className="text-xs font-medium momi-text">Verified Creator Private Lounge</p>
                 <p className="text-xs momi-muted max-w-xs">
-                  Select a Verified Content Creator from the left to begin private creator-to-creator messaging.
+                  Select a Verified Content Creator or Admin from the left to start a private conversation.
                 </p>
               </div>
             )}

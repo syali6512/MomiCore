@@ -121,70 +121,31 @@ export const CountdownBanner: React.FC<CountdownBannerProps> = ({ currentUser })
   };
 
   return (
-    <section className="momi-hero rounded-2xl p-4 sm:p-5 border border-amber-500/35 relative overflow-hidden space-y-4">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-[0.16em] ${
-                !countdown.isActive
-                  ? 'bg-zinc-800 text-zinc-400 border border-zinc-700'
-                  : hasEnded
-                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                  : 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
-              }`}
-            >
-              <Timer className="w-3 h-3" />
-              {!countdown.isActive ? 'Hidden from Feed' : hasEnded ? 'Countdown Ended' : 'Live Countdown'}
-            </span>
-            <span className="text-[11px] momi-muted font-mono-tabular flex items-center gap-1">
-              <Calendar className="w-3 h-3 momi-gold shrink-0" />
-              Ends:{' '}
-              {Number.isNaN(targetMs)
-                ? 'Not set'
-                : new Date(targetMs).toLocaleString(undefined, {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-            </span>
+    <section className="momi-card rounded-xl px-3.5 py-2.5 border border-amber-500/30 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <Timer className="w-4 h-4 momi-gold shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold momi-text truncate">
+              {countdown.title}
+              {!countdown.isActive && <span className="momi-muted font-normal"> · Hidden</span>}
+            </p>
+            {countdown.subtitle && (
+              <p className="text-[11px] momi-muted truncate">{countdown.subtitle}</p>
+            )}
           </div>
-
-          <h3 className="font-display text-base sm:text-lg font-bold momi-text break-words">
-            {countdown.title}
-          </h3>
-          {countdown.subtitle && (
-            <p className="text-xs momi-muted break-words">{countdown.subtitle}</p>
-          )}
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {hasEnded ? (
-            <div className="px-4 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-2">
-              <Clock className="w-4 h-4 shrink-0" />
-              <span>Countdown Ended — Target Time Reached</span>
-            </div>
+            <span className="text-[11px] font-semibold text-rose-400 font-mono-tabular">
+              Ended
+            </span>
           ) : (
-            <div className="grid grid-cols-4 gap-2 font-mono-tabular">
-              {[
-                { label: 'Days', value: days },
-                { label: 'Hrs', value: hours },
-                { label: 'Min', value: minutes },
-                { label: 'Sec', value: seconds },
-              ].map(unit => (
-                <div
-                  key={unit.label}
-                  className="momi-card rounded-xl px-2.5 sm:px-3 py-2 text-center border momi-border min-w-[54px] sm:min-w-[62px]"
-                >
-                  <p className="text-base sm:text-lg font-bold momi-gold leading-none">
-                    {String(unit.value).padStart(2, '0')}
-                  </p>
-                  <p className="text-[9px] uppercase tracking-wider momi-muted mt-1">{unit.label}</p>
-                </div>
-              ))}
-            </div>
+            <span className="text-xs font-bold momi-gold font-mono-tabular tracking-tight">
+              {days > 0 ? `${days}d ` : ''}
+              {String(hours).padStart(2, '0')}h:{String(minutes).padStart(2, '0')}m:{String(seconds).padStart(2, '0')}s
+            </span>
           )}
 
           {currentUser?.isAdmin && (
@@ -197,10 +158,11 @@ export const CountdownBanner: React.FC<CountdownBannerProps> = ({ currentUser })
                 setIsActive(countdown.isActive);
                 setIsEditing(prev => !prev);
               }}
-              className="min-h-[40px] px-3.5 py-2 momi-btn-secondary text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap"
+              aria-label="Set countdown end time"
+              className="min-h-[32px] px-2.5 py-1 momi-btn-secondary text-[11px] font-semibold rounded-lg flex items-center gap-1 whitespace-nowrap"
             >
-              <Pencil className="w-3.5 h-3.5 momi-gold" />
-              <span>{isEditing ? 'Close Editor' : 'Set End Time'}</span>
+              <Pencil className="w-3 h-3 momi-gold" />
+              <span>{isEditing ? 'Close' : 'Edit'}</span>
             </button>
           )}
         </div>

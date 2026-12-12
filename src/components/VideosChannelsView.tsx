@@ -31,6 +31,7 @@ import {
 interface VideosChannelsViewProps {
   currentUser: User | null;
   onRequireAuth?: () => void;
+  externalSearchQuery?: string;
 }
 
 function formatDuration(seconds: number): string {
@@ -39,7 +40,11 @@ function formatDuration(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentUser, onRequireAuth }) => {
+export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({
+  currentUser,
+  onRequireAuth,
+  externalSearchQuery = '',
+}) => {
   const [sectionTab, setSectionTab] = useState<'channels' | 'library'>('channels');
   const [libraryChannel, setLibraryChannel] = useState<'video' | 'audio'>('video');
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -344,25 +349,25 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
     }
   };
 
+  const effectiveQuery = (externalSearchQuery || searchQuery).trim().toLowerCase();
+
   const filteredChannels = channels.filter(c => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
+    if (!effectiveQuery) return true;
     return (
-      c.name.toLowerCase().includes(q) ||
-      c.handle.toLowerCase().includes(q) ||
-      c.description.toLowerCase().includes(q)
+      c.name.toLowerCase().includes(effectiveQuery) ||
+      c.handle.toLowerCase().includes(effectiveQuery) ||
+      c.description.toLowerCase().includes(effectiveQuery)
     );
   });
 
   const filteredVideos = videos.filter(v => {
     const matchChannel = selectedChannelId === 'all' || v.channelId === selectedChannelId;
     if (!matchChannel) return false;
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
+    if (!effectiveQuery) return true;
     return (
-      v.title.toLowerCase().includes(q) ||
-      v.description.toLowerCase().includes(q) ||
-      (v.channelName || v.author.name).toLowerCase().includes(q)
+      v.title.toLowerCase().includes(effectiveQuery) ||
+      v.description.toLowerCase().includes(effectiveQuery) ||
+      (v.channelName || v.author.name).toLowerCase().includes(effectiveQuery)
     );
   });
 
@@ -380,53 +385,19 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
     : 0;
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 space-y-5 sm:space-y-6 overflow-x-clip">
-      {/* Header Banner */}
-      <div className="momi-hero rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold flex items-center gap-2 mb-1.5">
-            <Tv className="w-3.5 h-3.5" />
-            <span>MomiCore Cinema · Channels Network</span>
-          </p>
-          <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text">
-            Long-Form Screening &amp; Channels
-          </h2>
-          <p className="text-xs momi-muted mt-1">
-            Customize Channel Art &amp; DP, upload long videos, and stream with automated MomiCore watermark protection.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => (currentUser ? setShowCreateChannel(true) : onRequireAuth?.())}
-            className="min-h-[42px] px-4 py-2.5 momi-btn-secondary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Users className="w-4 h-4 momi-gold" />
-            <span>Create Channel</span>
-          </button>
-
-          <button
-            onClick={() => (currentUser ? setShowUploadVideo(true) : onRequireAuth?.())}
-            className="min-h-[42px] px-4 py-2.5 momi-btn-primary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Upload Long Video</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Mode Switcher: Creator Channels + No-Copyright Video & Audio Channels */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 momi-surface-elevated rounded-xl border momi-border">
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-5 pb-24 pt-2.5 sm:pt-4 space-y-4 overflow-x-clip">
+      {/* Compact Single-Row Channel Mode Strip + Creator Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <button
             type="button"
             onClick={() => setSectionTab('channels')}
-            className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-              sectionTab === 'channels' ? 'momi-btn-primary' : 'momi-muted hover:momi-text'
+            className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              sectionTab === 'channels' ? 'momi-btn-primary' : 'momi-btn-secondary'
             }`}
           >
             <Tv className="w-3.5 h-3.5" />
-            <span>Creator Channels</span>
+            <span>Channels</span>
           </button>
           <button
             type="button"
@@ -434,14 +405,14 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
               setLibraryChannel('video');
               setSectionTab('library');
             }}
-            className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+            className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               sectionTab === 'library' && libraryChannel === 'video'
                 ? 'momi-btn-primary'
-                : 'momi-muted hover:momi-text'
+                : 'momi-btn-secondary'
             }`}
           >
             <Video className="w-3.5 h-3.5" />
-            <span>No-Copyright Video Channel</span>
+            <span>No-Copyright Videos</span>
           </button>
           <button
             type="button"
@@ -449,22 +420,44 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
               setLibraryChannel('audio');
               setSectionTab('library');
             }}
-            className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+            className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               sectionTab === 'library' && libraryChannel === 'audio'
                 ? 'momi-btn-primary'
-                : 'momi-muted hover:momi-text'
+                : 'momi-btn-secondary'
             }`}
           >
             <Music2 className="w-3.5 h-3.5" />
-            <span>No-Copyright Audio Channel</span>
+            <span>No-Copyright Audio</span>
           </button>
         </div>
+
+        {sectionTab === 'channels' && (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => (currentUser ? setShowCreateChannel(true) : onRequireAuth?.())}
+              className="min-h-[36px] px-3 py-1.5 momi-btn-secondary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5 momi-gold" />
+              <span>New Channel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => (currentUser ? setShowUploadVideo(true) : onRequireAuth?.())}
+              className="min-h-[36px] px-3.5 py-1.5 momi-btn-primary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Upload</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {sectionTab === 'library' ? (
         <RoyaltyFreeLibraryView
           embedded
           initialChannel={libraryChannel}
+          externalSearchQuery={externalSearchQuery}
           currentUser={currentUser}
           onRequireAuth={onRequireAuth}
           onUseMediaInCreate={(item: RoyaltyFreeMediaItem, resolvedUrl: string) => {
@@ -487,556 +480,384 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
         />
       ) : (
         <>
-      {notice && (
-        <div className="p-3.5 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      )}
+          {notice && (
+            <div className="p-3 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{notice}</span>
+            </div>
+          )}
 
-      {errorMsg && (
-        <div className="p-3.5 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-400 text-xs">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
+          {errorMsg && (
+            <div className="p-3 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-400 text-xs">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
-      {/* Search Bar */}
-      <div className="relative">
-        <Search className="w-4 h-4 momi-muted absolute left-4 top-3" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
-          placeholder="Search channels, broadcasts, or creators..."
-          className="w-full momi-input rounded-xl pl-11 pr-4 py-2.5 text-xs"
-        />
-      </div>
-
-      {loading ? (
-        <div className="flex items-center justify-center py-16 momi-muted text-xs gap-2">
-          <Loader2 className="w-5 h-5 animate-spin momi-gold" />
-          <span>Loading Channels &amp; Broadcasts from Supabase...</span>
-        </div>
-      ) : (
-        <>
-          {/* Facebook & YouTube Style Channel Art & Overlapping Circular Profile Image Header */}
-          {headerChannel && (
-            <section className="momi-hero rounded-2xl overflow-hidden border momi-border-strong shadow-2xl">
-              {/* Wide Channel Art Cover Banner */}
-              <div className="relative h-40 sm:h-56 md:h-64 w-full bg-black overflow-hidden">
-                <img
-                  src={headerChannel.bannerUrl}
-                  alt={`${headerChannel.name} Channel Art`}
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-                <MomiWatermarkOverlay variant="banner" />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
-
-                {canEditHeaderChannel && (
-                  <div className="absolute top-3 right-3 sm:bottom-3 sm:top-auto z-20 flex items-center gap-2">
-                    <label className="min-h-[34px] px-3 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/25 text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer transition-colors">
-                      {processingUpload ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                      ) : (
-                        <ImagePlus className="w-3.5 h-3.5 text-amber-400" />
-                      )}
-                      <span>Edit Channel Art</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={e => handleQuickChannelImageUpload(e, headerChannel, 'bannerUrl')}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setEditingChannel({ ...headerChannel })}
-                      className="min-h-[34px] px-3 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/25 text-[11px] font-semibold text-white flex items-center gap-1.5 transition-colors"
-                    >
-                      <Pencil className="w-3.5 h-3.5 text-amber-400" />
-                      <span className="hidden sm:inline">Customize</span>
-                    </button>
+          {loading ? (
+            <div className="flex items-center justify-center py-16 momi-muted text-xs gap-2">
+              <Loader2 className="w-5 h-5 animate-spin momi-gold" />
+              <span>Loading channels &amp; videos...</span>
+            </div>
+          ) : (
+            <>
+              {/* Horizontal Circular Channel Strip (Subscriptions-Style Quick Switcher) */}
+              <div className="flex items-start gap-3.5 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedChannelId('all')}
+                  className="flex flex-col items-center gap-1.5 w-16 shrink-0 group"
+                >
+                  <div
+                    className={`w-13 h-13 rounded-full flex items-center justify-center border-2 transition-all ${
+                      selectedChannelId === 'all'
+                        ? 'momi-btn-primary border-[var(--momi-gold)]'
+                        : 'momi-surface-elevated momi-border group-hover:border-[var(--momi-gold)]'
+                    }`}
+                  >
+                    <Tv className="w-5 h-5" />
                   </div>
-                )}
-              </div>
+                  <span
+                    className={`text-[11px] truncate w-full text-center ${
+                      selectedChannelId === 'all' ? 'momi-gold font-semibold' : 'momi-muted'
+                    }`}
+                  >
+                    All
+                  </span>
+                </button>
 
-              {/* Overlapping Circular Profile Image + Channel Metadata (FB & YouTube Layout) */}
-              <div className="px-4 sm:px-6 pb-5 pt-0 -mt-12 sm:-mt-16 relative z-20">
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                  <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 min-w-0 text-center sm:text-left">
-                    {/* Circular Overlapping Channel DP */}
-                    <div className="relative shrink-0">
+                {filteredChannels.map(ch => {
+                  const isSelected = selectedChannelId === ch.id;
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => setSelectedChannelId(isSelected ? 'all' : ch.id)}
+                      className="flex flex-col items-center gap-1.5 w-16 shrink-0 group"
+                    >
                       <img
-                        src={headerChannel.avatar}
-                        alt={headerChannel.name}
-                        className="w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-full object-cover ring-4 ring-[#09090d] border-2 momi-border-strong shadow-2xl bg-black"
+                        src={ch.avatar}
+                        alt={ch.name}
+                        className={`w-13 h-13 rounded-full object-cover border-2 transition-all bg-black ${
+                          isSelected
+                            ? 'border-[var(--momi-gold)] ring-2 ring-amber-400/30'
+                            : 'momi-border group-hover:border-[var(--momi-gold)]'
+                        }`}
                         referrerPolicy="no-referrer"
                       />
-                      {canEditHeaderChannel && (
-                        <label
-                          title="Change Channel Profile Image"
-                          className="absolute bottom-0.5 right-0.5 w-8 h-8 sm:w-9 sm:h-9 rounded-full momi-btn-primary flex items-center justify-center shadow-lg border-2 border-[#09090d] cursor-pointer"
-                        >
-                          <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      <span
+                        className={`text-[11px] truncate w-full text-center ${
+                          isSelected ? 'momi-gold font-semibold' : 'momi-muted'
+                        }`}
+                      >
+                        {ch.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Channel Banner Header — shown cleanly when a specific channel is selected */}
+              {activeChannel && (
+                <section className="momi-hero rounded-2xl overflow-hidden border momi-border">
+                  <div className="relative h-28 sm:h-40 w-full bg-black overflow-hidden">
+                    <img
+                      src={activeChannel.bannerUrl}
+                      alt={`${activeChannel.name} Channel Art`}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                    <MomiWatermarkOverlay variant="banner" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
+
+                    {canEditHeaderChannel && (
+                      <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1.5">
+                        <label className="min-h-[32px] px-2.5 py-1 rounded-xl bg-black/75 hover:bg-black/90 border border-white/20 text-[11px] font-semibold text-white flex items-center gap-1.5 cursor-pointer">
+                          {processingUpload ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                          ) : (
+                            <ImagePlus className="w-3.5 h-3.5 text-amber-400" />
+                          )}
+                          <span>Art</span>
                           <input
                             type="file"
                             accept="image/*"
                             className="hidden"
-                            onChange={e => handleQuickChannelImageUpload(e, headerChannel, 'avatar')}
+                            onChange={e => handleQuickChannelImageUpload(e, activeChannel, 'bannerUrl')}
                           />
                         </label>
-                      )}
-                    </div>
-
-                    <div className="min-w-0 sm:pb-1">
-                      <div className="flex items-center justify-center sm:justify-start gap-1.5">
-                        <h3 className="font-display text-lg sm:text-2xl font-bold momi-text truncate">
-                          {headerChannel.name}
-                        </h3>
-                        <VerifiedBadge isVerified badgeTitle="Verified Channel" mode="icon" />
-                      </div>
-                      <p className="text-xs momi-gold font-mono-tabular mt-0.5">
-                        @{headerChannel.handle} · {headerChannel.subscribersCount.toLocaleString()} subscribers · {headerChannelVideoCount} videos
-                      </p>
-                      <p className="text-xs momi-muted mt-1 line-clamp-2 max-w-2xl">{headerChannel.description}</p>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 shrink-0 sm:pb-1">
-                    <button
-                      onClick={e => handleSubscribeToggle(e, headerChannel.id)}
-                      className={`min-h-[40px] px-5 py-2 rounded-full text-xs font-semibold ${
-                        headerChannel.isSubscribed ? 'momi-btn-secondary' : 'momi-btn-primary'
-                      }`}
-                    >
-                      {headerChannel.isSubscribed ? 'Subscribed' : 'Subscribe'}
-                    </button>
-
-                    {canEditHeaderChannel && (
-                      confirmDeleteChannelId === headerChannel.id ? (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={deletingChannel}
-                            onClick={() => handleDeleteChannel(headerChannel.id)}
-                            className="min-h-[40px] px-3.5 py-2 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
-                          >
-                            {deletingChannel ? 'Deleting...' : 'Confirm Delete'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteChannelId(null)}
-                            className="min-h-[40px] px-3 py-2 rounded-full momi-btn-secondary text-xs font-semibold"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteChannelId(headerChannel.id)}
-                          title="Delete Channel"
-                          className="min-h-[40px] px-3.5 py-2 rounded-full momi-btn-secondary text-red-400 hover:bg-red-500/15 text-xs font-semibold flex items-center gap-1.5"
+                          onClick={() => setEditingChannel({ ...activeChannel })}
+                          className="min-h-[32px] px-2.5 py-1 rounded-xl bg-black/75 hover:bg-black/90 border border-white/20 text-[11px] font-semibold text-white flex items-center gap-1"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete</span>
+                          <Pencil className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Edit</span>
                         </button>
-                      )
+                      </div>
                     )}
                   </div>
-                </div>
-              </div>
-            </section>
-          )}
 
-          {/* OFFICIAL NO-COPYRIGHT CHANNELS (VIDEO & AUDIO) */}
-          <section className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Music2 className="w-4 h-4 momi-gold" />
-              <h3 className="font-display text-base font-bold tracking-wide momi-text">
-                No-Copyright Studio Channels (2)
-              </h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              <div
-                onClick={() => {
-                  setLibraryChannel('video');
-                  setSectionTab('library');
-                }}
-                className="momi-card rounded-2xl overflow-hidden cursor-pointer hover:border-[var(--momi-gold)] transition-all flex flex-col"
-              >
-                <div className="relative h-20 w-full bg-black overflow-hidden">
-                  <img
-                    src="/media/thumbs/hero.jpg"
-                    alt="MomiCore No-Copyright Video Channel"
-                    className="w-full h-full object-cover opacity-85"
-                  />
-                  <MomiWatermarkOverlay variant="compact" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent" />
-                </div>
-                <div className="p-4 -mt-7 relative z-10 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src="/assets/aistudio/momiroot_custom_logo.jpg"
-                      alt="No-Copyright Video Channel"
-                      className="w-12 h-12 rounded-full object-cover ring-2 ring-[#09090d] border momi-border-strong shrink-0 bg-black shadow-lg"
-                    />
-                    <div className="min-w-0 pt-3">
-                      <div className="flex items-center gap-1.5">
-                        <h4 className="text-sm font-semibold momi-text truncate">
-                          No-Copyright Video Channel
-                        </h4>
-                        <VerifiedBadge isVerified badgeTitle="Official CC0 Channel" mode="icon" />
-                      </div>
-                      <p className="text-[11px] momi-muted truncate font-mono-tabular">
-                        @momicore_videos_cc0 · {BUILTIN_ROYALTY_FREE_MEDIA.filter(m => m.mediaType === 'video').length}+ HD Videos
-                      </p>
-                    </div>
-                  </div>
-                  <span className="min-h-[36px] px-3.5 py-1.5 rounded-xl momi-btn-primary text-[11px] font-semibold shrink-0 mt-3 flex items-center gap-1.5">
-                    <Video className="w-3.5 h-3.5" />
-                    <span>Open</span>
-                  </span>
-                </div>
-              </div>
-
-              <div
-                onClick={() => {
-                  setLibraryChannel('audio');
-                  setSectionTab('library');
-                }}
-                className="momi-card rounded-2xl overflow-hidden cursor-pointer hover:border-[var(--momi-gold)] transition-all flex flex-col"
-              >
-                <div className="relative h-20 w-full bg-black overflow-hidden">
-                  <img
-                    src="/media/thumbs/bag.jpg"
-                    alt="MomiCore No-Copyright Audio Channel"
-                    className="w-full h-full object-cover opacity-85"
-                  />
-                  <MomiWatermarkOverlay variant="compact" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent" />
-                </div>
-                <div className="p-4 -mt-7 relative z-10 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src="/assets/aistudio/momiroot_custom_logo.jpg"
-                      alt="No-Copyright Audio Channel"
-                      className="w-12 h-12 rounded-full object-cover ring-2 ring-[#09090d] border momi-border-strong shrink-0 bg-black shadow-lg"
-                    />
-                    <div className="min-w-0 pt-3">
-                      <div className="flex items-center gap-1.5">
-                        <h4 className="text-sm font-semibold momi-text truncate">
-                          No-Copyright Audio Channel
-                        </h4>
-                        <VerifiedBadge isVerified badgeTitle="Official CC0 Channel" mode="icon" />
-                      </div>
-                      <p className="text-[11px] momi-muted truncate font-mono-tabular">
-                        @momicore_audio_cc0 · {BUILTIN_ROYALTY_FREE_MEDIA.filter(m => m.mediaType === 'audio').length}+ Studio Tracks
-                      </p>
-                    </div>
-                  </div>
-                  <span className="min-h-[36px] px-3.5 py-1.5 rounded-xl momi-btn-primary text-[11px] font-semibold shrink-0 mt-3 flex items-center gap-1.5">
-                    <Music2 className="w-3.5 h-3.5" />
-                    <span>Open</span>
-                  </span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* CHANNELS DIRECTORY */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 momi-gold" />
-                <h3 className="font-display text-base font-bold tracking-wide momi-text">
-                  Channels Directory ({filteredChannels.length})
-                </h3>
-              </div>
-              {selectedChannelId !== 'all' && (
-                <button
-                  onClick={() => setSelectedChannelId('all')}
-                  className="text-xs font-semibold momi-gold hover:underline whitespace-nowrap"
-                >
-                  Show All Channels
-                </button>
-              )}
-            </div>
-
-            {filteredChannels.length === 0 ? (
-              <div className="momi-card rounded-2xl p-6 text-center text-xs momi-muted">
-                No channels found yet. Create the first channel with Channel Art &amp; DP above.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {filteredChannels.map(ch => {
-                  const isSelected = selectedChannelId === ch.id;
-                  const canEdit = Boolean(currentUser && (currentUser.isAdmin || ch.ownerId === currentUser.id));
-                  return (
-                    <div
-                      key={ch.id}
-                      onClick={() => setSelectedChannelId(isSelected ? 'all' : ch.id)}
-                      className={`rounded-2xl overflow-hidden cursor-pointer transition-all flex flex-col ${
-                        isSelected ? 'momi-hero' : 'momi-card hover:border-[var(--momi-gold)]'
-                      }`}
-                    >
-                      {/* Mini Channel Art Strip */}
-                      <div className="relative h-16 w-full bg-black overflow-hidden">
+                  <div className="px-4 pb-4 -mt-9 relative z-20 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                    <div className="flex items-end gap-3 min-w-0">
+                      <div className="relative shrink-0">
                         <img
-                          src={ch.bannerUrl}
-                          alt={`${ch.name} art`}
-                          className="w-full h-full object-cover opacity-85"
+                          src={activeChannel.avatar}
+                          alt={activeChannel.name}
+                          className="w-18 h-18 sm:w-20 sm:h-20 rounded-full object-cover ring-4 ring-[#09090d] border momi-border-strong bg-black"
                           referrerPolicy="no-referrer"
                         />
-                        <MomiWatermarkOverlay variant="compact" />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 to-transparent" />
-                      </div>
-
-                      <div className="p-4 -mt-7 relative z-10 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img
-                            src={ch.avatar}
-                            alt={ch.name}
-                            className="w-12 h-12 rounded-full object-cover ring-2 ring-[#09090d] border momi-border-strong shrink-0 bg-black shadow-lg"
-                            referrerPolicy="no-referrer"
-                          />
-                          <div className="min-w-0 pt-3">
-                            <div className="flex items-center gap-1.5">
-                              <h4 className="text-sm font-semibold momi-text truncate">{ch.name}</h4>
-                              <VerifiedBadge isVerified badgeTitle="Verified Channel" mode="icon" />
-                            </div>
-                            <p className="text-[11px] momi-muted truncate font-mono-tabular">
-                              @{ch.handle} · {ch.subscribersCount.toLocaleString()} subs
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0 pt-3">
-                          {canEdit && (
-                            <button
-                              type="button"
-                              onClick={e => {
-                                e.stopPropagation();
-                                setEditingChannel({ ...ch });
-                              }}
-                              title="Edit Channel Art & DP"
-                              className="w-8 h-8 rounded-xl momi-btn-secondary flex items-center justify-center text-amber-400"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <button
-                            onClick={e => handleSubscribeToggle(e, ch.id)}
-                            className={`min-h-[36px] px-3 py-1.5 rounded-xl text-[11px] font-semibold shrink-0 transition-colors whitespace-nowrap ${
-                              ch.isSubscribed ? 'momi-btn-secondary' : 'momi-btn-primary'
-                            }`}
+                        {canEditHeaderChannel && (
+                          <label
+                            title="Change Channel Profile Image"
+                            className="absolute bottom-0 right-0 w-7 h-7 rounded-full momi-btn-primary flex items-center justify-center border-2 border-[#09090d] cursor-pointer"
                           >
-                            {ch.isSubscribed ? 'Subscribed' : 'Subscribe'}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* INLINE LONG VIDEO THEATER PLAYER WITH AUTOMATED WATERMARK */}
-          {activeVideo && (
-            <section className="momi-card rounded-2xl overflow-hidden">
-              <div className="aspect-video bg-black relative overflow-hidden">
-                <video
-                  key={activeVideo.id}
-                  src={activeVideo.videoUrl}
-                  poster={activeVideo.thumbnailUrl}
-                  controls
-                  playsInline
-                  className="w-full h-full object-contain bg-black"
-                />
-                <MomiWatermarkOverlay variant="video" />
-              </div>
-              <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <span className="uppercase tracking-[0.16em] momi-gold font-semibold inline-flex items-center gap-1">
-                      {activeVideo.channelName || activeVideo.author.name}
-                      <VerifiedBadge isVerified badgeTitle="Verified Broadcaster" mode="icon" />
-                    </span>
-                    <span className="momi-muted">·</span>
-                    <span className="inline-flex items-center gap-1 momi-muted font-mono-tabular">
-                      <Clock className="w-3 h-3" /> {formatDuration(activeVideo.duration)}
-                    </span>
-                    {activeVideo.status !== 'approved' && (
-                      <>
-                        <span className="momi-muted">·</span>
-                        <span className="text-amber-400 uppercase font-semibold tracking-wider text-[10px]">
-                          {activeVideo.status}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <h3 className="font-display text-base md:text-lg font-bold momi-text">{activeVideo.title}</h3>
-                  <p className="text-xs momi-muted max-w-3xl leading-relaxed">{activeVideo.description}</p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <div className="flex items-center gap-1.5 px-3.5 py-2 momi-surface-elevated rounded-xl text-xs font-semibold momi-text font-mono-tabular">
-                    <Heart className="w-4 h-4 text-[#e11d48]" />
-                    <span>{activeVideo.likes}</span>
-                  </div>
-                  {currentUser && (currentUser.isAdmin || currentUser.id === activeVideo.userId) && (
-                    confirmDeleteVideoId === activeVideo.id ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={deletingVideoId === activeVideo.id}
-                          onClick={() => handleDeleteVideo(activeVideo.id)}
-                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
-                        >
-                          {deletingVideoId === activeVideo.id ? 'Deleting...' : 'Confirm Delete'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteVideoId(null)}
-                          className="min-h-[36px] px-3 py-1.5 rounded-xl momi-btn-secondary text-xs font-semibold"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteVideoId(activeVideo.id)}
-                        className="min-h-[36px] px-3.5 py-1.5 rounded-xl momi-btn-secondary text-red-400 hover:bg-red-500/15 text-xs font-semibold flex items-center gap-1.5"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Video</span>
-                      </button>
-                    )
-                  )}
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* LONG VIDEOS LIST */}
-          <section className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Video className="w-4 h-4 momi-gold" />
-              <h3 className="font-display text-base font-bold tracking-wide momi-text">
-                {activeChannel ? `${activeChannel.name} — Broadcasts` : 'All Long Videos'} ({filteredVideos.length})
-              </h3>
-            </div>
-
-            {filteredVideos.length === 0 ? (
-              <div className="momi-card rounded-2xl p-10 text-center space-y-3">
-                <Video className="w-9 h-9 momi-muted mx-auto opacity-60" />
-                <p className="text-sm font-semibold momi-text">No long videos in this channel yet</p>
-                <p className="text-xs momi-muted">Upload a long video or switch back to All Channels above.</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredVideos.map(video => {
-                  const isPlaying = activeVideo?.id === video.id;
-                  return (
-                    <div
-                      key={video.id}
-                      onClick={() => setActiveVideo(video)}
-                      className={`momi-card rounded-2xl overflow-hidden cursor-pointer transition-all group flex flex-col ${
-                        isPlaying ? 'border-[var(--momi-gold)]' : 'hover:border-[var(--momi-gold)]'
-                      }`}
-                    >
-                      <div className="relative h-48 bg-black overflow-hidden">
-                        <img
-                          src={video.thumbnailUrl}
-                          alt={video.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                          referrerPolicy="no-referrer"
-                        />
-                        <MomiWatermarkOverlay variant="compact" />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent flex items-center justify-center">
-                          <div className="w-12 h-12 rounded-full momi-btn-primary flex items-center justify-center shadow-xl group-hover:scale-105 transition-transform">
-                            <Play className="w-5 h-5 fill-white ml-0.5" />
-                          </div>
-                        </div>
-                        <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 bg-black/80 rounded text-[10px] font-semibold text-white font-mono-tabular z-20">
-                          {formatDuration(video.duration)}
-                        </span>
-                        {currentUser && (currentUser.isAdmin || currentUser.id === video.userId) && (
-                          <div
-                            className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1"
-                            onClick={e => e.stopPropagation()}
-                          >
-                            {confirmDeleteVideoId === video.id ? (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={deletingVideoId === video.id}
-                                  onClick={() => handleDeleteVideo(video.id)}
-                                  className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[10px] font-bold shadow-lg"
-                                >
-                                  {deletingVideoId === video.id ? '...' : 'Confirm'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteVideoId(null)}
-                                  className="px-2 py-1 rounded-lg bg-black/80 text-white text-[10px] font-semibold"
-                                >
-                                  Cancel
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteVideoId(video.id)}
-                                title="Delete Video"
-                                className="w-8 h-8 rounded-lg bg-black/75 hover:bg-red-600/90 text-white flex items-center justify-center border border-white/15 shadow-lg transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
+                            <Camera className="w-3.5 h-3.5" />
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={e => handleQuickChannelImageUpload(e, activeChannel, 'avatar')}
+                            />
+                          </label>
                         )}
                       </div>
 
-                      <div className="p-4 flex-1 flex flex-col justify-between">
-                        <div>
-                          {video.status !== 'approved' && (
-                            <p className="text-[10px] uppercase tracking-[0.16em] momi-gold font-semibold mb-1">
-                              {video.status}
-                            </p>
-                          )}
-                          <h4 className="font-semibold text-sm line-clamp-2 mb-1.5 momi-text">{video.title}</h4>
-                          <p className="text-xs momi-muted line-clamp-2 mb-3">{video.description}</p>
+                      <div className="min-w-0 pb-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="font-display text-base sm:text-lg font-bold momi-text truncate">
+                            {activeChannel.name}
+                          </h3>
+                          <VerifiedBadge isVerified badgeTitle="Verified Channel" mode="icon" />
                         </div>
-
-                        <div className="flex items-center justify-between pt-3 border-t momi-border">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <img
-                              src={video.author.avatar}
-                              alt={video.author.name}
-                              className="w-6 h-6 rounded-full object-cover shrink-0"
-                            />
-                            <span className="text-xs momi-text truncate">
-                              {video.channelName || video.author.name}
-                            </span>
-                            <VerifiedBadge isVerified mode="icon" />
-                          </div>
-                          <span className="text-[11px] momi-muted font-mono-tabular">
-                            {new Date(video.createdAt).toLocaleDateString()}
-                          </span>
-                        </div>
+                        <p className="text-xs momi-muted font-mono-tabular truncate">
+                          @{activeChannel.handle} · {activeChannel.subscribersCount.toLocaleString()} subs · {headerChannelVideoCount} videos
+                        </p>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={e => handleSubscribeToggle(e, activeChannel.id)}
+                        className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold ${
+                          activeChannel.isSubscribed ? 'momi-btn-secondary' : 'momi-btn-primary'
+                        }`}
+                      >
+                        {activeChannel.isSubscribed ? 'Subscribed' : 'Subscribe'}
+                      </button>
+
+                      {canEditHeaderChannel && (
+                        confirmDeleteChannelId === activeChannel.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={deletingChannel}
+                              onClick={() => handleDeleteChannel(activeChannel.id)}
+                              className="min-h-[36px] px-3 py-1.5 rounded-full bg-red-600 text-white text-xs font-semibold"
+                            >
+                              {deletingChannel ? '...' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteChannelId(null)}
+                              className="min-h-[36px] px-3 py-1.5 rounded-full momi-btn-secondary text-xs font-semibold"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteChannelId(activeChannel.id)}
+                            aria-label="Delete Channel"
+                            className="min-h-[36px] w-9 rounded-full momi-btn-secondary text-red-400 flex items-center justify-center"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* INLINE LONG VIDEO PLAYER */}
+              {activeVideo && (
+                <section className="momi-card rounded-2xl overflow-hidden">
+                  <div className="aspect-video bg-black relative overflow-hidden">
+                    <video
+                      key={activeVideo.id}
+                      src={activeVideo.videoUrl}
+                      poster={activeVideo.thumbnailUrl}
+                      controls
+                      playsInline
+                      className="w-full h-full object-contain bg-black"
+                    />
+                    <MomiWatermarkOverlay variant="video" />
+                  </div>
+                  <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <h3 className="font-display text-sm sm:text-base font-bold momi-text line-clamp-2">
+                        {activeVideo.title}
+                      </h3>
+                      <p className="text-xs momi-muted flex items-center gap-1.5 truncate">
+                        <span>{activeVideo.channelName || activeVideo.author.name}</span>
+                        <VerifiedBadge isVerified mode="icon" />
+                        <span>·</span>
+                        <span className="font-mono-tabular">{formatDuration(activeVideo.duration)}</span>
+                        {activeVideo.status !== 'approved' && (
+                          <>
+                            <span>·</span>
+                            <span className="text-amber-400 font-semibold">{activeVideo.status}</span>
+                          </>
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 momi-surface-elevated rounded-xl text-xs font-semibold momi-text font-mono-tabular">
+                        <Heart className="w-3.5 h-3.5 text-[#e11d48]" />
+                        <span>{activeVideo.likes}</span>
+                      </span>
+                      {currentUser && (currentUser.isAdmin || currentUser.id === activeVideo.userId) && (
+                        confirmDeleteVideoId === activeVideo.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={deletingVideoId === activeVideo.id}
+                              onClick={() => handleDeleteVideo(activeVideo.id)}
+                              className="min-h-[34px] px-3 py-1 rounded-xl bg-red-600 text-white text-xs font-semibold"
+                            >
+                              {deletingVideoId === activeVideo.id ? '...' : 'Confirm'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteVideoId(null)}
+                              className="min-h-[34px] px-3 py-1 rounded-xl momi-btn-secondary text-xs font-semibold"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteVideoId(activeVideo.id)}
+                            aria-label="Delete Video"
+                            className="min-h-[34px] px-3 py-1 rounded-xl momi-btn-secondary text-red-400 text-xs font-semibold flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* CLEAN 16:9 VIDEOS FEED */}
+              {filteredVideos.length === 0 ? (
+                <div className="momi-card rounded-2xl p-10 text-center space-y-2">
+                  <Video className="w-8 h-8 momi-muted mx-auto opacity-60" />
+                  <p className="text-sm font-semibold momi-text">No videos yet</p>
+                  <p className="text-xs momi-muted">Upload a video or tap All above to browse every channel.</p>
+                </div>
+              ) : (
+                <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {filteredVideos.map(video => {
+                    const isPlaying = activeVideo?.id === video.id;
+                    return (
+                      <article
+                        key={video.id}
+                        onClick={() => setActiveVideo(video)}
+                        className="cursor-pointer group flex flex-col space-y-2.5"
+                      >
+                        <div
+                          className={`relative aspect-video w-full rounded-2xl overflow-hidden bg-black border transition-colors ${
+                            isPlaying ? 'border-[var(--momi-gold)]' : 'momi-border group-hover:border-[var(--momi-gold)]'
+                          }`}
+                        >
+                          <img
+                            src={video.thumbnailUrl}
+                            alt={video.title}
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+                            referrerPolicy="no-referrer"
+                          />
+                          <MomiWatermarkOverlay variant="compact" />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
+                          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 bg-black/80 rounded text-[11px] font-semibold text-white font-mono-tabular z-20">
+                            {formatDuration(video.duration)}
+                          </span>
+
+                          {currentUser && (currentUser.isAdmin || currentUser.id === video.userId) && (
+                            <div
+                              className="absolute top-2 right-2 z-20 flex items-center gap-1"
+                              onClick={e => e.stopPropagation()}
+                            >
+                              {confirmDeleteVideoId === video.id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={deletingVideoId === video.id}
+                                    onClick={() => handleDeleteVideo(video.id)}
+                                    className="px-2 py-1 rounded-lg bg-red-600 text-white text-[10px] font-bold"
+                                  >
+                                    {deletingVideoId === video.id ? '...' : 'Confirm'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteVideoId(null)}
+                                    className="px-2 py-1 rounded-lg bg-black/80 text-white text-[10px] font-semibold"
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteVideoId(video.id)}
+                                  title="Delete Video"
+                                  className="w-8 h-8 rounded-lg bg-black/70 hover:bg-red-600/90 text-white flex items-center justify-center opacity-85 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-start gap-3 px-0.5">
+                          <img
+                            src={video.author.avatar}
+                            alt={video.author.name}
+                            className="w-9 h-9 rounded-full object-cover shrink-0 bg-black border momi-border mt-0.5"
+                            referrerPolicy="no-referrer"
+                          />
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <h4 className="font-semibold text-sm momi-text line-clamp-2 leading-snug">
+                              {video.title}
+                            </h4>
+                            <p className="text-xs momi-muted flex items-center gap-1 truncate font-mono-tabular">
+                              <span className="truncate font-sans">{video.channelName || video.author.name}</span>
+                              <VerifiedBadge isVerified mode="icon" />
+                              <span>·</span>
+                              <span>{new Date(video.createdAt).toLocaleDateString()}</span>
+                              {video.status !== 'approved' && (
+                                <>
+                                  <span>·</span>
+                                  <span className="text-amber-400 font-sans font-semibold">{video.status}</span>
+                                </>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </section>
+              )}
+            </>
+          )}
         </>
       )}
 
@@ -1404,8 +1225,6 @@ export const VideosChannelsView: React.FC<VideosChannelsViewProps> = ({ currentU
             </form>
           </div>
         </div>
-      )}
-        </>
       )}
     </div>
   );

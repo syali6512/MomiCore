@@ -8,3 +8,4 @@ build/
 .pub/
 android/.gradle/
 ios/Flutter/App.framework/
+.data/

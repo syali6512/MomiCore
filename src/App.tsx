@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense, useRef } from 'react';
-import { User, Note, Product } from './types';
+import { User, Note, Product, LongVideo } from './types';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { initAutoUpdate, applyAppUpdate, AppUpdateInfo } from './lib/autoUpdate';
+import { useRealtimeVisitors } from './lib/visitorTracker';
 import { supabaseService } from './services/supabaseService';
 import { FEATURES } from './config/features';
 import { HomeFeed } from './components/HomeFeed';
@@ -20,6 +21,9 @@ const VideosChannelsView = lazy(() => import('./components/VideosChannelsView').
 const RoyaltyFreeLibraryView = lazy(() =>
   import('./components/RoyaltyFreeLibraryView').then(m => ({ default: m.RoyaltyFreeLibraryView }))
 );
+const NotificationsView = lazy(() =>
+  import('./components/NotificationsView').then(m => ({ default: m.NotificationsView }))
+);
 
 import {
   Menu,
@@ -28,7 +32,6 @@ import {
   Plus,
   MessageCircle,
   User as UserIcon,
-  Coins,
   AlertTriangle,
   LogIn,
   Tv,
@@ -36,9 +39,9 @@ import {
   Check,
   Download,
   X as CloseIcon,
-  ShieldAlert,
-  Sparkles,
   Lock,
+  Bell,
+  Search,
 } from 'lucide-react';
 
 export type ThemeMode = 'obsidian' | 'crimson_jade' | 'aurelian_emerald' | 'astral_nocturne' | 'ivory_marble';
@@ -104,13 +107,16 @@ function getInitialTheme(): ThemeMode {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => supabaseService.getLocallyStoredUser());
-  const [currentView, setCurrentView] = useState<'home' | 'market' | 'videos' | 'messages' | 'profile' | 'admin' | 'settings' | string>('home');
+  const [currentView, setCurrentView] = useState<'home' | 'market' | 'videos' | 'messages' | 'profile' | 'admin' | 'settings' | 'notifications' | 'library' | string>('home');
   const [notes, setNotes] = useState<Note[]>([]);
+  const [longVideos, setLongVideos] = useState<LongVideo[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState<boolean>(true);
   const [productsError, setProductsError] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
+  const [isHeaderSearchOpen, setIsHeaderSearchOpen] = useState(false);
+  const [headerSearchQuery, setHeaderSearchQuery] = useState('');
   const themeMenuRef = useRef<HTMLDivElement>(null);
 
   // Modals & Auto-Update
@@ -127,6 +133,8 @@ export default function App() {
   const [selectedNote, setSelectedNote] = useState<Note | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<AppUpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+
+  useRealtimeVisitors(currentView);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -180,7 +188,11 @@ export default function App() {
       return;
     }
     try {
-      const profile = await supabaseService.getCurrentProfile();
+      const [profile, latestVideos] = await Promise.all([
+        supabaseService.getCurrentProfile(),
+        supabaseService.getLongVideos().catch(() => [] as LongVideo[]),
+      ]);
+      setLongVideos(latestVideos);
       if (profile) {
         setCurrentUser(profile);
         const latestNotes = await supabaseService.getNotes();
@@ -311,62 +323,91 @@ export default function App() {
 
   return (
     <div className="min-h-[100dvh] flex flex-col momi-theme-root text-[#f4f1ea] font-sans antialiased selection:bg-[var(--momi-gold)] selection:text-black">
-      {/* Top Header */}
-      <header className="sticky top-0 z-40 w-full backdrop-blur-2xl border-b momi-border px-3 sm:px-6 py-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Clean Single-Row Top Bar (Mobile-First, YouTube-Inspired Hierarchy) */}
+      <header className="sticky top-0 z-40 w-full backdrop-blur-2xl border-b momi-border px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setIsDrawerOpen(true)}
             aria-label="Open navigation menu"
-            className="min-h-[40px] min-w-[40px] rounded-xl momi-btn-secondary flex items-center justify-center shrink-0 transition-colors"
+            className="min-h-[40px] min-w-[40px] rounded-xl hover:bg-white/5 flex items-center justify-center shrink-0 transition-colors momi-text"
           >
-            <Menu className="w-4 h-4" />
+            <Menu className="w-5 h-5" />
           </button>
 
           <button
             type="button"
-            onClick={() => setCurrentView('home')}
+            onClick={() => {
+              setCurrentView('home');
+              setIsHeaderSearchOpen(false);
+              setHeaderSearchQuery('');
+            }}
             className="flex items-center gap-2 text-left min-w-0"
           >
             <img
               src="/assets/aistudio/momiroot_custom_logo.jpg"
-              alt="MomiCore Logo"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover border momi-border-strong shadow-md shrink-0"
+              alt="MomiCore"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover border momi-border-strong shrink-0"
               referrerPolicy="no-referrer"
             />
-            <div className="flex flex-col leading-none min-w-0">
-              <span className="font-display font-bold text-sm sm:text-lg tracking-[0.12em] momi-text truncate">
-                MomiCore
-              </span>
-              <span className="text-[8px] sm:text-[9px] uppercase tracking-[0.14em] sm:tracking-[0.2em] momi-gold font-semibold mt-0.5 truncate">
-                Create · Broadcast · Connect
-              </span>
-            </div>
+            <span className="font-display font-bold text-base sm:text-lg tracking-tight momi-text whitespace-nowrap truncate">
+              MomiCore
+            </span>
           </button>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Formal Theme Selector Popover */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Notifications Bell */}
+          <button
+            type="button"
+            onClick={() => setCurrentView(currentView === 'notifications' ? 'home' : 'notifications')}
+            aria-label="Open notifications"
+            className={`relative min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors ${
+              currentView === 'notifications' ? 'bg-white/10 momi-gold' : 'hover:bg-white/5 momi-text'
+            }`}
+          >
+            <Bell className="w-5 h-5" />
+            {(longVideos.length > 0 || notes.length > 0) && currentView !== 'notifications' && (
+              <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF2442] text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                {Math.min(9, longVideos.length + notes.length)}+
+              </span>
+            )}
+          </button>
+
+          {/* Search Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsHeaderSearchOpen(v => !v)}
+            aria-label="Search MomiCore"
+            className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors ${
+              isHeaderSearchOpen ? 'bg-white/10 momi-gold' : 'hover:bg-white/5 momi-text'
+            }`}
+          >
+            {isHeaderSearchOpen ? <CloseIcon className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+          </button>
+
+          {/* Compact Theme Switcher */}
           <div className="relative" ref={themeMenuRef}>
             <button
               type="button"
               onClick={() => setIsThemeMenuOpen(v => !v)}
-              title="Select Cinematic Theme"
-              className="min-h-[40px] px-2.5 sm:px-3.5 py-1.5 rounded-xl momi-btn-secondary flex items-center gap-2 text-xs font-semibold transition-all whitespace-nowrap"
+              title={`Theme: ${activeThemeMeta.name}`}
+              aria-label="Select theme"
+              className="min-h-[40px] px-2 sm:px-2.5 rounded-xl hover:bg-white/5 flex items-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap"
             >
               <span
                 className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0"
                 style={{ background: activeThemeMeta.swatch }}
               />
-              <Palette className="w-3.5 h-3.5 momi-gold sm:hidden" />
-              <span className="hidden sm:inline tracking-wide">{activeThemeMeta.name}</span>
+              <Palette className="w-4 h-4 momi-gold sm:hidden" />
+              <span className="hidden md:inline text-xs momi-muted">{activeThemeMeta.name}</span>
             </button>
 
             {isThemeMenuOpen && (
               <div className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] momi-modal rounded-2xl p-3 z-50 space-y-1.5">
                 <div className="px-2 py-1.5 border-b momi-border flex items-center justify-between">
                   <span className="text-[10px] uppercase tracking-[0.2em] momi-gold font-bold">
-                    Atmospheric Themes
+                    Studio Themes
                   </span>
                   <span className="text-[10px] momi-muted">5 Presets</span>
                 </div>
@@ -405,69 +446,21 @@ export default function App() {
           </div>
 
           {currentUser ? (
-            <>
-              {/* Wallet Credits / Unlimited Coins Badge */}
-              <button
-                type="button"
-                onClick={() =>
-                  setCurrentView(
-                    currentUser.isAdmin ? 'admin' : FEATURES.MARKET_ENABLED ? 'market' : 'profile'
-                  )
-                }
-                title={
-                  currentUser.isAdmin
-                    ? 'Master Administrator: Unlimited Platform Credits'
-                    : FEATURES.MARKET_ENABLED
-                    ? 'Open Wallet & Market'
-                    : 'Open Profile & Credits'
-                }
-                className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 momi-surface-elevated rounded-xl text-[11px] sm:text-xs font-semibold momi-gold whitespace-nowrap border momi-border hover:border-amber-500/50 transition-colors"
-              >
-                {currentUser.isAdmin ? (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-pulse shrink-0" />
-                    <span className="font-bold text-amber-300 tracking-tight">∞ Unlimited</span>
-                  </>
-                ) : (
-                  <>
-                    <Coins className="w-3.5 h-3.5 shrink-0" />
-                    <span className="font-mono-tabular">{currentUser.coins.toLocaleString()}</span>
-                  </>
-                )}
-              </button>
-
-              {/* Owner / Admin Direct Shortcut */}
-              {currentUser.isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setCurrentView('admin')}
-                  title="Open Owner Admin Console"
-                  className={`min-h-[36px] sm:min-h-[38px] px-2 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-bold transition-all shadow-md shrink-0 ${
-                    currentView === 'admin'
-                      ? 'bg-amber-400 text-zinc-950 ring-2 ring-amber-300'
-                      : 'bg-gradient-to-r from-amber-500/20 to-emerald-500/20 border border-amber-500/50 text-amber-300 hover:scale-105 active:scale-95'
-                  }`}
-                >
-                  <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="hidden sm:inline">Admin Studio</span>
-                  <span className="sm:hidden font-mono text-[11px]">Admin</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setCurrentView('profile')}
-                aria-label="Open profile"
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden border momi-border-strong shrink-0"
-              >
-                <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setCurrentView('profile')}
+              aria-label="Open Me & Library"
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full overflow-hidden border transition-all shrink-0 ml-0.5 ${
+                currentView === 'profile' ? 'border-[var(--momi-gold)] ring-2 ring-amber-400/30' : 'momi-border-strong'
+              }`}
+            >
+              <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
+            </button>
           ) : (
             <button
               type="button"
               onClick={() => setIsAuthOpen(true)}
-              className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-2 momi-btn-primary text-xs font-semibold tracking-wide rounded-xl whitespace-nowrap shrink-0 transition-transform active:scale-[0.98]"
+              className="min-h-[36px] flex items-center gap-1.5 px-3 py-1.5 momi-btn-primary text-xs font-semibold rounded-full whitespace-nowrap shrink-0 ml-0.5"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>Sign In</span>
@@ -475,6 +468,33 @@ export default function App() {
           )}
         </div>
       </header>
+
+      {/* Expandable Inline Search Strip */}
+      {isHeaderSearchOpen && (
+        <div className="sticky top-14 z-30 w-full backdrop-blur-xl border-b momi-border px-3 sm:px-5 py-2 bg-black/75">
+          <div className="max-w-3xl mx-auto relative flex items-center gap-2">
+            <Search className="w-4 h-4 momi-muted absolute left-3.5" />
+            <input
+              type="text"
+              value={headerSearchQuery}
+              onChange={e => setHeaderSearchQuery(e.target.value)}
+              placeholder="Search videos, creator notes, stock audio, or tags..."
+              className="w-full momi-input rounded-full pl-10 pr-9 py-2 text-xs"
+              autoFocus
+            />
+            {headerSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setHeaderSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 w-6 h-6 rounded-full flex items-center justify-center momi-muted hover:momi-text"
+              >
+                <CloseIcon className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Supabase Key Missing Banner */}
       {!isSupabaseConfigured && (
@@ -554,11 +574,14 @@ export default function App() {
               products={products}
               productsLoading={productsLoading}
               productsError={productsError}
+              externalSearchQuery={headerSearchQuery}
               onSelectNote={note => setSelectedNote(note)}
               currentUser={currentUser}
               onRefresh={handleRefresh}
               onRequireAuth={() => setIsAuthOpen(true)}
               onOpenCreate={() => setIsCreateOpen(true)}
+              onOpenVideos={() => setCurrentView('videos')}
+              onOpenLibrary={() => setCurrentView('library')}
               onNavigateMarket={FEATURES.MARKET_ENABLED ? () => setCurrentView('market') : undefined}
             />
           )}
@@ -575,6 +598,7 @@ export default function App() {
             <VideosChannelsView
               currentUser={currentUser}
               onRequireAuth={() => setIsAuthOpen(true)}
+              externalSearchQuery={headerSearchQuery}
             />
           )}
 
@@ -582,6 +606,7 @@ export default function App() {
             <RoyaltyFreeLibraryView
               currentUser={currentUser}
               onRequireAuth={() => setIsAuthOpen(true)}
+              externalSearchQuery={headerSearchQuery}
               onUseMediaInCreate={(item, resolvedUrl) => {
                 if (!currentUser) {
                   setIsAuthOpen(true);
@@ -601,6 +626,18 @@ export default function App() {
             />
           )}
 
+          {currentView === 'notifications' && (
+            <NotificationsView
+              currentUser={currentUser}
+              notes={notes}
+              longVideos={longVideos}
+              onBack={() => setCurrentView('home')}
+              onSelectNote={note => setSelectedNote(note)}
+              onOpenVideos={() => setCurrentView('videos')}
+              onOpenLibrary={() => setCurrentView('library')}
+            />
+          )}
+
           {currentView === 'messages' && (
             <MessagesView
               currentUser={currentUser}
@@ -615,6 +652,7 @@ export default function App() {
               onSelectNote={note => setSelectedNote(note)}
               onRequireAuth={() => setIsAuthOpen(true)}
               onRefresh={handleRefresh}
+              onNavigateView={view => setCurrentView(view)}
             />
           )}
 

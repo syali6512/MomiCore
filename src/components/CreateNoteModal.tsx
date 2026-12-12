@@ -8,13 +8,16 @@ import { MomiWatermarkOverlay } from './WatermarkedMedia';
 import {
   X,
   FileText,
-  Upload,
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Sparkles,
   ImagePlus,
   Video as VideoIcon,
+  Globe,
+  ChevronDown,
+  ChevronUp,
+  Film,
+  Hash,
 } from 'lucide-react';
 
 interface CreateNoteModalProps {
@@ -47,6 +50,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
 }) => {
   const [tab, setTab] = useState<'note' | 'long_video' | 'drafts'>(initialTab || 'note');
   const [selectedPersona, setSelectedPersona] = useState<ShowcasePersona | null>(null);
+  const [showAuthorPicker, setShowAuthorPicker] = useState(false);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('#MomiCore #Aesthetic');
@@ -65,6 +69,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
     setTitle(initialTitle || '');
     setContent(initialContent || '');
     setSelectedPersona(null);
+    setShowAuthorPicker(false);
     setErrorMsg('');
     setSuccessMsg('');
   }, [isOpen, initialTab, initialVideoUrl, initialTitle, initialContent]);
@@ -75,6 +80,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
   const currentAuthorUsername = selectedPersona ? selectedPersona.username : currentUser.username;
   const currentAuthorAvatar = selectedPersona ? selectedPersona.avatar : currentUser.avatar;
   const currentAuthorId = selectedPersona ? `showcase_${selectedPersona.id}` : currentUser.id;
+  const stockVideos = BUILTIN_ROYALTY_FREE_MEDIA.filter(m => m.mediaType === 'video');
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -84,7 +90,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
     try {
       const watermarked = await applyMomiCoreWatermarkToImageFile(file, 'media');
       setSelectedCover(watermarked);
-      setSuccessMsg('Photo uploaded & automatically stamped with © MomiCore watermark.');
+      setSuccessMsg('Photo uploaded & stamped with MomiCore watermark.');
       setTimeout(() => setSuccessMsg(''), 2500);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to apply MomiCore watermark to photo.');
@@ -104,7 +110,7 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
       setVideoUrl(processedUrl);
       setSelectedCover(posterDataUrl);
       setVideoDuration(durationSeconds);
-      setSuccessMsg('Video loaded with automated MomiCore watermark overlay & watermarked cover frame.');
+      setSuccessMsg('Video loaded with MomiCore watermark cover.');
       setTimeout(() => setSuccessMsg(''), 3000);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Could not process the selected video file.');
@@ -114,9 +120,11 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
     }
   };
 
-  const handlePublishNote = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !content.trim()) return;
+  const handlePublishNote = async () => {
+    if (!title.trim() || !content.trim()) {
+      setErrorMsg('Please enter both a headline and message before posting.');
+      return;
+    }
     setErrorMsg('');
     setLoading(true);
     try {
@@ -133,24 +141,26 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
         tags: tags.split(' ').filter(t => t.startsWith('#')),
       });
 
-      setSuccessMsg(`Note published as @${currentAuthorUsername} with MomiCore watermark!`);
+      setSuccessMsg(`Posted as @${currentAuthorUsername}!`);
       setTitle('');
       setContent('');
       await onNoteCreated();
       setTimeout(() => {
         setSuccessMsg('');
         onClose();
-      }, 900);
+      }, 800);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not publish note.');
+      setErrorMsg(err?.message || 'Could not publish post.');
     } finally {
       setLoading(false);
     }
   };
 
-  const handlePublishLongVideo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !videoUrl.trim()) return;
+  const handlePublishLongVideo = async () => {
+    if (!title.trim() || !videoUrl.trim()) {
+      setErrorMsg('Please enter a video title and select or upload a video.');
+      return;
+    }
     setErrorMsg('');
     setLoading(true);
     try {
@@ -168,196 +178,214 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
         duration: videoDuration,
       });
 
-      setSuccessMsg(`Long video published as @${currentAuthorUsername} with MomiCore watermark!`);
+      setSuccessMsg(`Video submitted as @${currentAuthorUsername}!`);
       setTitle('');
       setContent('');
       await onNoteCreated();
       setTimeout(() => {
         setSuccessMsg('');
         onClose();
-      }, 1100);
+      }, 900);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not upload long video.');
+      setErrorMsg(err?.message || 'Could not upload video.');
     } finally {
       setLoading(false);
     }
   };
 
+  const canSubmit =
+    tab === 'note'
+      ? Boolean(title.trim() && content.trim())
+      : tab === 'long_video'
+        ? Boolean(title.trim() && videoUrl.trim())
+        : false;
+
+  const handlePrimaryAction = () => {
+    if (tab === 'note') {
+      handlePublishNote();
+    } else if (tab === 'long_video') {
+      handlePublishLongVideo();
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
-      <div className="relative w-full max-w-xl max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-4 sm:p-6">
-        <button
-          onClick={onClose}
-          aria-label="Close modal"
-          className="absolute top-4 right-4 w-9 h-9 rounded-xl momi-btn-secondary flex items-center justify-center"
-        >
-          <X className="w-4 h-4" />
-        </button>
-
-        {/* Creator Identity / Masquerade Selector */}
-        <div className="mb-4 pr-10">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] uppercase font-bold tracking-[0.16em] momi-gold flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>Posting As ({SHOWCASE_PROFILES.length + 1} Creator Profiles)</span>
-            </span>
-            {selectedPersona && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedPersona(null);
-                  setTitle('');
-                  setContent('');
-                  setTags('#MomiCore #Aesthetic');
-                }}
-                className="text-[10px] momi-gold hover:underline font-semibold"
-              >
-                Reset to Yourself
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto pb-1.5 max-w-full">
-            {/* Myself */}
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-md sm:p-4">
+      <div className="relative w-full sm:max-w-xl h-[92dvh] sm:h-auto sm:max-h-[90dvh] momi-modal rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden">
+        {/* Top Composer Header: × | Title | Post */}
+        <header className="px-4 py-3 border-b momi-border flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setSelectedPersona(null)}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all shrink-0 ${
-                selectedPersona === null
-                  ? 'bg-amber-500/20 border-amber-500/70 text-amber-300 ring-1 ring-amber-400/50'
-                  : 'momi-surface-elevated momi-border momi-muted hover:text-white'
-              }`}
+              onClick={onClose}
+              aria-label="Close composer"
+              className="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center shrink-0"
             >
-              <img src={currentUser.avatar} alt={currentUser.name} className="w-6 h-6 rounded-full object-cover shrink-0" />
-              <div className="text-left leading-none">
-                <p className="text-[11px] font-bold">You (@{currentUser.username})</p>
-              </div>
+              <X className="w-5 h-5" />
             </button>
+            <h2 className="font-display text-base font-bold momi-text truncate">
+              {tab === 'note'
+                ? 'Create post'
+                : tab === 'long_video'
+                  ? 'Upload video'
+                  : 'Creator pipeline'}
+            </h2>
+          </div>
 
-            {/* Showcase Profiles */}
-            {SHOWCASE_PROFILES.map(persona => {
-              const isSelected = selectedPersona?.id === persona.id;
-              return (
+          {tab !== 'drafts' && (
+            <button
+              type="button"
+              onClick={handlePrimaryAction}
+              disabled={loading || watermarkProcessing || !canSubmit}
+              className="min-h-[36px] px-4 py-1.5 momi-btn-primary text-xs font-bold rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40"
+            >
+              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{tab === 'note' ? 'Post' : 'Publish'}</span>
+            </button>
+          )}
+        </header>
+
+        {/* Scrollable Composer Body */}
+        <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-4">
+          {/* Compact Author Bar with Collapsible Profile Switcher */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={currentAuthorAvatar}
+                  alt={currentAuthorName}
+                  className="w-10 h-10 rounded-full object-cover border momi-border shrink-0 bg-black"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold momi-text truncate">{currentAuthorName}</p>
+                  <div className="flex items-center gap-1.5 text-[11px] momi-muted">
+                    <Globe className="w-3 h-3 shrink-0" />
+                    <span>Public · @{currentAuthorUsername}</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAuthorPicker(prev => !prev)}
+                className="min-h-[34px] px-3 py-1 momi-btn-secondary rounded-full text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+              >
+                <span>{selectedPersona ? 'Switch' : 'Profile'}</span>
+                {showAuthorPicker ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            {showAuthorPicker && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-0.5">
                 <button
-                  key={persona.id}
                   type="button"
                   onClick={() => {
-                    setSelectedPersona(persona);
-                    setTitle(persona.sampleTitle);
-                    setContent(persona.sampleContent);
-                    setSelectedCover(persona.defaultCover);
-                    setTags(persona.defaultTags.join(' '));
-                    if (persona.sampleVideoUrl) {
-                      setVideoUrl(persona.sampleVideoUrl);
-                    }
+                    setSelectedPersona(null);
+                    setShowAuthorPicker(false);
                   }}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all shrink-0 ${
-                    isSelected
-                      ? 'bg-amber-500/20 border-amber-500/70 text-amber-300 ring-1 ring-amber-400/50'
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-full border transition-all shrink-0 ${
+                    selectedPersona === null
+                      ? 'bg-amber-500/20 border-amber-500/70 text-amber-300'
                       : 'momi-surface-elevated momi-border momi-muted hover:text-white'
                   }`}
                 >
-                  <img src={persona.avatar} alt={persona.name} className="w-6 h-6 rounded-full object-cover shrink-0" />
-                  <div className="text-left leading-none">
-                    <p className="text-[11px] font-bold truncate max-w-[110px]">{persona.name}</p>
-                    <p className="text-[9px] opacity-75 truncate max-w-[110px]">@{persona.username}</p>
-                  </div>
+                  <img src={currentUser.avatar} alt={currentUser.name} className="w-5 h-5 rounded-full object-cover shrink-0" />
+                  <span className="text-[11px] font-semibold">You (@{currentUser.username})</span>
                 </button>
-              );
-            })}
+
+                {SHOWCASE_PROFILES.map(persona => {
+                  const isSelected = selectedPersona?.id === persona.id;
+                  return (
+                    <button
+                      key={persona.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedPersona(persona);
+                        setTitle(persona.sampleTitle);
+                        setContent(persona.sampleContent);
+                        setSelectedCover(persona.defaultCover);
+                        setTags(persona.defaultTags.join(' '));
+                        if (persona.sampleVideoUrl) {
+                          setVideoUrl(persona.sampleVideoUrl);
+                        }
+                        setShowAuthorPicker(false);
+                      }}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-full border transition-all shrink-0 ${
+                        isSelected
+                          ? 'bg-amber-500/20 border-amber-500/70 text-amber-300'
+                          : 'momi-surface-elevated momi-border momi-muted hover:text-white'
+                      }`}
+                    >
+                      <img src={persona.avatar} alt={persona.name} className="w-5 h-5 rounded-full object-cover shrink-0" />
+                      <span className="text-[11px] font-semibold truncate max-w-[110px]">{persona.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
 
-        <div className="flex items-center gap-2 mb-6 border-b momi-border pb-3 pr-10 overflow-x-auto">
-          <button
-            onClick={() => setTab('note')}
-            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-              tab === 'note' ? 'momi-btn-primary' : 'momi-muted hover:opacity-90'
-            }`}
-          >
-            Compose Note
-          </button>
-          <button
-            onClick={() => setTab('long_video')}
-            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-              tab === 'long_video' ? 'momi-btn-primary' : 'momi-muted hover:opacity-90'
-            }`}
-          >
-            Long Video (30 Mins)
-          </button>
-          <button
-            onClick={() => setTab('drafts')}
-            className={`min-h-[38px] px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-              tab === 'drafts' ? 'momi-btn-primary' : 'momi-muted hover:opacity-90'
-            }`}
-          >
-            Watermark &amp; Pipeline
-          </button>
-        </div>
+          {errorMsg && (
+            <div className="p-3 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-400 text-xs">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
-        {errorMsg && (
-          <div className="mb-4 p-3 bg-red-500/15 border border-red-500/40 rounded-xl flex items-center gap-2 text-red-400 text-xs">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
+          {successMsg && (
+            <div className="p-3 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{successMsg}</span>
+            </div>
+          )}
 
-        {successMsg && (
-          <div className="mb-4 p-3 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{successMsg}</span>
-          </div>
-        )}
-
-        {tab === 'note' && (
-          <form onSubmit={handlePublishNote} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium momi-muted mb-1">Title</label>
+          {tab === 'note' && (
+            <div className="space-y-3.5">
               <input
                 type="text"
-                required
                 value={title}
                 onChange={e => setTitle(e.target.value)}
-                placeholder="Compose a headline for your dispatch..."
-                className="w-full momi-input rounded-xl px-4 py-2.5 text-sm"
+                placeholder="Add a bold headline..."
+                className="w-full momi-input rounded-xl px-3.5 py-2.5 text-sm font-semibold"
               />
-            </div>
 
-            <div>
-              <label className="block text-xs font-medium momi-muted mb-1">Content</label>
               <textarea
                 rows={4}
-                required
                 value={content}
                 onChange={e => setContent(e.target.value)}
-                placeholder="Share insights, aesthetics, or studio notes..."
-                className="w-full momi-input rounded-xl p-4 text-sm"
+                placeholder="Share a story, studio note, or aesthetic dispatch..."
+                className="w-full momi-input rounded-xl p-3.5 text-sm resize-none leading-relaxed"
               />
-            </div>
 
-            <div>
-              <label className="block text-xs font-medium momi-muted mb-1">Tags</label>
-              <input
-                type="text"
-                value={tags}
-                onChange={e => setTags(e.target.value)}
-                placeholder="#Fashion #Aesthetic #MomiCore"
-                className="w-full momi-input rounded-xl px-4 py-2 text-sm"
-              />
-            </div>
+              <div className="relative flex items-center">
+                <Hash className="w-3.5 h-3.5 momi-muted absolute left-3" />
+                <input
+                  type="text"
+                  value={tags}
+                  onChange={e => setTags(e.target.value)}
+                  placeholder="#Fashion #Aesthetic #MomiCore"
+                  className="w-full momi-input rounded-xl pl-8 pr-3.5 py-2 text-xs"
+                />
+              </div>
 
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-medium momi-muted">
-                  Cover Photo <span className="momi-gold">(Auto MomiCore Watermark)</span>
-                </label>
-                <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1.5">
+              {/* Preview Cover */}
+              <div className="relative aspect-video w-full rounded-xl overflow-hidden border momi-border bg-black">
+                <img src={selectedCover} alt="Selected Cover" className="w-full h-full object-cover" />
+                <MomiWatermarkOverlay variant="media" />
+              </div>
+
+              {/* Horizontal Quick-Pick Gallery Strip */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <label className="w-20 h-20 rounded-xl border border-dashed border-[var(--momi-gold)]/50 bg-white/[0.03] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 cursor-pointer shrink-0 text-[10px] font-semibold momi-gold">
                   {watermarkProcessing ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-5 h-5 animate-spin" />
                   ) : (
-                    <ImagePlus className="w-3.5 h-3.5" />
+                    <ImagePlus className="w-5 h-5" />
                   )}
-                  <span>Upload Photo</span>
+                  <span>Upload</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -365,21 +393,16 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
                     onChange={handlePhotoUpload}
                   />
                 </label>
-              </div>
 
-              <div className="relative h-36 w-full rounded-xl overflow-hidden border momi-border bg-black">
-                <img src={selectedCover} alt="Selected Cover" className="w-full h-full object-cover" />
-                <MomiWatermarkOverlay variant="media" />
-              </div>
-
-              <div className="grid grid-cols-4 gap-2">
                 {COVER_PRESETS.map(preset => (
                   <button
                     key={preset.url}
                     type="button"
                     onClick={() => setSelectedCover(preset.url)}
-                    className={`aspect-square rounded-xl overflow-hidden border-2 transition-all ${
-                      selectedCover === preset.url ? 'border-[var(--momi-gold)] scale-[1.03]' : 'momi-border opacity-75 hover:opacity-100'
+                    className={`w-20 h-20 rounded-xl overflow-hidden border-2 shrink-0 transition-all ${
+                      selectedCover === preset.url
+                        ? 'border-[var(--momi-gold)] scale-[1.03]'
+                        : 'momi-border opacity-75 hover:opacity-100'
                     }`}
                   >
                     <img src={preset.url} alt={preset.label} className="w-full h-full object-cover" />
@@ -387,135 +410,149 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
                 ))}
               </div>
             </div>
+          )}
 
-            <button
-              type="submit"
-              disabled={loading || watermarkProcessing}
-              className="w-full min-h-[44px] py-3 momi-btn-primary font-semibold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 text-xs tracking-wide"
-            >
-              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>Publish Note</span>
-            </button>
-          </form>
-        )}
-
-        {tab === 'long_video' && (
-          <form onSubmit={handlePublishLongVideo} className="space-y-4">
-            <div className="p-4 momi-surface-elevated rounded-xl flex items-start gap-3">
-              <Upload className="w-5 h-5 momi-gold shrink-0 mt-0.5" />
-              <div className="text-xs">
-                <p className="font-semibold momi-text mb-1">Cinema Broadcast Pipeline (Auto Watermarked)</p>
-                <p className="momi-muted">
-                  All uploaded videos &amp; thumbnails automatically carry the protected MomiCore watermark.
-                </p>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium momi-muted mb-1">Video Title</label>
+          {tab === 'long_video' && (
+            <div className="space-y-3.5">
               <input
                 type="text"
-                required
                 value={title}
                 onChange={e => setTitle(e.target.value)}
-                placeholder="e.g. Full Broadcast Episode 2026..."
-                className="w-full momi-input rounded-xl px-4 py-2.5 text-sm"
+                placeholder="Video title..."
+                className="w-full momi-input rounded-xl px-3.5 py-2.5 text-sm font-semibold"
               />
-            </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-medium momi-muted">Video File, Royalty-Free Clip, or URL</label>
-                <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1.5">
-                  {watermarkProcessing ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <VideoIcon className="w-3.5 h-3.5" />
-                  )}
-                  <span>Upload Video File</span>
-                  <input
-                    type="file"
-                    accept="video/*"
-                    className="hidden"
-                    onChange={handleVideoFileUpload}
-                  />
-                </label>
-              </div>
-              <select
-                value=""
-                onChange={e => {
-                  const clip = BUILTIN_ROYALTY_FREE_MEDIA.find(m => m.id === e.target.value);
-                  if (clip) {
-                    setVideoUrl(clip.mediaUrl);
-                    if (!title.trim()) setTitle(clip.title);
-                    if (clip.thumbnailUrl) setSelectedCover(clip.thumbnailUrl);
-                  }
-                }}
-                className="w-full momi-input rounded-xl px-3.5 py-2 text-xs"
-              >
-                <option value="">Or pick a No-Copyright Stock Video clip...</option>
-                {BUILTIN_ROYALTY_FREE_MEDIA.filter(m => m.mediaType === 'video').map(clip => (
-                  <option key={clip.id} value={clip.id}>
-                    {clip.title} ({clip.category})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                required
-                value={videoUrl}
-                onChange={e => setVideoUrl(e.target.value)}
-                placeholder="https://.../video.mp4"
-                className="w-full momi-input rounded-xl px-4 py-2.5 text-sm font-mono"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium momi-muted mb-1">Description</label>
               <textarea
                 rows={3}
                 value={content}
                 onChange={e => setContent(e.target.value)}
-                placeholder="Describe your broadcast..."
-                className="w-full momi-input rounded-xl p-4 text-sm"
+                placeholder="Describe your video or add credits..."
+                className="w-full momi-input rounded-xl p-3.5 text-sm resize-none"
               />
-            </div>
 
-            <div>
-              <label className="block text-xs font-medium momi-muted mb-1 font-mono-tabular">
-                Duration: {Math.floor(videoDuration / 60)} Mins
-              </label>
+              {/* Horizontal Royalty-Free & Upload Video Strip */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold momi-muted block">
+                  Upload a clip or pick a Green Screen / Intro / Outro
+                </span>
+                <div className="flex items-start gap-2.5 overflow-x-auto pb-1">
+                  <label className="w-28 aspect-video rounded-xl border border-dashed border-[var(--momi-gold)]/50 bg-white/[0.03] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-1 cursor-pointer shrink-0 text-[10px] font-semibold momi-gold">
+                    {watermarkProcessing ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <VideoIcon className="w-4 h-4" />
+                    )}
+                    <span>Upload Video</span>
+                    <input
+                      type="file"
+                      accept="video/*"
+                      className="hidden"
+                      onChange={handleVideoFileUpload}
+                    />
+                  </label>
+
+                  {stockVideos.map(clip => {
+                    const isPicked = videoUrl === clip.mediaUrl;
+                    return (
+                      <button
+                        key={clip.id}
+                        type="button"
+                        onClick={() => {
+                          setVideoUrl(clip.mediaUrl);
+                          if (!title.trim()) setTitle(clip.title);
+                          if (clip.thumbnailUrl) setSelectedCover(clip.thumbnailUrl);
+                          setVideoDuration(Math.max(60, clip.durationSeconds));
+                        }}
+                        className={`w-28 shrink-0 text-left space-y-1 group`}
+                      >
+                        <div
+                          className={`relative aspect-video rounded-xl overflow-hidden border-2 bg-black ${
+                            isPicked ? 'border-[var(--momi-gold)]' : 'momi-border opacity-80 group-hover:opacity-100'
+                          }`}
+                        >
+                          {clip.thumbnailUrl ? (
+                            <img src={clip.thumbnailUrl} alt={clip.title} className="w-full h-full object-cover" />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center">
+                              <Film className="w-4 h-4 momi-gold" />
+                            </div>
+                          )}
+                        </div>
+                        <p className="text-[10px] font-medium momi-text truncate">{clip.title}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <input
-                type="range"
-                min={60}
-                max={1800}
-                step={60}
-                value={videoDuration}
-                onChange={e => setVideoDuration(Number(e.target.value))}
-                className="w-full accent-[var(--momi-gold)]"
+                type="text"
+                value={videoUrl}
+                onChange={e => setVideoUrl(e.target.value)}
+                placeholder="https://.../video.mp4"
+                className="w-full momi-input rounded-xl px-3.5 py-2 text-xs font-mono"
               />
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <span className="text-xs momi-muted font-mono-tabular whitespace-nowrap">
+                  Duration: {Math.floor(videoDuration / 60)} min
+                </span>
+                <input
+                  type="range"
+                  min={60}
+                  max={1800}
+                  step={60}
+                  value={videoDuration}
+                  onChange={e => setVideoDuration(Number(e.target.value))}
+                  className="flex-1 accent-[var(--momi-gold)]"
+                />
+              </div>
             </div>
+          )}
 
-            <button
-              type="submit"
-              disabled={loading || watermarkProcessing}
-              className="w-full min-h-[44px] py-3 momi-btn-primary font-semibold rounded-xl transition-all active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 text-xs tracking-wide"
-            >
-              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>Upload for Approval</span>
-            </button>
-          </form>
-        )}
+          {tab === 'drafts' && (
+            <div className="py-8 text-center space-y-2.5">
+              <FileText className="w-11 h-11 momi-gold mx-auto opacity-80" />
+              <h4 className="font-display font-bold text-sm momi-text">
+                Automated Watermark &amp; Cloud Sync
+              </h4>
+              <p className="text-xs momi-muted max-w-xs mx-auto leading-relaxed">
+                Every uploaded photo, channel art, profile DP, and video automatically carries the MomiCore watermark and syncs across your channel.
+              </p>
+            </div>
+          )}
+        </div>
 
-        {tab === 'drafts' && (
-          <div className="space-y-4 py-6 text-center">
-            <FileText className="w-12 h-12 momi-gold mx-auto mb-2 opacity-75" />
-            <h4 className="font-display font-bold text-sm momi-text">Automated MomiCore Watermark &amp; Persistence</h4>
-            <p className="text-xs momi-muted max-w-xs mx-auto leading-relaxed">
-              Every uploaded photo, channel art, DP, and video is automatically protected with the MomiCore watermark and stored in Supabase.
-            </p>
-          </div>
-        )}
+        {/* Sleek Centered Bottom Mode Switcher (Post · Video · Pipeline) */}
+        <footer className="px-4 py-2.5 border-t momi-border flex items-center justify-center gap-2 shrink-0 bg-black/30">
+          <button
+            type="button"
+            onClick={() => setTab('note')}
+            className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+              tab === 'note' ? 'momi-btn-primary' : 'momi-muted hover:momi-text'
+            }`}
+          >
+            Post
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('long_video')}
+            className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+              tab === 'long_video' ? 'momi-btn-primary' : 'momi-muted hover:momi-text'
+            }`}
+          >
+            Video
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('drafts')}
+            className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap ${
+              tab === 'drafts' ? 'momi-btn-primary' : 'momi-muted hover:momi-text'
+            }`}
+          >
+            Pipeline
+          </button>
+        </footer>
       </div>
     </div>
   );

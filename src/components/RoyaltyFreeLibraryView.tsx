@@ -51,6 +51,7 @@ interface RoyaltyFreeLibraryViewProps {
   onUseMediaInCreate?: (item: RoyaltyFreeMediaItem, resolvedUrl: string) => void;
   embedded?: boolean;
   initialChannel?: 'video' | 'audio';
+  externalSearchQuery?: string;
 }
 
 const CHANNEL_META = {
@@ -61,9 +62,9 @@ const CHANNEL_META = {
     handle: 'momicore_videos_cc0',
     bannerUrl: '/media/thumbs/hero.jpg',
     avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
-    tagline: 'CC0 Stock B-Roll, Motion Reels & Editorial Backdrops',
+    tagline: 'CC0 Green Screen Overlays, Channel Intros, Outros & Stock B-Roll',
     description:
-      'Official zero-copyright video channel curated by the Platform Owner. Stream HD clips, build video playlists, queue continuous playback, or download MP4s.',
+      'Official zero-copyright video channel curated by the Platform Owner. All 5–10s green screen CTAs, channel intros, outros, and HD reels are free for users to download, remix, and publish anywhere.',
   },
   audio: {
     id: 'audio' as const,
@@ -91,6 +92,7 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
   onUseMediaInCreate,
   embedded = false,
   initialChannel = 'video',
+  externalSearchQuery = '',
 }) => {
   const canManageLibrary = canManageRoyaltyFreeLibrary(currentUser);
   const storageUserId = currentUser?.id || 'guest';
@@ -1024,15 +1026,16 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
 
   const categories = ['All', ...Array.from(new Set(channelItems.map(i => i.category)))];
 
+  const effectiveSearch = (externalSearchQuery || searchQuery).trim().toLowerCase();
+
   const filteredItems = channelItems.filter(item => {
     if (categoryFilter !== 'All' && item.category !== categoryFilter) return false;
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
+    if (!effectiveSearch) return true;
     return (
-      item.title.toLowerCase().includes(q) ||
-      item.category.toLowerCase().includes(q) ||
-      item.creatorName.toLowerCase().includes(q) ||
-      (item.mood || '').toLowerCase().includes(q)
+      item.title.toLowerCase().includes(effectiveSearch) ||
+      item.category.toLowerCase().includes(effectiveSearch) ||
+      item.creatorName.toLowerCase().includes(effectiveSearch) ||
+      (item.mood || '').toLowerCase().includes(effectiveSearch)
     );
   });
 
@@ -1042,8 +1045,8 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
     <div
       className={
         embedded
-          ? 'space-y-6'
-          : 'w-full max-w-7xl mx-auto px-3 sm:px-4 pb-28 pt-3 sm:pt-4 space-y-6 overflow-x-clip'
+          ? 'space-y-4'
+          : 'w-full max-w-7xl mx-auto px-3 sm:px-4 pb-28 pt-2 sm:pt-3 space-y-4 overflow-x-clip'
       }
     >
       <audio
@@ -1082,155 +1085,87 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
         className="hidden"
       />
 
-      {/* Two Official No-Copyright Channels Switcher (Video Channel + Audio Channel) */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {(['video', 'audio'] as const).map(channelKey => {
-          const meta = CHANNEL_META[channelKey];
-          const isSelected = activeChannel === channelKey;
-          const count = channelKey === 'video' ? allVideos.length : allAudios.length;
-          const qCount = channelKey === 'video' ? videoQueueItems.length : audioQueueItems.length;
-          const IconComp = channelKey === 'video' ? Video : Music2;
+      {/* Compact Channel Switcher (only shown in standalone library view) */}
+      {!embedded && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {(['video', 'audio'] as const).map(channelKey => {
+            const meta = CHANNEL_META[channelKey];
+            const isSelected = activeChannel === channelKey;
+            const count = channelKey === 'video' ? allVideos.length : allAudios.length;
+            const IconComp = channelKey === 'video' ? Video : Music2;
 
-          return (
-            <button
-              key={meta.id}
-              type="button"
-              onClick={() => handleSelectChannel(channelKey)}
-              className={`text-left rounded-2xl overflow-hidden transition-all border ${
-                isSelected
-                  ? 'momi-hero border-[var(--momi-gold)] shadow-2xl ring-1 ring-amber-400/40'
-                  : 'momi-card hover:border-[var(--momi-gold)] opacity-90 hover:opacity-100'
-              }`}
-            >
-              <div className="relative h-24 w-full bg-black overflow-hidden">
-                <img
-                  src={meta.bannerUrl}
-                  alt={meta.name}
-                  className="w-full h-full object-cover opacity-80"
-                  referrerPolicy="no-referrer"
-                />
-                <MomiWatermarkOverlay variant="compact" />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
-                <div className="absolute top-2.5 right-3 z-20 flex items-center gap-1.5 text-[11px] font-semibold text-white bg-black/75 px-2.5 py-1 rounded-lg border border-white/15 font-mono-tabular">
-                  <IconComp className="w-3.5 h-3.5 text-amber-400" />
-                  <span>
-                    {count} {channelKey === 'video' ? 'Videos' : 'Tracks'}
-                    {qCount > 0 ? ` · ${qCount} Queued` : ''}
-                  </span>
-                </div>
-              </div>
+            return (
+              <button
+                key={meta.id}
+                type="button"
+                onClick={() => handleSelectChannel(channelKey)}
+                className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
+                  isSelected ? 'momi-btn-primary' : 'momi-btn-secondary'
+                }`}
+              >
+                <IconComp className="w-3.5 h-3.5" />
+                <span>{meta.shortName}</span>
+                <span className="font-mono-tabular opacity-80">({count})</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-              <div className="p-4 -mt-8 relative z-10 flex items-end justify-between gap-3">
-                <div className="flex items-end gap-3 min-w-0">
-                  <img
-                    src={meta.avatar}
-                    alt={meta.name}
-                    className="w-14 h-14 rounded-full object-cover ring-4 ring-[#09090d] border momi-border-strong shrink-0 bg-black shadow-lg"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="min-w-0 pt-2">
-                    <div className="flex items-center gap-1.5">
-                      <h3 className="font-display text-sm sm:text-base font-bold momi-text truncate">
-                        {meta.shortName} Channel
-                      </h3>
-                      <VerifiedBadge isVerified badgeTitle="Official CC0 Channel" mode="icon" />
-                    </div>
-                    <p className="text-[11px] momi-muted truncate">
-                      @{meta.handle} · {meta.tagline}
-                    </p>
-                  </div>
-                </div>
-
-                <span
-                  className={`min-h-[34px] px-3 py-1.5 rounded-xl text-[11px] font-semibold shrink-0 flex items-center whitespace-nowrap ${
-                    isSelected ? 'momi-btn-primary' : 'momi-btn-secondary'
-                  }`}
-                >
-                  {isSelected ? 'Viewing' : 'Open Channel'}
-                </span>
-              </div>
-            </button>
-          );
-        })}
-      </section>
-
-      {/* Active Channel Profile Header (Facebook & YouTube Style) */}
-      <section className="momi-hero rounded-2xl overflow-hidden border momi-border-strong shadow-2xl">
-        <div className="relative h-36 sm:h-48 w-full bg-black overflow-hidden">
+      {/* Sleek Single-Row Channel Header Strip */}
+      <section className="momi-card rounded-2xl p-3.5 sm:p-4 border momi-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <img
-            src={currentMeta.bannerUrl}
+            src={currentMeta.avatar}
             alt={currentMeta.name}
-            className="w-full h-full object-cover"
+            className="w-11 h-11 rounded-full object-cover border momi-border-strong shrink-0 bg-black"
             referrerPolicy="no-referrer"
           />
-          <MomiWatermarkOverlay variant="banner" />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/30 to-transparent" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h2 className="font-display text-sm sm:text-base font-bold momi-text truncate">
+                {currentMeta.shortName}
+              </h2>
+              <VerifiedBadge isVerified badgeTitle="Official No-Copyright Channel" mode="icon" />
+            </div>
+            <p className="text-[11px] momi-muted truncate font-mono-tabular">
+              @{currentMeta.handle} · CC0 Free to Use · {channelItems.length}{' '}
+              {activeChannel === 'video' ? 'Clips' : 'Tracks'}
+            </p>
+          </div>
         </div>
 
-        <div className="px-4 sm:px-6 pb-5 pt-0 -mt-11 sm:-mt-14 relative z-20">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-            <div className="flex flex-col sm:flex-row items-center sm:items-end gap-4 min-w-0 text-center sm:text-left">
-              <img
-                src={currentMeta.avatar}
-                alt={currentMeta.name}
-                className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover ring-4 ring-[#09090d] border-2 momi-border-strong shadow-2xl bg-black shrink-0"
-                referrerPolicy="no-referrer"
-              />
-              <div className="min-w-0 sm:pb-1 space-y-1">
-                <div className="flex items-center justify-center sm:justify-start gap-1.5">
-                  <h2 className="font-display text-lg sm:text-2xl font-bold momi-text truncate">
-                    {currentMeta.name}
-                  </h2>
-                  <VerifiedBadge isVerified badgeTitle="Official No-Copyright Channel" mode="icon" />
-                </div>
-                <p className="text-xs momi-gold font-mono-tabular">
-                  @{currentMeta.handle} · CC0 Zero Copyright Claims · {channelItems.length}{' '}
-                  {activeChannel === 'video' ? 'Videos' : 'Audio Tracks'} · {channelPlaylists.length} Playlists
-                </p>
-                <p className="text-xs momi-muted max-w-2xl leading-relaxed">
-                  {currentMeta.description}
-                </p>
-              </div>
-            </div>
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => handlePlayAllFiltered(filteredItems)}
+            disabled={filteredItems.length === 0}
+            className="min-h-[38px] px-3.5 py-1.5 momi-btn-secondary text-xs font-semibold rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40"
+          >
+            <Play className="w-3.5 h-3.5 momi-gold" />
+            <span>Play All</span>
+          </button>
 
-            <div className="flex flex-wrap items-center justify-center lg:justify-end gap-2 shrink-0 sm:pb-1">
-              <button
-                type="button"
-                onClick={() => handlePlayAllFiltered(filteredItems)}
-                disabled={filteredItems.length === 0}
-                className="min-h-[42px] px-4 py-2 momi-btn-secondary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40"
-              >
-                <Play className="w-3.5 h-3.5 momi-gold" />
-                <span>Play All</span>
-              </button>
+          <button
+            type="button"
+            onClick={() => handleQueueAllFiltered(filteredItems)}
+            disabled={filteredItems.length === 0}
+            className="min-h-[38px] px-3.5 py-1.5 momi-btn-secondary text-xs font-semibold rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-40"
+          >
+            <ListPlus className="w-3.5 h-3.5 momi-gold" />
+            <span>Queue All</span>
+          </button>
 
-              <button
-                type="button"
-                onClick={() => handleQueueAllFiltered(filteredItems)}
-                disabled={filteredItems.length === 0}
-                className="min-h-[42px] px-4 py-2 momi-btn-secondary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40"
-              >
-                <ListPlus className="w-3.5 h-3.5 momi-gold" />
-                <span>Queue All</span>
-              </button>
-
-              {canManageLibrary ? (
-                <button
-                  type="button"
-                  onClick={() => handleOpenAddModal(activeChannel)}
-                  className="min-h-[42px] px-4 py-2 momi-btn-primary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap shadow-lg"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{activeChannel === 'video' ? 'Add Video' : 'Add Audio'}</span>
-                </button>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 text-[11px] momi-muted px-2">
-                  <ShieldCheck className="w-4 h-4 momi-gold shrink-0" />
-                  <span>Owner Curated</span>
-                </span>
-              )}
-            </div>
-          </div>
+          {canManageLibrary && (
+            <button
+              type="button"
+              onClick={() => handleOpenAddModal(activeChannel)}
+              className="min-h-[38px] px-3.5 py-1.5 momi-btn-primary text-xs font-semibold rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{activeChannel === 'video' ? 'Add Video' : 'Add Audio'}</span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -1634,7 +1569,7 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
             </div>
           ) : activeChannel === 'video' ? (
             <section className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-6">
                 {filteredItems.map(item => {
                   const canDelete = Boolean(canManageLibrary && !item.isBuiltin);
                   const isConfirming = confirmDeleteId === item.id;
@@ -1643,120 +1578,116 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
                   const isPlayingNow = activeVideo?.id === item.id;
 
                   return (
-                    <div
-                      key={item.id}
-                      className={`momi-card rounded-2xl overflow-hidden flex flex-col justify-between transition-all ${
-                        isPlayingNow ? 'border-[var(--momi-gold)]' : 'hover:border-[var(--momi-gold)]'
-                      }`}
-                    >
-                      <div>
-                        <div
-                          onClick={() => handleSelectVideo(item)}
-                          className="relative aspect-video bg-gradient-to-br from-zinc-900 via-zinc-950 to-black overflow-hidden cursor-pointer group"
-                        >
-                          {item.thumbnailUrl ? (
-                            <img
-                              src={item.thumbnailUrl}
-                              alt={item.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center">
-                              <Film className="w-10 h-10 momi-gold opacity-60" />
-                            </div>
-                          )}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                          <div className="absolute inset-0 flex items-center justify-center">
-                            <div className="w-12 h-12 rounded-full momi-btn-primary flex items-center justify-center shadow-xl group-hover:scale-110 transition-transform">
-                              <Play className="w-5 h-5 fill-white ml-0.5" />
-                            </div>
+                    <article key={item.id} className="group flex flex-col gap-2.5">
+                      <div
+                        onClick={() => handleSelectVideo(item)}
+                        className={`relative aspect-video rounded-2xl bg-black overflow-hidden cursor-pointer border transition-all ${
+                          isPlayingNow ? 'border-[var(--momi-gold)] ring-2 ring-amber-400/25' : 'momi-border hover:border-[var(--momi-gold)]'
+                        }`}
+                      >
+                        {item.thumbnailUrl ? (
+                          <img
+                            src={item.thumbnailUrl}
+                            alt={item.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            <Film className="w-10 h-10 momi-gold opacity-60" />
                           </div>
-                          <span className="absolute bottom-2.5 right-2.5 text-[11px] font-mono-tabular font-semibold text-white bg-black/75 px-2 py-0.5 rounded-md">
-                            {formatSec(item.durationSeconds)}
-                          </span>
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="w-11 h-11 rounded-full momi-btn-primary flex items-center justify-center shadow-xl">
+                            <Play className="w-4 h-4 fill-white ml-0.5" />
+                          </div>
                         </div>
+                        <span className="absolute bottom-2 right-2 text-[11px] font-mono-tabular font-semibold text-white bg-black/80 px-1.5 py-0.5 rounded-md">
+                          {formatSec(item.durationSeconds)}
+                        </span>
+                      </div>
 
-                        <div className="p-4 space-y-1.5">
-                          <h4 className="font-semibold text-sm momi-text line-clamp-1">{item.title}</h4>
-                          <p className="text-[11px] momi-muted truncate">
+                      <div className="flex items-start justify-between gap-2 px-0.5">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <h4
+                            onClick={() => handleSelectVideo(item)}
+                            className="font-semibold text-sm momi-text line-clamp-2 leading-snug cursor-pointer"
+                          >
+                            {item.title}
+                          </h4>
+                          <p className="text-[11px] momi-muted truncate font-mono-tabular">
                             {item.category} · {item.license}
-                            {item.mood ? ` · ${item.mood}` : ''}
-                          </p>
-                          <p className="text-[11px] momi-gold truncate">
-                            {item.creatorName}
-                            {isPlayingNow ? ' · Playing Now' : isQueued ? ' · In Queue' : ''}
+                            {isPlayingNow ? ' · Playing' : isQueued ? ' · Queued' : ''}
                           </p>
                         </div>
                       </div>
 
-                      <div className="px-4 pb-4 pt-2 border-t momi-border flex flex-wrap items-center justify-between gap-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleAddToQueue(item)}
-                            title={isQueued ? 'Already in Queue' : 'Add to Up Next Queue'}
-                            className={`min-h-[38px] px-2.5 py-1.5 text-xs font-semibold rounded-xl flex items-center gap-1 whitespace-nowrap ${
-                              isQueued ? 'momi-btn-primary' : 'momi-btn-secondary'
-                            }`}
-                          >
-                            <ListPlus className="w-3.5 h-3.5" />
-                            <span>{isQueued ? 'Queued' : 'Queue'}</span>
-                          </button>
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleAddToQueue(item)}
+                          title={isQueued ? 'Already in Queue' : 'Add to Up Next Queue'}
+                          className={`min-h-[34px] px-2.5 py-1 text-[11px] font-semibold rounded-full flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                            isQueued ? 'momi-btn-primary' : 'momi-btn-secondary'
+                          }`}
+                        >
+                          <ListPlus className="w-3.5 h-3.5" />
+                          <span>{isQueued ? 'Queued' : 'Queue'}</span>
+                        </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setPlaylistPickerItem(item)}
-                            title="Add to Playlist"
-                            className="min-h-[38px] px-2.5 py-1.5 momi-btn-secondary text-xs font-semibold rounded-xl flex items-center gap-1 whitespace-nowrap"
-                          >
-                            <FolderPlus className="w-3.5 h-3.5 momi-gold" />
-                            <span>Playlist</span>
-                          </button>
+                        <button
+                          type="button"
+                          onClick={() => setPlaylistPickerItem(item)}
+                          title="Add to Playlist"
+                          className="min-h-[34px] px-2.5 py-1 momi-btn-secondary text-[11px] font-semibold rounded-full flex items-center gap-1 whitespace-nowrap shrink-0"
+                        >
+                          <FolderPlus className="w-3.5 h-3.5 momi-gold" />
+                          <span>Save</span>
+                        </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadMedia(item)}
-                            disabled={downloadingId === item.id}
-                            title="Download MP4"
-                            className="min-h-[38px] min-w-[38px] px-2.5 py-1.5 momi-btn-secondary text-xs font-semibold rounded-xl flex items-center justify-center"
-                          >
-                            {downloadingId === item.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Download className="w-3.5 h-3.5 momi-gold" />
-                            )}
-                          </button>
+                        <button
+                          type="button"
+                          onClick={() => handleUseInCreate(item)}
+                          className="min-h-[34px] px-2.5 py-1 momi-btn-primary text-[11px] font-semibold rounded-full flex items-center gap-1 whitespace-nowrap shrink-0"
+                        >
+                          {copiedId === item.id ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5" />
+                          )}
+                          <span>{onUseMediaInCreate ? 'Use' : 'Copy'}</span>
+                        </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleUseInCreate(item)}
-                            className="min-h-[38px] px-2.5 py-1.5 momi-btn-primary text-xs font-semibold rounded-xl flex items-center gap-1 whitespace-nowrap"
-                          >
-                            {copiedId === item.id ? (
-                              <Check className="w-3.5 h-3.5" />
-                            ) : (
-                              <Sparkles className="w-3.5 h-3.5" />
-                            )}
-                            <span>{onUseMediaInCreate ? 'Use' : 'Copy'}</span>
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadMedia(item)}
+                          disabled={downloadingId === item.id}
+                          title="Download MP4"
+                          className="min-h-[34px] min-w-[34px] px-2 py-1 momi-btn-secondary text-xs font-semibold rounded-full flex items-center justify-center shrink-0"
+                        >
+                          {downloadingId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5 momi-gold" />
+                          )}
+                        </button>
 
                         {canDelete && (
                           isConfirming ? (
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
                                 disabled={isDeleting}
                                 onClick={() => handleDeleteItem(item.id)}
-                                className="min-h-[36px] px-2.5 py-1 bg-red-600 text-white text-[11px] font-semibold rounded-lg"
+                                className="min-h-[32px] px-2 py-1 bg-red-600 text-white text-[11px] font-semibold rounded-full"
                               >
-                                Confirm
+                                Delete
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(null)}
-                                className="min-h-[36px] px-2.5 py-1 momi-btn-secondary text-[11px] font-semibold rounded-lg"
+                                className="min-h-[32px] px-2 py-1 momi-btn-secondary text-[11px] font-semibold rounded-full"
                               >
                                 Cancel
                               </button>
@@ -1766,14 +1697,14 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
                               type="button"
                               onClick={() => setConfirmDeleteId(item.id)}
                               title="Remove from channel"
-                              className="min-h-[38px] min-w-[38px] rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 flex items-center justify-center"
+                              className="min-h-[34px] min-w-[34px] rounded-full bg-red-500/10 hover:bg-red-500/20 text-red-400 flex items-center justify-center shrink-0"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )
                         )}
                       </div>
-                    </div>
+                    </article>
                   );
                 })}
               </div>
@@ -1792,15 +1723,15 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
                   return (
                     <div
                       key={track.id}
-                      className={`p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors ${
+                      className={`p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-colors ${
                         isCurrent ? 'bg-amber-500/10' : 'hover:bg-white/[0.02]'
                       }`}
                     >
-                      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
                         <button
                           type="button"
                           onClick={() => handleTogglePlayAudio(track)}
-                          className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 ${
+                          className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 ${
                             isPlayingThis ? 'momi-btn-primary' : 'momi-btn-secondary'
                           }`}
                           aria-label={isPlayingThis ? `Pause ${track.title}` : `Play ${track.title}`}
@@ -1816,23 +1747,19 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
 
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <h4 className="font-semibold text-sm momi-text truncate">{track.title}</h4>
-                          <p className="text-xs momi-muted font-mono-tabular truncate">
+                          <p className="text-[11px] momi-muted font-mono-tabular truncate">
                             {track.category} · {formatSec(track.durationSeconds)}
                             {track.bpm ? ` · ${track.bpm} BPM` : ''}
-                            {track.mood ? ` · ${track.mood}` : ''}
-                          </p>
-                          <p className="text-[11px] momi-gold truncate">
-                            {track.license} · {track.creatorName}
                             {isPlayingThis ? ' · Playing' : isQueued ? ' · Queued' : ''}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => handleAddToQueue(track)}
-                          className={`min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap ${
+                          className={`min-h-[34px] px-2.5 py-1 text-[11px] font-semibold rounded-full flex items-center gap-1 whitespace-nowrap shrink-0 ${
                             isQueued ? 'momi-btn-primary' : 'momi-btn-secondary'
                           }`}
                         >
@@ -1843,54 +1770,54 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setPlaylistPickerItem(track)}
-                          className="min-h-[38px] px-3 py-1.5 momi-btn-secondary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap"
+                          className="min-h-[34px] px-2.5 py-1 momi-btn-secondary text-[11px] font-semibold rounded-full flex items-center gap-1 whitespace-nowrap shrink-0"
                         >
                           <FolderPlus className="w-3.5 h-3.5 momi-gold" />
-                          <span>Playlist</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadMedia(track)}
-                          disabled={downloadingId === track.id}
-                          className="min-h-[38px] px-3 py-1.5 momi-btn-secondary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap"
-                        >
-                          {downloadingId === track.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5 momi-gold" />
-                          )}
-                          <span>Download</span>
+                          <span>Save</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => handleUseInCreate(track)}
-                          className="min-h-[38px] px-3 py-1.5 momi-btn-primary text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap"
+                          className="min-h-[34px] px-2.5 py-1 momi-btn-primary text-[11px] font-semibold rounded-full flex items-center gap-1 whitespace-nowrap shrink-0"
                         >
                           {copiedId === track.id ? (
                             <Check className="w-3.5 h-3.5" />
                           ) : (
                             <Copy className="w-3.5 h-3.5" />
                           )}
-                          <span>{onUseMediaInCreate ? 'Use Track' : copiedId === track.id ? 'Copied' : 'Copy'}</span>
+                          <span>{onUseMediaInCreate ? 'Use' : copiedId === track.id ? 'Copied' : 'Copy'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadMedia(track)}
+                          disabled={downloadingId === track.id}
+                          title="Download Audio"
+                          className="min-h-[34px] min-w-[34px] px-2 py-1 momi-btn-secondary text-xs font-semibold rounded-full flex items-center justify-center shrink-0"
+                        >
+                          {downloadingId === track.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5 momi-gold" />
+                          )}
                         </button>
 
                         {canDelete && (
                           isConfirming ? (
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
                                 disabled={isDeleting}
                                 onClick={() => handleDeleteItem(track.id)}
-                                className="min-h-[36px] px-2.5 py-1 bg-red-600 text-white text-[11px] font-semibold rounded-lg"
+                                className="min-h-[32px] px-2 py-1 bg-red-600 text-white text-[11px] font-semibold rounded-full"
                               >
-                                Confirm
+                                Delete
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(null)}
-                                className="min-h-[36px] px-2.5 py-1 momi-btn-secondary text-[11px] font-semibold rounded-lg"
+                                className="min-h-[32px] px-2 py-1 momi-btn-secondary text-[11px] font-semibold rounded-full"
                               >
                                 Cancel
                               </button>
@@ -1900,7 +1827,7 @@ export const RoyaltyFreeLibraryView: React.FC<RoyaltyFreeLibraryViewProps> = ({
                               type="button"
                               onClick={() => setConfirmDeleteId(track.id)}
                               title="Remove track"
-                              className="min-h-[38px] min-w-[38px] rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 flex items-center justify-center"
+                              className="min-h-[34px] min-w-[34px] rounded-full bg-red-500/10 hover:bg-red-500/20 text-red-400 flex items-center justify-center shrink-0"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

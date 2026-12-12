@@ -4,6 +4,7 @@ import { supabaseService } from '../services/supabaseService';
 import { FEATURES } from '../config/features';
 import { VerifiedBadge } from './VerifiedBadge';
 import { MomiWatermarkOverlay } from './WatermarkedMedia';
+import { LiveVisitorsWidget } from './LiveVisitorsWidget';
 import { applyMomiCoreWatermarkToImageFile } from '../utils/watermark';
 import {
   Heart,
@@ -27,6 +28,10 @@ import {
   Camera,
   Lock,
   Trash2,
+  Tv,
+  ChevronRight,
+  SlidersHorizontal,
+  Music2,
 } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 
@@ -36,6 +41,7 @@ interface ProfileViewProps {
   onSelectNote: (note: Note) => void;
   onRequireAuth?: () => void;
   onRefresh?: () => Promise<void> | void;
+  onNavigateView?: (view: string) => void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
@@ -44,6 +50,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onSelectNote,
   onRequireAuth,
   onRefresh,
+  onNavigateView,
 }) => {
   const [profileTab, setProfileTab] = useState<'notes' | 'saves' | 'likes' | 'transactions' | 'analytics'>('notes');
   const [txFilter, setTxFilter] = useState<'all' | 'deposit' | 'admin_grant' | 'market_purchase'>('all');
@@ -242,12 +249,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     { day: 'Sun', views: 8400, followers: 920, revenue: 15600 },
   ];
 
+  // Recent / History shelf items (my notes + saved + liked, fallback to recent feed)
+  const historyNotes = React.useMemo(() => {
+    const seen = new Set<string>();
+    const combined: Note[] = [];
+    for (const item of [...myNotes, ...savedNotes, ...likedNotes, ...allNotes]) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        combined.push(item);
+      }
+      if (combined.length >= 10) break;
+    }
+    return combined;
+  }, [myNotes, savedNotes, likedNotes, allNotes]);
+
   return (
-    <div className="w-full max-w-5xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 space-y-5 sm:space-y-6 overflow-x-clip">
-      {/* Formal Profile Header Dossier with Channel Art & DP */}
-      <div className="momi-hero rounded-2xl overflow-hidden relative">
-        {/* Channel Art Cover Banner (Facebook & YouTube Style) */}
-        <div className="relative h-40 sm:h-56 md:h-64 w-full bg-black overflow-hidden">
+    <div className="w-full max-w-5xl mx-auto px-3 sm:px-4 pb-24 pt-2 sm:pt-3 space-y-5 overflow-x-clip">
+      {/* Clean YouTube-Style "Me" Channel Header with Compact Channel Art & DP */}
+      <section className="momi-hero rounded-2xl overflow-hidden border momi-border">
+        <div className="relative h-28 sm:h-40 w-full bg-black overflow-hidden">
           <img
             src={currentUser.bannerUrl || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg'}
             alt={`${currentUser.name} Channel Art`}
@@ -255,41 +275,39 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             referrerPolicy="no-referrer"
           />
           <MomiWatermarkOverlay variant="banner" />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-          <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
-            <label className="min-h-[34px] px-3 py-1.5 rounded-xl bg-black/70 hover:bg-black/90 backdrop-blur-md border border-white/20 text-[11px] font-semibold text-white flex items-center gap-1.5 transition-colors cursor-pointer">
-              {processingUpload === 'banner' ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
-              ) : (
-                <ImagePlus className="w-3.5 h-3.5 text-amber-400" />
-              )}
-              <span>Edit Channel Art</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={e => handleUploadImage(e, 'banner', true)}
-              />
-            </label>
-          </div>
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent" />
+          <label className="absolute top-2.5 right-2.5 z-20 min-h-[32px] px-2.5 py-1 rounded-xl bg-black/75 hover:bg-black/90 border border-white/20 text-[11px] font-semibold text-white flex items-center gap-1.5 transition-colors cursor-pointer">
+            {processingUpload === 'banner' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+            ) : (
+              <ImagePlus className="w-3.5 h-3.5 text-amber-400" />
+            )}
+            <span>Art</span>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={e => handleUploadImage(e, 'banner', true)}
+            />
+          </label>
         </div>
 
-        <div className="p-5 sm:p-6 md:p-8 -mt-12 sm:-mt-16 relative z-20">
-          <div className="flex flex-col md:flex-row items-center md:items-end gap-5">
+        <div className="px-4 sm:px-6 pb-4 -mt-9 sm:-mt-11 relative z-20 space-y-3.5">
+          <div className="flex items-end gap-3.5 min-w-0">
             <div className="relative shrink-0">
               <img
                 src={currentUser.avatar}
                 alt={currentUser.name}
-                className="w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-full object-cover ring-4 ring-[#09090d] border-2 momi-border-strong shadow-2xl bg-black"
+                className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover ring-4 ring-[#09090d] border momi-border-strong shadow-xl bg-black"
               />
               <label
                 title="Change Channel Profile Image (DP)"
-                className="absolute bottom-0.5 right-0.5 w-9 h-9 rounded-full momi-btn-primary flex items-center justify-center shadow-lg border-2 border-[#09090d] cursor-pointer hover:scale-105 transition-transform"
+                className="absolute bottom-0 right-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full momi-btn-primary flex items-center justify-center shadow-lg border-2 border-[#09090d] cursor-pointer hover:scale-105 transition-transform"
               >
                 {processingUpload === 'avatar' ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <Camera className="w-4 h-4" />
+                  <Camera className="w-3.5 h-3.5" />
                 )}
                 <input
                   type="file"
@@ -300,66 +318,147 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </label>
             </div>
 
-            <div className="flex-1 text-center md:text-left min-w-0 pt-1">
-              <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-1">
-                <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text">{currentUser.name}</h2>
+            <div className="min-w-0 flex-1 pb-0.5 space-y-0.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="font-display text-lg sm:text-xl font-bold momi-text truncate">
+                  {currentUser.name}
+                </h2>
                 {currentUser.isVerified || currentUser.isAdmin ? (
                   <VerifiedBadge
                     isVerified={currentUser.isVerified}
                     isAdmin={currentUser.isAdmin}
                     badgeTitle={currentUser.badgeTitle}
-                    mode="pill"
+                    mode="icon"
                   />
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/5 border momi-border text-[11px] momi-muted">
-                    <Lock className="w-3 h-3" /> Unverified · Chat Locked
+                  <span className="inline-flex items-center gap-1 text-[11px] momi-muted shrink-0">
+                    <Lock className="w-3 h-3" />
+                    <span>Unverified</span>
                   </span>
                 )}
               </div>
-              <span className="text-xs momi-gold font-mono-tabular">
-                @{currentUser.username}
-              </span>
 
-              <p className="text-xs momi-muted mt-2 max-w-xl leading-relaxed">
-                {currentUser.bio || 'Atelier curator & long video broadcaster.'}
+              <p className="text-xs momi-muted font-mono-tabular truncate">
+                <span className="momi-gold">@{currentUser.username}</span>
+                <span> · </span>
+                <span>
+                  {currentUser.isAdmin
+                    ? '∞ Unlimited'
+                    : `Rs. ${(currentUser.coins * 10).toLocaleString()} PKR`}
+                </span>
+                <span> · </span>
+                <span>{myNotes.length} Posts</span>
               </p>
 
-              <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 mt-4 text-xs font-mono-tabular">
-                <div className="momi-card px-3.5 py-1.5 rounded-xl border momi-border">
-                  <span className="momi-muted mr-1.5">Wallet:</span>
-                  <span className="momi-gold font-bold">
-                    {currentUser.isAdmin ? '∞ Unlimited' : `Rs. ${(currentUser.coins * 10).toLocaleString()} PKR`}
-                  </span>
-                </div>
-                <div className="momi-card px-3.5 py-1.5 rounded-xl border momi-border">
-                  <span className="momi-muted mr-1.5">Notes:</span>
-                  <span className="momi-text font-bold">{myNotes.length}</span>
-                </div>
-              </div>
+              {currentUser.bio && (
+                <p className="text-xs momi-muted line-clamp-1">{currentUser.bio}</p>
+              )}
             </div>
+          </div>
 
-            <div className="flex flex-col sm:flex-row md:flex-col gap-2.5 shrink-0">
-              {currentUser.isAdmin && (
+          {/* Horizontal Action Chips (View Channel · Edit · Creator Kit · Admin) */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              className="min-h-[38px] px-4 py-1.5 momi-btn-secondary text-xs font-semibold rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 momi-gold" />
+              <span>Edit Channel</span>
+            </button>
+
+            {onNavigateView && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigateView('videos')}
+                  className="min-h-[38px] px-4 py-1.5 momi-btn-secondary text-xs font-semibold rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Tv className="w-3.5 h-3.5 momi-gold" />
+                  <span>View Channels</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigateView('library')}
+                  className="min-h-[38px] px-4 py-1.5 momi-btn-secondary text-xs font-semibold rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Music2 className="w-3.5 h-3.5 momi-gold" />
+                  <span>Creator Kit</span>
+                </button>
+              </>
+            )}
+
+            {currentUser.isAdmin && (
+              <>
+                {onNavigateView && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateView('admin')}
+                    className="min-h-[38px] px-4 py-1.5 momi-btn-secondary text-xs font-semibold rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Admin Studio</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={handleInfiniteRefill}
-                  className="min-h-[40px] px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98]"
+                  className="min-h-[38px] px-4 py-1.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-bold text-xs rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
-                  <Zap className="w-4 h-4 text-zinc-950 fill-zinc-950" />
-                  <span>Refill Infinite Coins</span>
+                  <Zap className="w-3.5 h-3.5 text-zinc-950 fill-zinc-950" />
+                  <span>Refill ∞ Coins</span>
                 </button>
-              )}
-
-              <button
-                onClick={() => setIsEditing(true)}
-                className="min-h-[40px] px-4 py-2 momi-btn-secondary text-xs font-semibold rounded-xl"
-              >
-                Edit Channel Art &amp; DP
-              </button>
-            </div>
+              </>
+            )}
           </div>
         </div>
-      </div>
+      </section>
+
+      {/* Quick History / Recent Posts Carousel (YouTube "History >" Inspired Shelf) */}
+      {historyNotes.length > 0 && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between px-0.5">
+            <h3 className="font-display text-sm sm:text-base font-bold momi-text flex items-center gap-1">
+              <span>History</span>
+              <ChevronRight className="w-4 h-4 momi-muted" />
+            </h3>
+            <button
+              type="button"
+              onClick={() => setProfileTab('notes')}
+              className="text-xs font-semibold momi-gold hover:underline"
+            >
+              View all
+            </button>
+          </div>
+
+          <div className="flex items-start gap-3 overflow-x-auto pb-1">
+            {historyNotes.map(item => (
+              <button
+                key={`history-${item.id}`}
+                type="button"
+                onClick={() => onSelectNote(item)}
+                className="w-40 sm:w-44 shrink-0 text-left group space-y-1.5"
+              >
+                <div className="relative aspect-video rounded-xl overflow-hidden bg-black border momi-border group-hover:border-[var(--momi-gold)] transition-colors">
+                  <img
+                    src={item.images?.[0] || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg'}
+                    alt={item.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    referrerPolicy="no-referrer"
+                  />
+                  <MomiWatermarkOverlay variant="compact" />
+                </div>
+                <p className="text-xs font-semibold momi-text line-clamp-2 leading-snug">
+                  {item.title}
+                </p>
+                <p className="text-[11px] momi-muted truncate">{item.author.name}</p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {successMsg && (
         <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-xs font-medium flex items-center gap-2">
@@ -492,50 +591,60 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
-      {/* Profile Navigation Tabs */}
-      <div className="grid grid-cols-5 sm:flex sm:items-center sm:justify-center gap-1 sm:gap-8 border-b momi-border pb-3">
-        <button
-          onClick={() => setProfileTab('notes')}
-          className={`min-h-[40px] text-[11px] sm:text-sm font-semibold pb-1 border-b-2 transition-colors truncate px-1 ${
-            profileTab === 'notes' ? 'momi-text border-[var(--momi-gold)]' : 'momi-muted border-transparent hover:opacity-90'
-          }`}
-        >
-          Notes ({myNotes.length})
-        </button>
-        <button
-          onClick={() => setProfileTab('saves')}
-          className={`min-h-[40px] text-[11px] sm:text-sm font-semibold pb-1 border-b-2 transition-colors truncate px-1 ${
-            profileTab === 'saves' ? 'momi-text border-[var(--momi-gold)]' : 'momi-muted border-transparent hover:opacity-90'
-          }`}
-        >
-          Saves ({savedNotes.length})
-        </button>
-        <button
-          onClick={() => setProfileTab('likes')}
-          className={`min-h-[40px] text-[11px] sm:text-sm font-semibold pb-1 border-b-2 transition-colors truncate px-1 ${
-            profileTab === 'likes' ? 'momi-text border-[var(--momi-gold)]' : 'momi-muted border-transparent hover:opacity-90'
-          }`}
-        >
-          Likes ({likedNotes.length})
-        </button>
-        <button
-          onClick={() => setProfileTab('transactions')}
-          className={`min-h-[40px] text-[11px] sm:text-sm font-semibold pb-1 border-b-2 transition-colors flex items-center justify-center gap-1 truncate px-1 ${
-            profileTab === 'transactions' ? 'momi-gold border-[var(--momi-gold)]' : 'momi-muted border-transparent hover:opacity-90'
-          }`}
-        >
-          <History className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span className="truncate">Ledger</span>
-        </button>
-        <button
-          onClick={() => setProfileTab('analytics')}
-          className={`min-h-[40px] text-[11px] sm:text-sm font-semibold pb-1 border-b-2 transition-colors flex items-center justify-center gap-1 truncate px-1 ${
-            profileTab === 'analytics' ? 'text-emerald-400 border-emerald-400' : 'momi-muted border-transparent hover:opacity-90'
-          }`}
-        >
-          <BarChart3 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-          <span className="truncate">Analytics &amp; Coins</span>
-        </button>
+      {/* Library Section Tabs (Clean Scrollable Segmented Bar) */}
+      <div className="space-y-2.5">
+        <h3 className="font-display text-sm sm:text-base font-bold momi-text px-0.5">
+          Library
+        </h3>
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => setProfileTab('notes')}
+            className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              profileTab === 'notes' ? 'momi-btn-primary' : 'momi-btn-secondary'
+            }`}
+          >
+            My Notes ({myNotes.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setProfileTab('saves')}
+            className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              profileTab === 'saves' ? 'momi-btn-primary' : 'momi-btn-secondary'
+            }`}
+          >
+            Saved ({savedNotes.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setProfileTab('likes')}
+            className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              profileTab === 'likes' ? 'momi-btn-primary' : 'momi-btn-secondary'
+            }`}
+          >
+            Liked ({likedNotes.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setProfileTab('transactions')}
+            className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors ${
+              profileTab === 'transactions' ? 'momi-btn-primary' : 'momi-btn-secondary'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Ledger</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setProfileTab('analytics')}
+            className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors ${
+              profileTab === 'analytics' ? 'momi-btn-primary' : 'momi-btn-secondary'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Analytics &amp; Coins</span>
+          </button>
+        </div>
       </div>
 
       {loading ? (
@@ -545,6 +654,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       ) : profileTab === 'analytics' ? (
         <div className="space-y-6">
+          {/* Real-Time Daily Visitors Panel */}
+          <LiveVisitorsWidget variant="panel" />
+
           {/* Creator Analytics Dashboard */}
           <div className={`grid grid-cols-1 ${FEATURES.MARKET_ENABLED ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
             <div className="momi-card rounded-2xl p-5 border momi-border">

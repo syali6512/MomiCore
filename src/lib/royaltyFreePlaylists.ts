@@ -3,9 +3,42 @@ import { RoyaltyFreePlaylist } from '../types';
 const PLAYLISTS_STORAGE_PREFIX = 'momicore_rf_playlists_v1_';
 const QUEUE_STORAGE_PREFIX = 'momicore_rf_queue_v1_';
 
+const PLAYLISTS_SEED_V2_PREFIX = 'momicore_rf_playlists_v2_seeded_';
+
+function getCreatorKitPlaylists(now: string): RoyaltyFreePlaylist[] {
+  return [
+    {
+      id: 'pl_default_video_greenscreen',
+      name: 'Green Screen Overlays (5–7s)',
+      description: 'Chroma key #00B140 Subscribe + Bell, Lower Thirds, and Countdown overlays free for any video.',
+      mediaType: 'video',
+      itemIds: ['rf_vid_gs_subscribe', 'rf_vid_gs_lower_third', 'rf_vid_gs_countdown'],
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'pl_default_video_intros_outros',
+      name: 'Channel Intros & Outros Pack (5–10s)',
+      description: 'Ready-to-use CC0 studio openers and dual-card end screen outros for creators.',
+      mediaType: 'video',
+      itemIds: [
+        'rf_vid_intro_noir',
+        'rf_vid_intro_kinetic',
+        'rf_vid_intro_horizon',
+        'rf_vid_outro_dual',
+        'rf_vid_outro_lofi',
+        'rf_vid_outro_credits',
+      ],
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
 function getDefaultPlaylists(): RoyaltyFreePlaylist[] {
   const now = new Date().toISOString();
   return [
+    ...getCreatorKitPlaylists(now),
     {
       id: 'pl_default_video_cinema',
       name: 'Editorial & Showcase B-Roll',
@@ -47,16 +80,29 @@ function getDefaultPlaylists(): RoyaltyFreePlaylist[] {
 
 export function loadPlaylists(userId?: string | null): RoyaltyFreePlaylist[] {
   if (typeof window === 'undefined') return getDefaultPlaylists();
-  const key = `${PLAYLISTS_STORAGE_PREFIX}${userId || 'guest'}`;
+  const safeUser = userId || 'guest';
+  const key = `${PLAYLISTS_STORAGE_PREFIX}${safeUser}`;
+  const seedKey = `${PLAYLISTS_SEED_V2_PREFIX}${safeUser}`;
   try {
     const raw = window.localStorage.getItem(key);
     if (!raw) {
       const defaults = getDefaultPlaylists();
       window.localStorage.setItem(key, JSON.stringify(defaults));
+      window.localStorage.setItem(seedKey, '1');
       return defaults;
     }
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
+      if (!window.localStorage.getItem(seedKey)) {
+        const existingIds = new Set(parsed.map((p: RoyaltyFreePlaylist) => p.id));
+        const additions = getCreatorKitPlaylists(new Date().toISOString()).filter(
+          p => !existingIds.has(p.id)
+        );
+        const merged = additions.length > 0 ? [...additions, ...parsed] : parsed;
+        window.localStorage.setItem(key, JSON.stringify(merged));
+        window.localStorage.setItem(seedKey, '1');
+        return merged;
+      }
       return parsed;
     }
   } catch {

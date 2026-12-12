@@ -389,6 +389,382 @@ async function startServer(): Promise<void> {
     res.json(getSnapshot());
   });
 
+  // ---------------- LANDING PAGE DATABASE PERSISTENCE ----------------
+  interface LandingCountdownRecord {
+    id: string;
+    title: string;
+    subtitle: string;
+    endsAt: string;
+    isActive: boolean;
+    updatedAt: string;
+  }
+
+  interface WaitlistSubscriber {
+    id: string;
+    email: string;
+    createdAt: string;
+  }
+
+  interface VideoSubmissionRecord {
+    id: string;
+    name: string;
+    email: string;
+    videoLink: string;
+    niche: string;
+    status: 'pending' | 'reviewed' | 'approved';
+    createdAt: string;
+  }
+
+  interface ShowcaseEntryRecord {
+    id: string;
+    creatorId: string;
+    creatorName: string;
+    creatorUsername: string;
+    creatorAvatar: string;
+    niche: string;
+    title: string;
+    description: string;
+    imageUrl: string;
+    videoLink?: string;
+    createdAt: string;
+  }
+
+  interface LandingDatabaseStore {
+    countdown: LandingCountdownRecord;
+    waitlist: WaitlistSubscriber[];
+    submissions: VideoSubmissionRecord[];
+    showcaseEntries: ShowcaseEntryRecord[];
+  }
+
+  const LANDING_STORE_PATH = path.join(DATA_DIR, 'landing_store.json');
+
+  const DEFAULT_SHOWCASE_ENTRIES: ShowcaseEntryRecord[] = [
+    {
+      id: 'sc_entry_amir',
+      creatorId: 'persona_amir',
+      creatorName: 'Amir Khan',
+      creatorUsername: 'amir_cinema',
+      creatorAvatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=400&q=80',
+      niche: 'Movies & Cinema',
+      title: 'The Emerald Horizon — Feature Still & Lookbook',
+      description: 'Independent cinema showcase crafted for free streaming with full creator protection.',
+      imageUrl: '/media/thumbs/intro_noir_gold_opener.jpg',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    },
+    {
+      id: 'sc_entry_sarah',
+      creatorId: 'persona_sarah',
+      creatorName: 'Sarah Malik',
+      creatorUsername: 'sarah_dramas',
+      creatorAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400&q=80',
+      niche: 'Drama Series',
+      title: 'Crimson Courtyard — Season One Preview',
+      description: 'Original ensemble family drama protected under MomiCore Creator Rights.',
+      imageUrl: '/media/thumbs/hero.jpg',
+      createdAt: '2026-12-02T10:00:00.000Z',
+    },
+    {
+      id: 'sc_entry_zayn',
+      creatorId: 'persona_zayn',
+      creatorName: 'Zayn Tariq',
+      creatorUsername: 'zayn_academy',
+      creatorAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80',
+      niche: 'Learning Courses',
+      title: 'Creator Production & Color Suite Masterclass',
+      description: 'Free visual course curriculum covering editing, storytelling, and publishing.',
+      imageUrl: '/media/thumbs/intro_kinetic_creator.jpg',
+      createdAt: '2026-12-03T10:00:00.000Z',
+    },
+    {
+      id: 'sc_entry_bilal',
+      creatorId: 'persona_bilal',
+      creatorName: 'Bilal Sound',
+      creatorUsername: 'bilal_sound',
+      creatorAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&q=80',
+      niche: 'Music & Audio',
+      title: 'Nocturne in Emerald — Studio Session Art',
+      description: 'Original acoustic instrumentation and orchestral scores owned by the artist.',
+      imageUrl: '/media/thumbs/outro_lofi_thanks.jpg',
+      createdAt: '2026-12-04T10:00:00.000Z',
+    },
+    {
+      id: 'sc_entry_chloe',
+      creatorId: 'persona_chloe',
+      creatorName: 'Chloe Chen',
+      creatorUsername: 'chloe_atelier',
+      creatorAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
+      niche: 'Fashion & Atelier',
+      title: 'Crimson & Gold Evening Capsule',
+      description: 'Original couture silhouettes documented from pattern drafting to showcase.',
+      imageUrl: '/media/thumbs/fashion.jpg',
+      createdAt: '2026-12-05T10:00:00.000Z',
+    },
+    {
+      id: 'sc_entry_arslan',
+      creatorId: 'persona_arslan',
+      creatorName: 'Arslan Chaudhry',
+      creatorUsername: 'chef_arslan',
+      creatorAvatar: 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?w=400&q=80',
+      niche: 'Culinary Arts',
+      title: 'Slow-Simmered Heritage Gastronomy',
+      description: 'Authentic regional recipes documented with chef plating notes.',
+      imageUrl: '/media/thumbs/intro_minimal_horizon.jpg',
+      createdAt: '2026-12-06T10:00:00.000Z',
+    },
+    {
+      id: 'sc_entry_kiran',
+      creatorId: 'persona_kiran',
+      creatorName: 'Kiran Studio',
+      creatorUsername: 'kiran_spaces',
+      creatorAvatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=400&q=80',
+      niche: 'Architecture & Design',
+      title: 'Travertine Courtyard Lighting Studies',
+      description: 'Architectural lighting studies balancing warm brass fixtures with stone.',
+      imageUrl: '/media/thumbs/bag.jpg',
+      createdAt: '2026-12-07T10:00:00.000Z',
+    },
+    {
+      id: 'sc_entry_aurelia',
+      creatorId: 'persona_aurelia',
+      creatorName: 'Aurelia Vance',
+      creatorUsername: 'aurelia_tech',
+      creatorAvatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80',
+      niche: 'Tech & Engineering',
+      title: 'Reference Display & Color Pipeline Rig',
+      description: 'Independent workstation engineering and calibration guides for creators.',
+      imageUrl: '/media/thumbs/gs_countdown_timer.jpg',
+      createdAt: '2026-12-08T10:00:00.000Z',
+    },
+    {
+      id: 'sc_entry_elena',
+      creatorId: 'persona_elena',
+      creatorName: 'Elena Vance',
+      creatorUsername: 'elena_documentary',
+      creatorAvatar: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=400&q=80',
+      niche: 'Travel & Documentaries',
+      title: 'Highland Passes & Ancient Craft Guilds',
+      description: 'Photo documentary dispatches spotlighting craftspeople across mountain passes.',
+      imageUrl: '/media/thumbs/outro_cinematic_credits.jpg',
+      createdAt: '2026-12-09T10:00:00.000Z',
+    },
+    {
+      id: 'sc_entry_official',
+      creatorId: 'persona_official',
+      creatorName: 'MomiCore Originals',
+      creatorUsername: 'momicore_originals',
+      creatorAvatar: '/assets/aistudio/Meta_AI_932420184_2105717323451916_8593487535929690423_n_20261206_021407_87dfc2b2.webp',
+      niche: 'Creator Monetization',
+      title: 'Partner Program — Protect & Monetize',
+      description: 'Official creator rights, copyright registration, and subscriber revenue sharing.',
+      imageUrl: '/assets/landing/partner_banner.jpg',
+      createdAt: '2026-12-10T10:00:00.000Z',
+    },
+  ];
+
+  function loadLandingStore(): LandingDatabaseStore {
+    const fallback: LandingDatabaseStore = {
+      countdown: {
+        id: 'primary',
+        title: 'MomiCore Live Countdown',
+        subtitle: 'Jan 3, 2027 · 12:00 AM',
+        endsAt: '2027-01-03T00:00:00.000Z',
+        isActive: true,
+        updatedAt: new Date().toISOString(),
+      },
+      waitlist: [],
+      submissions: [],
+      showcaseEntries: DEFAULT_SHOWCASE_ENTRIES,
+    };
+
+    try {
+      if (fs.existsSync(LANDING_STORE_PATH)) {
+        const parsed = JSON.parse(fs.readFileSync(LANDING_STORE_PATH, 'utf8'));
+        return {
+          countdown: parsed?.countdown?.endsAt ? parsed.countdown : fallback.countdown,
+          waitlist: Array.isArray(parsed?.waitlist) ? parsed.waitlist : [],
+          submissions: Array.isArray(parsed?.submissions) ? parsed.submissions : [],
+          showcaseEntries:
+            Array.isArray(parsed?.showcaseEntries) && parsed.showcaseEntries.length > 0
+              ? parsed.showcaseEntries
+              : DEFAULT_SHOWCASE_ENTRIES,
+        };
+      }
+    } catch {
+      // Fallback cleanly
+    }
+    return fallback;
+  }
+
+  const landingStore: LandingDatabaseStore = loadLandingStore();
+
+  function persistLandingStore(): void {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = `${LANDING_STORE_PATH}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(landingStore, null, 2), 'utf8');
+      fs.renameSync(tmp, LANDING_STORE_PATH);
+    } catch {
+      // Ignore write error in restricted FS
+    }
+  }
+
+  app.get('/api/landing/countdown', (_req: Request, res: Response) => {
+    res.json(landingStore.countdown);
+  });
+
+  app.put('/api/landing/countdown', (req: Request, res: Response) => {
+    const endsAtRaw = typeof req.body?.endsAt === 'string' ? req.body.endsAt : landingStore.countdown.endsAt;
+    const parsed = new Date(endsAtRaw);
+    if (Number.isNaN(parsed.getTime())) {
+      res.status(400).json({ error: 'Invalid end_date provided.' });
+      return;
+    }
+    landingStore.countdown = {
+      id: 'primary',
+      title: typeof req.body?.title === 'string' && req.body.title.trim() ? req.body.title.trim() : landingStore.countdown.title,
+      subtitle: typeof req.body?.subtitle === 'string' ? req.body.subtitle.trim() : landingStore.countdown.subtitle,
+      endsAt: parsed.toISOString(),
+      isActive: typeof req.body?.isActive === 'boolean' ? req.body.isActive : true,
+      updatedAt: new Date().toISOString(),
+    };
+    persistLandingStore();
+    res.json(landingStore.countdown);
+  });
+
+  app.get('/api/landing/waitlist', (_req: Request, res: Response) => {
+    res.json(landingStore.waitlist);
+  });
+
+  app.post('/api/landing/waitlist', (req: Request, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    const existing = landingStore.waitlist.find(w => w.email === email);
+    if (existing) {
+      res.json({ subscriber: existing, alreadyJoined: true });
+      return;
+    }
+    const subscriber: WaitlistSubscriber = {
+      id: `wl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      email,
+      createdAt: new Date().toISOString(),
+    };
+    landingStore.waitlist.unshift(subscriber);
+    persistLandingStore();
+    res.status(201).json({ subscriber, alreadyJoined: false });
+  });
+
+  app.delete('/api/landing/waitlist/:id', (req: Request, res: Response) => {
+    landingStore.waitlist = landingStore.waitlist.filter(w => w.id !== req.params.id);
+    persistLandingStore();
+    res.json({ ok: true });
+  });
+
+  app.get('/api/landing/submissions', (_req: Request, res: Response) => {
+    res.json(landingStore.submissions);
+  });
+
+  app.post('/api/landing/submissions', (req: Request, res: Response) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 120) : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 160) : '';
+    const videoLink = typeof req.body?.videoLink === 'string' ? req.body.videoLink.trim().slice(0, 500) : '';
+    const niche = typeof req.body?.niche === 'string' && req.body.niche.trim() ? req.body.niche.trim().slice(0, 80) : 'General';
+
+    if (!name) {
+      res.status(400).json({ error: 'Please enter your name.' });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (!/^https?:\/\/.+/i.test(videoLink)) {
+      res.status(400).json({ error: 'Please enter a valid video link starting with http:// or https://.' });
+      return;
+    }
+
+    const entry: VideoSubmissionRecord = {
+      id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      name,
+      email,
+      videoLink,
+      niche,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    landingStore.submissions.unshift(entry);
+    persistLandingStore();
+    res.status(201).json(entry);
+  });
+
+  app.patch('/api/landing/submissions/:id', (req: Request, res: Response) => {
+    const status = req.body?.status;
+    if (status !== 'pending' && status !== 'reviewed' && status !== 'approved') {
+      res.status(400).json({ error: 'Invalid submission status.' });
+      return;
+    }
+    const target = landingStore.submissions.find(s => s.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Submission not found.' });
+      return;
+    }
+    target.status = status;
+    persistLandingStore();
+    res.json(target);
+  });
+
+  app.delete('/api/landing/submissions/:id', (req: Request, res: Response) => {
+    landingStore.submissions = landingStore.submissions.filter(s => s.id !== req.params.id);
+    persistLandingStore();
+    res.json({ ok: true });
+  });
+
+  app.get('/api/landing/showcase', (_req: Request, res: Response) => {
+    res.json(landingStore.showcaseEntries);
+  });
+
+  app.post('/api/landing/showcase', (req: Request, res: Response) => {
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 140) : '';
+    const niche = typeof req.body?.niche === 'string' ? req.body.niche.trim().slice(0, 80) : '';
+    const creatorId = typeof req.body?.creatorId === 'string' ? req.body.creatorId.trim() : '';
+    const creatorName = typeof req.body?.creatorName === 'string' ? req.body.creatorName.trim().slice(0, 80) : '';
+    const creatorUsername = typeof req.body?.creatorUsername === 'string' ? req.body.creatorUsername.trim().slice(0, 80) : '';
+    const creatorAvatar = typeof req.body?.creatorAvatar === 'string' ? req.body.creatorAvatar.trim() : '/assets/aistudio/Meta_AI_932420184_2105717323451916_8593487535929690423_n_20261206_021407_87dfc2b2.webp';
+    const description = typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 500) : '';
+    const imageUrl = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';
+    const videoLink = typeof req.body?.videoLink === 'string' && req.body.videoLink.trim() ? req.body.videoLink.trim().slice(0, 500) : undefined;
+
+    if (!title || !niche || !creatorName || !imageUrl) {
+      res.status(400).json({ error: 'Creator, niche, title, and image are required.' });
+      return;
+    }
+
+    const entry: ShowcaseEntryRecord = {
+      id: `sc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      creatorId: creatorId || `creator_${Date.now()}`,
+      creatorName,
+      creatorUsername: creatorUsername || creatorName.toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+      creatorAvatar,
+      niche,
+      title,
+      description,
+      imageUrl,
+      videoLink,
+      createdAt: new Date().toISOString(),
+    };
+    landingStore.showcaseEntries.unshift(entry);
+    persistLandingStore();
+    res.status(201).json(entry);
+  });
+
+  app.delete('/api/landing/showcase/:id', (req: Request, res: Response) => {
+    landingStore.showcaseEntries = landingStore.showcaseEntries.filter(item => item.id !== req.params.id);
+    persistLandingStore();
+    res.json({ ok: true });
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

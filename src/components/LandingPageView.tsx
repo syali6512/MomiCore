@@ -1,0 +1,985 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { AppCountdown, User } from '../types';
+import { supabaseService } from '../services/supabaseService';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { useRealtimeVisitors } from '../lib/visitorTracker';
+import { SHOWCASE_PROFILES } from '../data/showcaseProfiles';
+import { AdsterraNativeBanner } from './AdsterraNativeBanner';
+import { VerifiedBadge } from './VerifiedBadge';
+import { downloadImageWithSoftWatermark } from '../utils/watermark';
+import {
+  Bell,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Film,
+  ShieldCheck,
+  Sparkles,
+  UploadCloud,
+  Download,
+  LogIn,
+  LogOut,
+  Users,
+  X,
+  Link as LinkIcon,
+  Mail,
+  User as UserIcon,
+  Layers,
+} from 'lucide-react';
+
+export interface ShowcaseEntryItem {
+  id: string;
+  creatorId: string;
+  creatorName: string;
+  creatorUsername: string;
+  creatorAvatar: string;
+  niche: string;
+  title: string;
+  description: string;
+  imageUrl: string;
+  videoLink?: string;
+  createdAt: string;
+}
+
+interface LandingPageViewProps {
+  currentUser: User | null;
+  onOpenAuth: () => void;
+  onLogout: () => void;
+  isOwnerPreview?: boolean;
+  onExitOwnerPreview?: () => void;
+}
+
+const MC_LOGO_SRC =
+  '/assets/aistudio/Meta_AI_932420184_2105717323451916_8593487535929690423_n_20261206_021407_87dfc2b2.webp';
+
+export const LandingPageView: React.FC<LandingPageViewProps> = ({
+  currentUser,
+  onOpenAuth,
+  onLogout,
+  isOwnerPreview = false,
+  onExitOwnerPreview,
+}) => {
+  const [countdown, setCountdown] = useState<AppCountdown>({
+    id: 'primary',
+    title: 'MomiCore Live Countdown',
+    subtitle: 'Jan 3, 2027 · 12:00 AM',
+    endsAt: '2027-01-03T00:00:00.000Z',
+    isActive: true,
+  });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Waitlist ("Be First. Join MomiCore.")
+  const [waitlistEmail, setWaitlistEmail] = useState('');
+  const [waitlistLoading, setWaitlistLoading] = useState(false);
+  const [waitlistFeedback, setWaitlistFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Submit Your Video form
+  const [isSubmitOpen, setIsSubmitOpen] = useState(false);
+  const [submitName, setSubmitName] = useState('');
+  const [submitEmail, setSubmitEmail] = useState('');
+  const [submitVideoLink, setSubmitVideoLink] = useState('');
+  const [submitNiche, setSubmitNiche] = useState(SHOWCASE_PROFILES[0]?.category || 'Movies & Cinema');
+  const [submitLoading, setSubmitLoading] = useState(false);
+  const [submitFeedback, setSubmitFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // 10 Showcase Creators by Separate Niche
+  const [showcaseEntries, setShowcaseEntries] = useState<ShowcaseEntryItem[]>([]);
+  const [selectedNiche, setSelectedNiche] = useState<string>('ALL');
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const { stats } = useRealtimeVisitors();
+
+  const loadLandingData = useCallback(async () => {
+    try {
+      const cd = await supabaseService.getCountdown();
+      if (cd?.endsAt) setCountdown(cd);
+    } catch {
+      // Keep default Jan 3, 2027 target
+    }
+
+    try {
+      const res = await fetch('/api/landing/showcase');
+      if (res.ok) {
+        const items = await res.json();
+        if (Array.isArray(items)) {
+          setShowcaseEntries(items);
+        }
+      }
+    } catch {
+      // Fallback below if network temporarily busy
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadLandingData();
+
+    const onUpdated = () => {
+      void loadLandingData();
+    };
+    window.addEventListener('momicore-countdown-updated', onUpdated);
+
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    if (isSupabaseConfigured) {
+      channel = supabase
+        .channel('momicore-landing-countdown')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'app_countdown' }, () => {
+          void loadLandingData();
+        })
+        .subscribe();
+    }
+
+    return () => {
+      window.removeEventListener('momicore-countdown-updated', onUpdated);
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, [loadLandingData]);
+
+  // Live 1-second tick for countdown
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const targetMs = new Date(countdown.endsAt).getTime();
+  const diffMs = Number.isNaN(targetMs) ? 0 : Math.max(0, targetMs - nowMs);
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const formattedEndDate = (() => {
+    const d = new Date(countdown.endsAt);
+    if (Number.isNaN(d.getTime())) return 'Jan 3, 2027, 12:00 AM';
+    return d.toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+  })();
+
+  const handleJoinWaitlist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWaitlistFeedback(null);
+    const cleanEmail = waitlistEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setWaitlistFeedback({ type: 'error', text: 'Please enter a valid email address.' });
+      return;
+    }
+
+    setWaitlistLoading(true);
+    try {
+      const res = await fetch('/api/landing/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not save your email.');
+      }
+      setWaitlistEmail('');
+      setWaitlistFeedback({
+        type: 'success',
+        text: data.alreadyJoined
+          ? 'You are already on the early launch list. We will notify you on launch day.'
+          : 'You are in! Watch your inbox for official MomiCore launch updates.',
+      });
+    } catch (err: any) {
+      setWaitlistFeedback({
+        type: 'error',
+        text: err?.message || 'Unable to register email right now. Please try again.',
+      });
+    } finally {
+      setWaitlistLoading(false);
+    }
+  };
+
+  const handleSubmitVideo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitFeedback(null);
+
+    if (!submitName.trim()) {
+      setSubmitFeedback({ type: 'error', text: 'Please enter your name.' });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(submitEmail.trim())) {
+      setSubmitFeedback({ type: 'error', text: 'Please enter a valid email address.' });
+      return;
+    }
+    if (!/^https?:\/\/.+/i.test(submitVideoLink.trim())) {
+      setSubmitFeedback({ type: 'error', text: 'Please enter a valid video link starting with https:// or http://.' });
+      return;
+    }
+
+    setSubmitLoading(true);
+    try {
+      const res = await fetch('/api/landing/submissions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: submitName.trim(),
+          email: submitEmail.trim(),
+          videoLink: submitVideoLink.trim(),
+          niche: submitNiche,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not submit video link.');
+      }
+      setSubmitName('');
+      setSubmitEmail('');
+      setSubmitVideoLink('');
+      setSubmitFeedback({
+        type: 'success',
+        text: 'Video link received! Our review desk will verify your submission and contact you via email.',
+      });
+    } catch (err: any) {
+      setSubmitFeedback({
+        type: 'error',
+        text: err?.message || 'Unable to submit right now. Please try again.',
+      });
+    } finally {
+      setSubmitLoading(false);
+    }
+  };
+
+  const handleSaveOffline = async (id: string, url: string, title: string) => {
+    setDownloadingId(id);
+    try {
+      const safeName = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'momicore';
+      await downloadImageWithSoftWatermark(url, `${safeName}-momicore.jpg`);
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  // Group showcase entries strictly by separate creator niche (all 10 showcase creators)
+  const nicheSections = SHOWCASE_PROFILES.map(persona => {
+    const entries = showcaseEntries.filter(
+      item => item.creatorId === persona.id || item.niche.toLowerCase() === persona.category.toLowerCase()
+    );
+    const itemsToShow: ShowcaseEntryItem[] =
+      entries.length > 0
+        ? entries
+        : [
+            {
+              id: `default_${persona.id}`,
+              creatorId: persona.id,
+              creatorName: persona.name,
+              creatorUsername: persona.username,
+              creatorAvatar: persona.avatar,
+              niche: persona.category,
+              title: persona.sampleTitle,
+              description: persona.sampleContent,
+              imageUrl: persona.defaultCover,
+              createdAt: new Date().toISOString(),
+            },
+          ];
+    return { persona, items: itemsToShow };
+  });
+
+  const visibleNicheSections =
+    selectedNiche === 'ALL'
+      ? nicheSections
+      : nicheSections.filter(sec => sec.persona.category === selectedNiche);
+
+  return (
+    <div className="min-h-[100dvh] w-full bg-[linear-gradient(155deg,#2b0612_0%,#111918_45%,#052b21_100%)] text-[#faf5ea]">
+      {/* Subtle Ambient Aura */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_70%_45%_at_15%_0%,rgba(145,20,52,0.34),transparent_65%),radial-gradient(ellipse_65%_45%_at_85%_15%,rgba(11,110,82,0.28),transparent_65%),radial-gradient(ellipse_50%_30%_at_50%_50%,rgba(217,155,82,0.08),transparent_70%)]"
+      />
+
+      {/* Minimal Top Bar */}
+      <header className="sticky top-0 z-40 backdrop-blur-xl bg-[#1a060e]/85 border-b border-[#d99b52]/25">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src={MC_LOGO_SRC}
+              alt="MC Logo"
+              className="w-10 h-10 rounded-xl object-cover border border-[#d99b52]/60 shadow-lg shrink-0"
+            />
+            <div className="min-w-0">
+              <span className="font-display font-bold text-lg sm:text-xl tracking-wide text-[#f7e7c4] block leading-none">
+                MomiCore
+              </span>
+              <span className="text-[10px] tracking-[0.22em] uppercase text-[#d99b52] font-semibold">
+                Creator Sanctuary
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* Real-time daily visitors pill */}
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/35 border border-emerald-400/30 text-xs font-mono-tabular">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+              </span>
+              <span className="text-emerald-300 font-semibold">{stats?.liveOnline ?? 1}</span>
+              <span className="text-[#cbbba2]">online</span>
+              <span className="text-[#cbbba2]/40">·</span>
+              <span className="text-[#f0cf7b] font-semibold">{stats?.dailyVisitors ?? 1}</span>
+              <span className="text-[#cbbba2]">today</span>
+            </div>
+
+            {isOwnerPreview && onExitOwnerPreview ? (
+              <button
+                type="button"
+                onClick={onExitOwnerPreview}
+                className="min-h-[38px] px-4 py-1.5 rounded-full bg-gradient-to-r from-[#d99b52] to-[#e5c158] text-[#1d050c] text-xs font-bold shadow-lg hover:brightness-105 transition"
+              >
+                Back to Owner Dashboard
+              </button>
+            ) : currentUser ? (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-[#d99b52]/30 text-xs font-semibold text-[#f5ebd6] flex items-center gap-1.5 transition"
+              >
+                <LogOut className="w-3.5 h-3.5 text-[#d99b52]" />
+                <span>Sign Out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="min-h-[38px] px-4 py-1.5 rounded-full bg-gradient-to-r from-[#6d122d] via-[#8c1839] to-[#b57b37] border border-[#e5c158]/45 text-xs font-semibold text-white flex items-center gap-1.5 shadow-md hover:brightness-110 transition"
+              >
+                <LogIn className="w-3.5 h-3.5 text-[#f0cf7b]" />
+                <span>Owner Sign In</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-14 sm:space-y-20">
+        {/* 1. TOP: MC LOGO, LIVE COUNTDOWN PILL, MOMICORE LIVE COUNTDOWN, DAYS/HRS/MIN/SEC */}
+        <section className="relative rounded-3xl overflow-hidden border border-[#d99b52]/40 bg-[linear-gradient(135deg,rgba(78,12,33,0.92)_0%,rgba(19,24,26,0.9)_48%,rgba(7,59,45,0.92)_100%)] p-6 sm:p-10 md:p-12 shadow-2xl text-center">
+          <div className="max-w-3xl mx-auto space-y-6">
+            <div className="flex flex-col items-center gap-3">
+              <img
+                src={MC_LOGO_SRC}
+                alt="MC Emblem"
+                className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-[#e5c158]/70 shadow-[0_0_40px_rgba(217,155,82,0.28)]"
+              />
+
+              <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/40 border border-[#e5c158]/50 text-[11px] font-bold tracking-[0.25em] uppercase text-[#f0cf7b]">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                LIVE COUNTDOWN
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-[#f7e7c4] via-[#e5c158] to-[#c7f5df]">
+                {countdown.title || 'MomiCore Live Countdown'}
+              </h1>
+              <p className="text-sm sm:text-base text-[#dfd2bc] font-medium">
+                Official Launch: <span className="text-[#f0cf7b] font-semibold">{formattedEndDate}</span>
+              </p>
+            </div>
+
+            {/* Countdown Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-5 max-w-2xl mx-auto pt-2">
+              {[
+                { label: 'DAYS', value: String(days).padStart(2, '0') },
+                { label: 'HRS', value: String(hours).padStart(2, '0') },
+                { label: 'MIN', value: String(minutes).padStart(2, '0') },
+                { label: 'SEC', value: String(seconds).padStart(2, '0') },
+              ].map(card => (
+                <div
+                  key={card.label}
+                  className="rounded-2xl bg-[linear-gradient(160deg,rgba(45,9,21,0.9),rgba(6,43,33,0.9))] border border-[#d99b52]/45 py-4 sm:py-5 px-3 shadow-xl"
+                >
+                  <div className="font-mono-tabular text-3xl sm:text-5xl font-extrabold text-[#f5dfaa] tracking-tight">
+                    {card.value}
+                  </div>
+                  <div className="text-[11px] font-bold tracking-[0.26em] text-[#d99b52] mt-1.5">
+                    {card.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Real-Time Daily Visitors strip on mobile & desktop */}
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2 text-xs font-mono-tabular text-[#d7cab4]">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-black/30 border border-emerald-500/30">
+                <Users className="w-3.5 h-3.5 text-emerald-400" />
+                <strong className="text-emerald-300">{stats?.liveOnline ?? 1}</strong> Online Now
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-black/30 border border-[#d99b52]/30">
+                <Sparkles className="w-3.5 h-3.5 text-[#f0cf7b]" />
+                <strong className="text-[#f0cf7b]">{stats?.dailyVisitors ?? 1}</strong> Daily Visitors Today
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <a
+                href="#join-waitlist"
+                className="min-h-[46px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#8b1738] via-[#a31d43] to-[#c98b40] border border-[#f0cf7b]/50 text-white text-sm font-bold tracking-wide shadow-lg hover:brightness-110 transition flex items-center gap-2"
+              >
+                <Bell className="w-4 h-4 text-[#f7e7c4]" />
+                <span>Be First. Join MomiCore.</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmitFeedback(null);
+                  setIsSubmitOpen(true);
+                }}
+                className="min-h-[46px] px-6 py-3 rounded-xl bg-emerald-950/75 hover:bg-emerald-900/80 border border-emerald-400/45 text-emerald-100 text-sm font-bold tracking-wide shadow-lg transition flex items-center gap-2"
+              >
+                <UploadCloud className="w-4 h-4 text-emerald-300" />
+                <span>Submit Your Video</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. IMAGE 1 — WATCH EVERYTHING. FREE. */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center rounded-3xl border border-[#d99b52]/30 bg-[linear-gradient(145deg,rgba(49,10,23,0.86),rgba(7,46,35,0.84))] p-6 sm:p-10 shadow-2xl">
+          <div className="lg:col-span-6">
+            <div className="rounded-2xl overflow-hidden border border-[#d99b52]/40 bg-black/40 shadow-2xl">
+              <img
+                src="/assets/landing/launch_founder.jpg"
+                alt="We Launch Jan 3, 2027 — Watch Everything. Free."
+                className="w-full h-auto max-h-[540px] object-contain mx-auto block"
+              />
+            </div>
+            <div className="mt-2.5 flex justify-end">
+              <button
+                type="button"
+                disabled={downloadingId === 'img1'}
+                onClick={() =>
+                  void handleSaveOffline('img1', '/assets/landing/launch_founder.jpg', 'momicore-launch-teaser')
+                }
+                className="px-3 py-1.5 rounded-lg bg-black/30 hover:bg-black/45 border border-white/10 text-[11px] text-[#dcd0bc] flex items-center gap-1.5 transition"
+              >
+                {downloadingId === 'img1' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-[#d99b52]" />
+                )}
+                <span>Save Offline</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 space-y-5">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#7a1632]/60 border border-[#d99b52]/40 text-[11px] font-bold uppercase tracking-[0.2em] text-[#f0cf7b]">
+              <Film className="w-3.5 h-3.5" />
+              Image 01 · Viewer Access
+            </span>
+
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#f9eed4] leading-tight">
+              Watch Everything. Free.
+            </h2>
+
+            <p className="text-base sm:text-lg text-[#e3d7c3] leading-relaxed">
+              Movies, Dramas, Learning Courses, More. Free for Every Viewer.
+            </p>
+
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              {['Original Movies', 'Drama Series', 'Learning Courses', 'Free for Every Viewer'].map(label => (
+                <div
+                  key={label}
+                  className="rounded-xl bg-black/30 border border-[#d99b52]/25 px-4 py-3 text-xs sm:text-sm font-semibold text-[#f2e4c8]"
+                >
+                  {label}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 3. IMAGE 2 — PARTNER PROGRAM — CREATE. PROTECT. EARN. */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center rounded-3xl border border-emerald-400/30 bg-[linear-gradient(145deg,rgba(7,46,35,0.88),rgba(53,11,25,0.84))] p-6 sm:p-10 shadow-2xl">
+          <div className="lg:col-span-6 order-2 lg:order-1 space-y-5">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/40 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-300">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Image 02 · Partner Program
+            </span>
+
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#f9eed4] leading-tight">
+              Partner Program — Create. Protect. Earn.
+            </h2>
+
+            <ul className="space-y-3 text-sm sm:text-base text-[#e3d7c3]">
+              <li className="flex items-start gap-3 rounded-xl bg-black/25 border border-white/10 p-3.5">
+                <CheckCircle2 className="w-5 h-5 text-[#e5c158] shrink-0 mt-0.5" />
+                <span>Upload Your Original</span>
+              </li>
+              <li className="flex items-start gap-3 rounded-xl bg-black/25 border border-white/10 p-3.5">
+                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <span>We Copyright and Protect It</span>
+              </li>
+              <li className="flex items-start gap-3 rounded-xl bg-black/25 border border-white/10 p-3.5">
+                <CheckCircle2 className="w-5 h-5 text-[#e5c158] shrink-0 mt-0.5" />
+                <span>As Subs Grow, You Earn Revenue</span>
+              </li>
+            </ul>
+
+            <p className="font-display text-lg sm:text-xl font-bold text-[#f0cf7b] pt-1">
+              Your Work. Our Protection. Your Earnings.
+            </p>
+          </div>
+
+          <div className="lg:col-span-6 order-1 lg:order-2">
+            <div className="rounded-2xl overflow-hidden border border-[#d99b52]/40 bg-black/40 shadow-2xl">
+              <img
+                src="/assets/landing/partner_banner.jpg"
+                alt="MomiCore — Your Voice. Your Brand. Your MOMI."
+                className="w-full h-auto max-h-[540px] object-contain mx-auto block"
+              />
+            </div>
+            <div className="mt-2.5 flex justify-end">
+              <button
+                type="button"
+                disabled={downloadingId === 'img2'}
+                onClick={() =>
+                  void handleSaveOffline('img2', '/assets/landing/partner_banner.jpg', 'momicore-partner-program')
+                }
+                className="px-3 py-1.5 rounded-lg bg-black/30 hover:bg-black/45 border border-white/10 text-[11px] text-[#dcd0bc] flex items-center gap-1.5 transition"
+              >
+                {downloadingId === 'img2' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-[#d99b52]" />
+                )}
+                <span>Save Offline</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. IMAGE 3 — HOW IT WORKS */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center rounded-3xl border border-[#d99b52]/30 bg-[linear-gradient(145deg,rgba(56,11,26,0.88),rgba(6,44,34,0.86))] p-6 sm:p-10 shadow-2xl">
+          <div className="lg:col-span-6">
+            <div className="rounded-2xl overflow-hidden border border-[#d99b52]/40 bg-black/40 shadow-2xl">
+              <img
+                src="/assets/landing/how_it_works.jpg"
+                alt="How it Works — MomiCore"
+                className="w-full h-auto max-h-[520px] object-contain mx-auto block"
+              />
+            </div>
+            <div className="mt-2.5 flex justify-end">
+              <button
+                type="button"
+                disabled={downloadingId === 'img3'}
+                onClick={() =>
+                  void handleSaveOffline('img3', '/assets/landing/how_it_works.jpg', 'momicore-how-it-works')
+                }
+                className="px-3 py-1.5 rounded-lg bg-black/30 hover:bg-black/45 border border-white/10 text-[11px] text-[#dcd0bc] flex items-center gap-1.5 transition"
+              >
+                {downloadingId === 'img3' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-[#d99b52]" />
+                )}
+                <span>Save Offline</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 space-y-5">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#7a1632]/60 border border-[#d99b52]/40 text-[11px] font-bold uppercase tracking-[0.2em] text-[#f0cf7b]">
+              <Sparkles className="w-3.5 h-3.5" />
+              Image 03 · 3 Simple Steps
+            </span>
+
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#f9eed4] leading-tight">
+              How it Works
+            </h2>
+
+            <div className="space-y-3">
+              {[
+                { num: '1', title: 'Watch Free', desc: 'Explore original movies, dramas, and learning courses completely free.' },
+                { num: '2', title: 'Creators Upload Original', desc: 'Creators submit original productions across distinct niches.' },
+                { num: '3', title: 'Get Verified and Monetized', desc: 'We protect copyright and unlock creator revenue as subscribers grow.' },
+              ].map(step => (
+                <div
+                  key={step.num}
+                  className="flex items-start gap-4 rounded-2xl bg-black/30 border border-[#d99b52]/25 p-4"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#8b1738] to-[#c98b40] text-white font-display font-bold flex items-center justify-center shrink-0">
+                    {step.num}
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-base text-[#f7e7c4]">{step.title}</h3>
+                    <p className="text-xs sm:text-sm text-[#d6cab6] mt-0.5">{step.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <p className="font-display text-lg font-bold text-[#f0cf7b]">
+              Simple. Secure. Free to Join.
+            </p>
+          </div>
+        </section>
+
+        {/* SPONSORED BOX (PRESERVED WORKING) */}
+        <section aria-label="Sponsored">
+          <AdsterraNativeBanner />
+        </section>
+
+        {/* 5 & 6. BE FIRST. JOIN MOMICORE. + SUBMIT YOUR VIDEO */}
+        <section id="join-waitlist" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Card 5: Be First. Join MomiCore. */}
+          <div className="rounded-3xl border border-[#d99b52]/40 bg-[linear-gradient(155deg,rgba(62,11,27,0.9),rgba(11,34,28,0.9))] p-6 sm:p-8 shadow-2xl flex flex-col justify-between space-y-5">
+            <div className="space-y-2">
+              <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#e5c158]">
+                Launch Updates
+              </span>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#f9eed4]">
+                Be First. Join MomiCore.
+              </h2>
+              <p className="text-sm text-[#d8cbb8]">
+                Get early access the moment MomiCore opens its doors.
+              </p>
+            </div>
+
+            <form onSubmit={handleJoinWaitlist} className="space-y-3">
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="relative flex-1">
+                  <Mail className="w-4 h-4 text-[#d99b52] absolute left-3.5 top-3.5" />
+                  <input
+                    type="email"
+                    required
+                    value={waitlistEmail}
+                    onChange={e => setWaitlistEmail(e.target.value)}
+                    placeholder="Enter your email address"
+                    className="w-full min-h-[46px] rounded-xl bg-black/40 border border-[#d99b52]/35 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#a89b87] focus:outline-none focus:border-[#e5c158]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={waitlistLoading}
+                  className="min-h-[46px] px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 text-white text-sm font-bold whitespace-nowrap flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 transition"
+                >
+                  {waitlistLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bell className="w-4 h-4" />}
+                  <span>Notify Me</span>
+                </button>
+              </div>
+              <p className="text-xs text-[#cbbba2]">No spam. Only launch updates.</p>
+
+              {waitlistFeedback && (
+                <div
+                  className={`p-3 rounded-xl text-xs font-medium flex items-center gap-2 border ${
+                    waitlistFeedback.type === 'success'
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                  }`}
+                >
+                  {waitlistFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{waitlistFeedback.text}</span>
+                </div>
+              )}
+            </form>
+          </div>
+
+          {/* Card 6: Submit Your Video */}
+          <div className="rounded-3xl border border-emerald-400/35 bg-[linear-gradient(155deg,rgba(7,46,35,0.9),rgba(48,10,23,0.88))] p-6 sm:p-8 shadow-2xl flex flex-col justify-between space-y-5">
+            <div className="space-y-2">
+              <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-emerald-300">
+                Creator Onboarding
+              </span>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#f9eed4]">
+                Creators — Share Your Original Link
+              </h2>
+              <p className="text-sm text-[#d8cbb8]">
+                Have an original movie, drama, course, or channel ready for MomiCore? Send your details for verification and launch inclusion.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmitFeedback(null);
+                  setIsSubmitOpen(true);
+                }}
+                className="w-full min-h-[48px] px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-700 via-emerald-600 to-[#b57b37] hover:brightness-110 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg transition"
+              >
+                <UploadCloud className="w-4 h-4" />
+                <span>Submit Your Video</span>
+              </button>
+              <p className="text-xs text-[#cbbba2] text-center">
+                Requires Name, Email, and Video Link. Reviewed directly by MomiCore.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 7. SHOWCASE: 10 SHOWCASE USERS — EACH NICHE KEPT COMPLETELY SEPARATE (IMAGES ONLY, NO VIDEO SECTION) */}
+        <section className="space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#d99b52]/25 pb-5">
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.22em] text-[#e5c158]">
+                <Layers className="w-3.5 h-3.5" />
+                10 Separate Creator Niches
+              </span>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#f9eed4]">
+                Creator Showcase by Niche
+              </h2>
+              <p className="text-sm text-[#d4c7b3]">
+                10 showcase creators, each dedicated to an individual niche. Browse all 10 niches or select a single category below.
+              </p>
+            </div>
+          </div>
+
+          {/* Niche Separation Filter Tabs */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-2">
+            <button
+              type="button"
+              onClick={() => setSelectedNiche('ALL')}
+              className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition border ${
+                selectedNiche === 'ALL'
+                  ? 'bg-gradient-to-r from-[#8b1738] to-[#c98b40] border-[#f0cf7b]/60 text-white shadow'
+                  : 'bg-black/30 border-white/15 text-[#dcd0bc] hover:border-[#d99b52]/50'
+              }`}
+            >
+              All 10 Niches
+            </button>
+            {SHOWCASE_PROFILES.map(p => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setSelectedNiche(p.category)}
+                className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition border ${
+                  selectedNiche === p.category
+                    ? 'bg-emerald-800/90 border-emerald-400/60 text-white shadow'
+                    : 'bg-black/30 border-white/15 text-[#dcd0bc] hover:border-emerald-400/45'
+                }`}
+              >
+                {p.category}
+              </button>
+            ))}
+          </div>
+
+          {/* 10 Separate Niche Containers */}
+          <div className="space-y-6">
+            {visibleNicheSections.map(({ persona, items }, idx) => (
+              <div
+                key={persona.id}
+                className="rounded-3xl border border-[#d99b52]/25 bg-[linear-gradient(145deg,rgba(41,10,20,0.84),rgba(7,37,29,0.84))] p-5 sm:p-6 shadow-xl space-y-4"
+              >
+                {/* Dedicated Niche & Creator Header */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={persona.avatar}
+                      alt={persona.name}
+                      className="w-12 h-12 rounded-xl object-cover border border-[#d99b52]/50 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="font-display font-bold text-base sm:text-lg text-[#f9eed4] truncate">
+                          {persona.name}
+                        </h3>
+                        <VerifiedBadge isVerified={true} mode="icon" />
+                      </div>
+                      <p className="text-xs text-[#cbbba2] truncate">
+                        @{persona.username} · {persona.role}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span className="px-3.5 py-1.5 rounded-full bg-black/40 border border-[#e5c158]/45 text-xs font-bold text-[#f0cf7b] whitespace-nowrap">
+                    Niche #{idx + 1}: {persona.category}
+                  </span>
+                </div>
+
+                {/* Image-Only Entries inside this Separate Niche */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {items.map(entry => (
+                    <article
+                      key={entry.id}
+                      className="rounded-2xl overflow-hidden border border-white/10 bg-black/30 flex flex-col justify-between"
+                    >
+                      <div className="aspect-[16/10] w-full bg-black/50 overflow-hidden">
+                        <img
+                          src={entry.imageUrl}
+                          alt={entry.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                        <div className="space-y-1.5">
+                          <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300 block">
+                            {entry.niche}
+                          </span>
+                          <h4 className="font-semibold text-sm text-[#f8edd5] leading-snug">
+                            {entry.title}
+                          </h4>
+                          {entry.description && (
+                            <p className="text-xs text-[#cbbba2] line-clamp-2 leading-relaxed">
+                              {entry.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="pt-2 border-t border-white/10 flex items-center justify-between">
+                          <span className="text-[11px] text-[#cbbba2]">Image Preview</span>
+                          <button
+                            type="button"
+                            disabled={downloadingId === entry.id}
+                            onClick={() => void handleSaveOffline(entry.id, entry.imageUrl, entry.title)}
+                            className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-[#e5d8c2] flex items-center gap-1 transition"
+                          >
+                            {downloadingId === entry.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Download className="w-3 h-3 text-[#d99b52]" />
+                            )}
+                            <span>Save Offline</span>
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Clean Minimal Footer (Zero Social Follow Links) */}
+        <footer className="border-t border-[#d99b52]/20 pt-6 pb-8 text-center text-xs text-[#b8aa95]">
+          <p className="font-display text-sm text-[#f0cf7b] mb-1">MomiCore</p>
+          <p>Your Voice. Your Brand. Your MOMI. · Launch Jan 3, 2027</p>
+        </footer>
+      </main>
+
+      {/* Submit Your Video Modal */}
+      {isSubmitOpen && (
+        <div
+          onClick={() => setIsSubmitOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-[#d99b52]/50 bg-[linear-gradient(155deg,#2a0813,#0a261e)] p-6 sm:p-7 shadow-2xl space-y-5"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-display text-xl font-bold text-[#f9eed4]">Submit Your Video</h3>
+                <p className="text-xs text-[#cbbba2]">Share your original link with MomiCore</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSubmitOpen(false)}
+                aria-label="Close submission form"
+                className="w-9 h-9 rounded-xl bg-black/35 border border-white/15 flex items-center justify-center text-[#e5d8c2] hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitVideo} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#dfd2bc] mb-1.5">Name</label>
+                <div className="relative">
+                  <UserIcon className="w-4 h-4 text-[#d99b52] absolute left-3.5 top-3" />
+                  <input
+                    type="text"
+                    required
+                    value={submitName}
+                    onChange={e => setSubmitName(e.target.value)}
+                    placeholder="Your full name"
+                    className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#dfd2bc] mb-1.5">Email</label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#d99b52] absolute left-3.5 top-3" />
+                  <input
+                    type="email"
+                    required
+                    value={submitEmail}
+                    onChange={e => setSubmitEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#dfd2bc] mb-1.5">Video Link</label>
+                <div className="relative">
+                  <LinkIcon className="w-4 h-4 text-[#d99b52] absolute left-3.5 top-3" />
+                  <input
+                    type="url"
+                    required
+                    value={submitVideoLink}
+                    onChange={e => setSubmitVideoLink(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#dfd2bc] mb-1.5">Niche</label>
+                <select
+                  value={submitNiche}
+                  onChange={e => setSubmitNiche(e.target.value)}
+                  className="w-full rounded-xl bg-black/50 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#e5c158]"
+                >
+                  {SHOWCASE_PROFILES.map(p => (
+                    <option key={p.id} value={p.category} className="bg-[#180b10] text-white">
+                      {p.category}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {submitFeedback && (
+                <div
+                  className={`p-3 rounded-xl text-xs font-medium flex items-start gap-2 border ${
+                    submitFeedback.type === 'success'
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                  }`}
+                >
+                  {submitFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{submitFeedback.text}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitLoading}
+                className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
+              >
+                {submitLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
+                <span>Submit Video Link</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

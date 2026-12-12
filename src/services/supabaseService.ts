@@ -43,6 +43,27 @@ export function canManageRoyaltyFreeLibrary(user?: User | null): boolean {
   );
 }
 
+const missingSchemaResources = new Set<string>();
+
+function isSchemaMissingError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || error.details || error.hint || '');
+  return (
+    code === 'PGRST205' ||
+    code === 'PGRST202' ||
+    code === '42P01' ||
+    code === '42883' ||
+    /could not find the table|could not find the function|schema cache|relation .* does not exist/i.test(msg)
+  );
+}
+
+function noteMissingResource(resource: string, error: any): void {
+  if (isSchemaMissingError(error)) {
+    missingSchemaResources.add(resource);
+  }
+}
+
 function getLocalProfileBanner(userId?: string): string | undefined {
   if (!userId || typeof window === 'undefined') return undefined;
   try {
@@ -934,20 +955,28 @@ export const supabaseService = {
   },
 
   async getAllUsersAdmin(): Promise<User[]> {
+    if (!isSupabaseConfigured || missingSchemaResources.has('profiles')) {
+      const local = this.getLocallyStoredUser();
+      return local ? [local] : [];
+    }
     const { data, error } = await supabase
       .from('profiles')
       .select('*')
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.error('Error loading users:', error.message);
-      return [];
+      noteMissingResource('profiles', error);
+      if (!isSchemaMissingError(error)) {
+        console.warn('Notice loading users:', error.message);
+      }
+      const local = this.getLocallyStoredUser();
+      return local ? [local] : [];
     }
     return (data || []).map(mapProfile);
   },
 
   async getChatContacts(): Promise<ChatProfile[]> {
-    if (!isSupabaseConfigured) return [];
+    if (!isSupabaseConfigured || missingSchemaResources.has('profiles')) return [];
     let currentUid: string | null = null;
     try {
       const { data: authData } = await supabase.auth.getUser();
@@ -983,10 +1012,16 @@ export const supabaseService = {
         }));
     }
 
+    if (error) noteMissingResource('profiles', error);
+    if (missingSchemaResources.has('get_chat_contacts')) return [];
+
     // Fallback to RPC if direct query is blocked
     const { data: rpcData, error: rpcErr } = await supabase.rpc('get_chat_contacts');
     if (rpcErr) {
-      console.error('Error fetching chat contacts:', rpcErr.message);
+      noteMissingResource('get_chat_contacts', rpcErr);
+      if (!isSchemaMissingError(rpcErr)) {
+        console.warn('Notice fetching chat contacts:', rpcErr.message);
+      }
       return [];
     }
     return (rpcData || []).map((row: any) => ({
@@ -1160,9 +1195,13 @@ export const supabaseService = {
   },
 
   async toggleLikeNote(noteId: string): Promise<{ isLiked: boolean; likes: number } | null> {
+    if (!isSupabaseConfigured || missingSchemaResources.has('toggle_note_like')) return null;
     const { data, error } = await supabase.rpc('toggle_note_like', { p_note_id: noteId });
     if (error) {
-      console.error('Error toggling like:', error.message);
+      noteMissingResource('toggle_note_like', error);
+      if (!isSchemaMissingError(error)) {
+        console.warn('Notice toggling like:', error.message);
+      }
       return null;
     }
     const row = Array.isArray(data) ? data[0] : data;
@@ -1170,9 +1209,13 @@ export const supabaseService = {
   },
 
   async toggleSaveNote(noteId: string): Promise<{ isSaved: boolean; saves: number } | null> {
+    if (!isSupabaseConfigured || missingSchemaResources.has('toggle_note_save')) return null;
     const { data, error } = await supabase.rpc('toggle_note_save', { p_note_id: noteId });
     if (error) {
-      console.error('Error toggling save:', error.message);
+      noteMissingResource('toggle_note_save', error);
+      if (!isSchemaMissingError(error)) {
+        console.warn('Notice toggling save:', error.message);
+      }
       return null;
     }
     const row = Array.isArray(data) ? data[0] : data;
@@ -1180,6 +1223,7 @@ export const supabaseService = {
   },
 
   async getNoteComments(noteId: string): Promise<NoteComment[]> {
+    if (!isSupabaseConfigured || missingSchemaResources.has('note_comments')) return [];
     const { data, error } = await supabase
       .from('note_comments')
       .select('*')
@@ -1187,7 +1231,10 @@ export const supabaseService = {
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.error('Error fetching comments:', error.message);
+      noteMissingResource('note_comments', error);
+      if (!isSchemaMissingError(error)) {
+        console.warn('Notice fetching comments:', error.message);
+      }
       return [];
     }
     return (data || []).map((row: any) => ({
@@ -1220,7 +1267,7 @@ export const supabaseService = {
 
   // ---------------- CHANNELS & LONG VIDEOS ----------------
   async getChannels(): Promise<Channel[]> {
-    if (!isSupabaseConfigured) return [];
+    if (!isSupabaseConfigured || missingSchemaResources.has('channels')) return [];
     let currentUid: string | null = null;
     try {
       const { data: authData } = await supabase.auth.getUser();
@@ -1235,6 +1282,8 @@ export const supabaseService = {
       .order('subscribers_count', { ascending: false });
 
     if (error) {
+      noteMissingResource('channels', error);
+      if (isSchemaMissingError(error)) return [];
       throw new Error(error.message);
     }
 
@@ -1319,13 +1368,15 @@ export const supabaseService = {
   },
 
   async getLongVideos(): Promise<LongVideo[]> {
-    if (!isSupabaseConfigured) return [];
+    if (!isSupabaseConfigured || missingSchemaResources.has('long_videos')) return [];
     const { data, error } = await supabase
       .from('long_videos')
       .select('*')
       .order('created_at', { ascending: false });
 
     if (error) {
+      noteMissingResource('long_videos', error);
+      if (isSchemaMissingError(error)) return [];
       throw new Error(error.message);
     }
     return (data || []).map(mapLongVideo);
@@ -1387,27 +1438,32 @@ export const supabaseService = {
 
   // ---------------- MARKET & CART ----------------
   async getProducts(): Promise<Product[]> {
-    if (!isSupabaseConfigured) return [];
+    if (!isSupabaseConfigured || missingSchemaResources.has('products')) return [];
     const { data, error } = await supabase
       .from('products')
       .select('*')
       .order('created_at', { ascending: true });
 
     if (error) {
+      noteMissingResource('products', error);
+      if (isSchemaMissingError(error)) return [];
       throw new Error(error.message);
     }
     return (data || []).map(mapProduct);
   },
 
   async getCart(userId: string): Promise<CartItem[]> {
-    if (!isSupabaseConfigured) return [];
+    if (!isSupabaseConfigured || missingSchemaResources.has('cart_items')) return [];
     const { data, error } = await supabase
       .from('cart_items')
       .select('quantity, product:products(*)')
       .eq('user_id', userId);
 
     if (error) {
-      console.error('Error fetching cart:', error.message);
+      noteMissingResource('cart_items', error);
+      if (!isSchemaMissingError(error)) {
+        console.warn('Notice fetching cart:', error.message);
+      }
       return [];
     }
     return (data || [])
@@ -1457,14 +1513,17 @@ export const supabaseService = {
 
   // ---------------- EASYPAISA DEPOSITS & TRANSACTIONS ----------------
   async getDeposits(): Promise<EasypaisaDeposit[]> {
-    if (!isSupabaseConfigured) return [];
+    if (!isSupabaseConfigured || missingSchemaResources.has('easypaisa_deposits')) return [];
     const { data, error } = await supabase
       .from('easypaisa_deposits')
       .select('*')
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.error('Error fetching deposits:', error.message);
+      noteMissingResource('easypaisa_deposits', error);
+      if (!isSchemaMissingError(error)) {
+        console.warn('Notice fetching deposits:', error.message);
+      }
       return [];
     }
     return (data || []).map(mapDeposit);
@@ -1522,7 +1581,7 @@ export const supabaseService = {
   },
 
   async getTransactions(userId?: string): Promise<Transaction[]> {
-    if (!isSupabaseConfigured) return [];
+    if (!isSupabaseConfigured || missingSchemaResources.has('transactions')) return [];
     let query = supabase
       .from('transactions')
       .select('*')
@@ -1534,7 +1593,10 @@ export const supabaseService = {
 
     const { data, error } = await query;
     if (error) {
-      console.error('Error fetching transactions:', error.message);
+      noteMissingResource('transactions', error);
+      if (!isSchemaMissingError(error)) {
+        console.warn('Notice fetching transactions:', error.message);
+      }
       return [];
     }
     return (data || []).map(mapTransaction);
@@ -1543,14 +1605,17 @@ export const supabaseService = {
 
   // ---------------- MESSAGES & NOTIFICATIONS ----------------
   async getMessages(): Promise<Message[]> {
-    if (!isSupabaseConfigured) return [];
+    if (!isSupabaseConfigured || missingSchemaResources.has('messages')) return [];
     const { data, error } = await supabase
       .from('messages')
       .select('*')
       .order('created_at', { ascending: true });
 
     if (error) {
-      console.error('Error fetching messages:', error.message);
+      noteMissingResource('messages', error);
+      if (!isSchemaMissingError(error)) {
+        console.warn('Notice fetching messages:', error.message);
+      }
       return [];
     }
     return (data || []).map((row: any) => ({
@@ -1593,14 +1658,17 @@ export const supabaseService = {
   },
 
   async getNotifications(): Promise<NotificationItem[]> {
-    if (!isSupabaseConfigured) return [];
+    if (!isSupabaseConfigured || missingSchemaResources.has('notifications')) return [];
     const { data, error } = await supabase
       .from('notifications')
       .select('*')
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.error('Error fetching notifications:', error.message);
+      noteMissingResource('notifications', error);
+      if (!isSchemaMissingError(error)) {
+        console.warn('Notice fetching notifications:', error.message);
+      }
       return [];
     }
     return (data || []).map((row: any) => ({
@@ -1928,7 +1996,7 @@ export const supabaseService = {
 
   // ---------------- LIVE COUNTDOWN SETTINGS ----------------
   async getCountdown(): Promise<AppCountdown> {
-    const defaultEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const defaultEndsAt = new Date('2027-01-03T00:00:00').toISOString();
     let localFallback: AppCountdown | null = null;
     if (typeof window !== 'undefined') {
       try {
@@ -1941,7 +2009,7 @@ export const supabaseService = {
       }
     }
 
-    if (isSupabaseConfigured) {
+    if (isSupabaseConfigured && !missingSchemaResources.has('app_countdown')) {
       try {
         const { data, error } = await supabase
           .from('app_countdown')
@@ -1949,11 +2017,13 @@ export const supabaseService = {
           .eq('id', 'primary')
           .maybeSingle();
 
-        if (!error && data) {
+        if (error) {
+          noteMissingResource('app_countdown', error);
+        } else if (data) {
           const live: AppCountdown = {
             id: data.id,
             title: data.title || 'MomiCore Live Countdown',
-            subtitle: data.subtitle || '',
+            subtitle: data.subtitle || 'Jan 3, 2027 · 12:00 AM',
             endsAt: data.ends_at,
             isActive: Boolean(data.is_active),
             updatedAt: data.updated_at,
@@ -1968,7 +2038,22 @@ export const supabaseService = {
           return live;
         }
       } catch {
-        // Fallback below if table not created yet
+        // Fallback below
+      }
+    }
+
+    // Check local server database /api/landing/countdown
+    if (typeof fetch !== 'undefined') {
+      try {
+        const res = await fetch('/api/landing/countdown');
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.endsAt) {
+            return data as AppCountdown;
+          }
+        }
+      } catch {
+        // Fallback below
       }
     }
 
@@ -1979,7 +2064,7 @@ export const supabaseService = {
     return {
       id: 'primary',
       title: 'MomiCore Live Countdown',
-      subtitle: 'Set your exact target end date & time to launch live.',
+      subtitle: 'Jan 3, 2027 · 12:00 AM',
       endsAt: defaultEndsAt,
       isActive: true,
     };
@@ -2016,7 +2101,19 @@ export const supabaseService = {
       }
     }
 
-    if (isSupabaseConfigured) {
+    if (typeof fetch !== 'undefined') {
+      try {
+        await fetch('/api/landing/countdown', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(nextValue),
+        });
+      } catch {
+        // Ignore network errors
+      }
+    }
+
+    if (isSupabaseConfigured && !missingSchemaResources.has('app_countdown')) {
       const { data, error } = await supabase
         .from('app_countdown')
         .upsert(
@@ -2034,8 +2131,8 @@ export const supabaseService = {
         .maybeSingle();
 
       if (error) {
-        console.warn('Supabase app_countdown upsert warning:', error.message);
-        if (!/could not find the table|schema cache|relation/i.test(error.message)) {
+        noteMissingResource('app_countdown', error);
+        if (!isSchemaMissingError(error)) {
           throw new Error(error.message);
         }
       } else if (data) {

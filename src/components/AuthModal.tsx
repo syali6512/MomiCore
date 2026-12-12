@@ -182,7 +182,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
         <div className="text-center mb-5">
           <div className="relative inline-block mx-auto mb-3">
             <img
-              src="/assets/aistudio/momiroot_custom_logo.jpg"
+              src="/assets/aistudio/Meta_AI_932420184_2105717323451916_8593487535929690423_n_20261206_021407_87dfc2b2.webp"
               alt="MomiCore Logo"
               className="w-16 h-16 rounded-2xl object-cover border momi-border-strong shadow-xl"
               referrerPolicy="no-referrer"

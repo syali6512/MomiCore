@@ -1,6 +1,10 @@
 export type WatermarkVariant = 'media' | 'banner' | 'avatar';
 
-function drawWatermarkOnCanvas(
+/**
+ * Draws a soft, light, low-opacity MomiCore watermark onto a canvas.
+ * Used exclusively for offline saves / downloads so normal viewing stays unobstructed.
+ */
+function drawSoftLowOpacityWatermark(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -8,47 +12,37 @@ function drawWatermarkOnCanvas(
 ): void {
   ctx.save();
 
-  // Subtle diagonal translucent "© MomiCore" across the center (inspired by editorial proof watermarks)
   const minDim = Math.min(width, height);
   const centerSize =
     variant === 'avatar'
-      ? Math.max(18, Math.round(minDim * 0.17))
+      ? Math.max(16, Math.round(minDim * 0.14))
       : variant === 'banner'
-      ? Math.max(30, Math.round(minDim * 0.22))
-      : Math.max(28, Math.round(minDim * 0.16));
+      ? Math.max(24, Math.round(minDim * 0.16))
+      : Math.max(22, Math.round(minDim * 0.13));
 
   ctx.translate(width / 2, height / 2);
-  ctx.rotate((-28 * Math.PI) / 180);
-  ctx.font = `800 ${centerSize}px "Plus Jakarta Sans", Inter, system-ui, sans-serif`;
+  ctx.rotate((-24 * Math.PI) / 180);
+  ctx.font = `600 ${centerSize}px "Plus Jakarta Sans", Inter, system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  // Soft dark shadow for visibility on bright backgrounds
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-  ctx.shadowBlur = Math.max(4, Math.round(centerSize * 0.18));
-  ctx.fillStyle =
-    variant === 'avatar' ? 'rgba(255, 255, 255, 0.26)' : 'rgba(255, 255, 255, 0.34)';
-  ctx.fillText('© MomiCore', 0, 0);
-
-  if (variant !== 'avatar') {
-    ctx.lineWidth = Math.max(1, centerSize * 0.025);
-    ctx.strokeStyle = 'rgba(229, 193, 88, 0.28)';
-    ctx.strokeText('© MomiCore', 0, 0);
-  }
+  // Very soft, light, low-opacity diagonal mark
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillText('MomiCore', 0, 0);
   ctx.restore();
 
-  // Crisp bottom-right MomiCore signature stamp
+  // Gentle low-opacity bottom-right stamp
   ctx.save();
-  const cornerSize = Math.max(13, Math.round(minDim * (variant === 'avatar' ? 0.085 : 0.048)));
-  const padX = Math.max(10, Math.round(width * 0.03));
-  const padY = Math.max(10, Math.round(height * 0.035));
+  const cornerSize = Math.max(12, Math.round(minDim * (variant === 'avatar' ? 0.07 : 0.038)));
+  const padX = Math.max(12, Math.round(width * 0.03));
+  const padY = Math.max(12, Math.round(height * 0.032));
 
-  ctx.font = `700 ${cornerSize}px "Cinzel", Georgia, serif`;
+  ctx.font = `600 ${cornerSize}px "Cinzel", Georgia, serif`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'bottom';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
-  ctx.shadowBlur = 6;
-  ctx.fillStyle = 'rgba(245, 242, 235, 0.88)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
+  ctx.shadowBlur = 3;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
   ctx.fillText('MomiCore', width - padX, height - padY);
   ctx.restore();
 }
@@ -83,15 +77,78 @@ export function applyMomiCoreWatermarkToImageFile(
           return;
         }
 
+        // Preserve clean un-watermarked image during upload/viewing; watermark applies on offline download
         ctx.drawImage(img, 0, 0, width, height);
-        drawWatermarkOnCanvas(ctx, width, height, variant);
 
         const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        resolve(canvas.toDataURL(mime, 0.88));
+        resolve(canvas.toDataURL(mime, 0.9));
       };
       img.src = String(reader.result);
     };
     reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Downloads / saves an image offline with a soft, light, low-opacity MomiCore watermark baked in.
+ */
+export async function downloadImageWithSoftWatermark(
+  imageUrl: string,
+  filename = 'momicore-media.jpg'
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const width = img.naturalWidth || img.width || 1200;
+        const height = img.naturalHeight || img.height || 1200;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable.'));
+          return;
+        }
+
+        ctx.drawImage(img, 0, 0, width, height);
+        drawSoftLowOpacityWatermark(ctx, width, height, 'media');
+
+        canvas.toBlob(
+          blob => {
+            if (!blob) {
+              reject(new Error('Failed to generate offline download.'));
+              return;
+            }
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = filename.endsWith('.jpg') || filename.endsWith('.png') ? filename : `${filename}.jpg`;
+            document.body.appendChild(anchor);
+            anchor.click();
+            document.body.removeChild(anchor);
+            setTimeout(() => URL.revokeObjectURL(url), 2500);
+            resolve();
+          },
+          'image/jpeg',
+          0.92
+        );
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      // Fallback direct download if remote host forbids CORS canvas export
+      const anchor = document.createElement('a');
+      anchor.href = imageUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      resolve();
+    };
+    img.src = imageUrl;
   });
 }
 
@@ -127,19 +184,14 @@ export function extractWatermarkedVideoPoster(file: File): Promise<{
       canvas.width = Math.min(width, 1280);
       canvas.height = Math.round((canvas.width / width) * height);
       const ctx = canvas.getContext('2d');
-      let posterDataUrl = '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg';
+      let posterDataUrl = '/assets/landing/launch_founder.jpg';
       if (ctx) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        drawWatermarkOnCanvas(ctx, canvas.width, canvas.height, 'media');
-        posterDataUrl = canvas.toDataURL('image/jpeg', 0.86);
+        posterDataUrl = canvas.toDataURL('image/jpeg', 0.88);
       }
 
-      const durationSeconds = Math.max(
-        60,
-        Math.min(1800, Math.round(video.duration || 60))
-      );
+      const durationSeconds = Math.max(60, Math.min(1800, Math.round(video.duration || 60)));
 
-      // Keep small videos portable via Data URL, otherwise retain Object URL for session preview
       if (file.size <= 8 * 1024 * 1024) {
         const fileReader = new FileReader();
         fileReader.onload = () => {

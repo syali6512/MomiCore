@@ -446,9 +446,9 @@ async function startServer(): Promise<void> {
       creatorUsername: 'amir_cinema',
       creatorAvatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=400&q=80',
       niche: 'Movies & Cinema',
-      title: 'The Emerald Horizon — Feature Still & Lookbook',
+      title: 'The Emerald Horizon — Original Feature Film',
       description: 'Independent cinema showcase crafted for free streaming with full creator protection.',
-      imageUrl: '/media/thumbs/intro_noir_gold_opener.jpg',
+      imageUrl: '/media/posters/poster_cinema_horizon.jpg',
       createdAt: '2026-12-01T10:00:00.000Z',
     },
     {
@@ -458,9 +458,9 @@ async function startServer(): Promise<void> {
       creatorUsername: 'sarah_dramas',
       creatorAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400&q=80',
       niche: 'Drama Series',
-      title: 'Crimson Courtyard — Season One Preview',
+      title: 'Crimson Courtyard — Original Drama Series',
       description: 'Original ensemble family drama protected under MomiCore Creator Rights.',
-      imageUrl: '/media/thumbs/hero.jpg',
+      imageUrl: '/media/posters/poster_drama_courtyard.jpg',
       createdAt: '2026-12-02T10:00:00.000Z',
     },
     {
@@ -470,9 +470,9 @@ async function startServer(): Promise<void> {
       creatorUsername: 'zayn_academy',
       creatorAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80',
       niche: 'Learning Courses',
-      title: 'Creator Production & Color Suite Masterclass',
+      title: 'Cinema Production & Color Masterclass',
       description: 'Free visual course curriculum covering editing, storytelling, and publishing.',
-      imageUrl: '/media/thumbs/intro_kinetic_creator.jpg',
+      imageUrl: '/media/posters/poster_academy_studio.jpg',
       createdAt: '2026-12-03T10:00:00.000Z',
     },
     {
@@ -482,9 +482,9 @@ async function startServer(): Promise<void> {
       creatorUsername: 'bilal_sound',
       creatorAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&q=80',
       niche: 'Music & Audio',
-      title: 'Nocturne in Emerald — Studio Session Art',
+      title: 'Nocturne in Emerald — Concert & Score',
       description: 'Original acoustic instrumentation and orchestral scores owned by the artist.',
-      imageUrl: '/media/thumbs/outro_lofi_thanks.jpg',
+      imageUrl: '/media/posters/poster_music_nocturne.jpg',
       createdAt: '2026-12-04T10:00:00.000Z',
     },
     {
@@ -494,9 +494,9 @@ async function startServer(): Promise<void> {
       creatorUsername: 'chloe_atelier',
       creatorAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
       niche: 'Fashion & Atelier',
-      title: 'Crimson & Gold Evening Capsule',
+      title: 'Velvet Noir — Evening Atelier Showcase',
       description: 'Original couture silhouettes documented from pattern drafting to showcase.',
-      imageUrl: '/media/thumbs/fashion.jpg',
+      imageUrl: '/media/posters/poster_fashion_atelier.jpg',
       createdAt: '2026-12-05T10:00:00.000Z',
     },
     {
@@ -506,9 +506,9 @@ async function startServer(): Promise<void> {
       creatorUsername: 'chef_arslan',
       creatorAvatar: 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?w=400&q=80',
       niche: 'Culinary Arts',
-      title: 'Slow-Simmered Heritage Gastronomy',
+      title: 'Saffron & Copper — Culinary Documentary',
       description: 'Authentic regional recipes documented with chef plating notes.',
-      imageUrl: '/media/thumbs/intro_minimal_horizon.jpg',
+      imageUrl: '/media/posters/poster_culinary_alchemy.jpg',
       createdAt: '2026-12-06T10:00:00.000Z',
     },
     {
@@ -518,9 +518,9 @@ async function startServer(): Promise<void> {
       creatorUsername: 'kiran_spaces',
       creatorAvatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=400&q=80',
       niche: 'Architecture & Design',
-      title: 'Travertine Courtyard Lighting Studies',
-      description: 'Architectural lighting studies balancing warm brass fixtures with stone.',
-      imageUrl: '/media/thumbs/bag.jpg',
+      title: 'Sunlit Travertine Sanctuary — Design Special',
+      description: 'Architectural studies balancing sandstone arches, warm brass light, and emerald stone.',
+      imageUrl: '/media/posters/poster_architecture_courtyard.svg',
       createdAt: '2026-12-07T10:00:00.000Z',
     },
     {
@@ -530,9 +530,9 @@ async function startServer(): Promise<void> {
       creatorUsername: 'aurelia_tech',
       creatorAvatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80',
       niche: 'Tech & Engineering',
-      title: 'Reference Display & Color Pipeline Rig',
+      title: 'Anamorphic Color Pipeline — Studio Edition',
       description: 'Independent workstation engineering and calibration guides for creators.',
-      imageUrl: '/media/thumbs/gs_countdown_timer.jpg',
+      imageUrl: '/media/posters/poster_tech_horizon.svg',
       createdAt: '2026-12-08T10:00:00.000Z',
     },
     {
@@ -542,9 +542,9 @@ async function startServer(): Promise<void> {
       creatorUsername: 'elena_documentary',
       creatorAvatar: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=400&q=80',
       niche: 'Travel & Documentaries',
-      title: 'Highland Passes & Ancient Craft Guilds',
+      title: 'Peaks of Emerald — Karakoram Expedition',
       description: 'Photo documentary dispatches spotlighting craftspeople across mountain passes.',
-      imageUrl: '/media/thumbs/outro_cinematic_credits.jpg',
+      imageUrl: '/media/posters/poster_travel_expedition.jpg',
       createdAt: '2026-12-09T10:00:00.000Z',
     },
     {
@@ -561,13 +561,21 @@ async function startServer(): Promise<void> {
     },
   ];
 
-  function loadLandingStore(): LandingDatabaseStore {
+  function csvCell(value: unknown): string {
+    const raw = String(value ?? '');
+    if (/[",\n\r]/.test(raw)) {
+      return `"${raw.replace(/"/g, '""')}"`;
+    }
+    return raw;
+  }
+
+  function loadLandingStore(): { store: LandingDatabaseStore; migrated: boolean } {
     const fallback: LandingDatabaseStore = {
       countdown: {
         id: 'primary',
         title: 'MomiCore Live Countdown',
         subtitle: 'Jan 3, 2027 · 12:00 AM',
-        endsAt: '2027-01-03T00:00:00.000Z',
+        endsAt: '2027-01-03T00:00:00',
         isActive: true,
         updatedAt: new Date().toISOString(),
       },
@@ -579,23 +587,58 @@ async function startServer(): Promise<void> {
     try {
       if (fs.existsSync(LANDING_STORE_PATH)) {
         const parsed = JSON.parse(fs.readFileSync(LANDING_STORE_PATH, 'utf8'));
+        let migrated = false;
+
+        const loadedCountdown: LandingCountdownRecord = parsed?.countdown?.endsAt
+          ? { ...parsed.countdown }
+          : fallback.countdown;
+
+        if (loadedCountdown.endsAt === '2027-01-03T00:00:00.000Z') {
+          loadedCountdown.endsAt = '2027-01-03T00:00:00';
+          migrated = true;
+        }
+
+        const defaultMap = new Map(DEFAULT_SHOWCASE_ENTRIES.map(d => [d.id, d]));
+        let loadedShowcase: ShowcaseEntryRecord[] =
+          Array.isArray(parsed?.showcaseEntries) && parsed.showcaseEntries.length > 0
+            ? parsed.showcaseEntries
+            : DEFAULT_SHOWCASE_ENTRIES;
+
+        loadedShowcase = loadedShowcase.map(entry => {
+          const freshDefault = defaultMap.get(entry.id);
+          if (
+            freshDefault &&
+            (entry.imageUrl.startsWith('/media/thumbs/') || entry.imageUrl.startsWith('/src/assets/'))
+          ) {
+            migrated = true;
+            return {
+              ...entry,
+              title: freshDefault.title,
+              description: freshDefault.description,
+              imageUrl: freshDefault.imageUrl,
+            };
+          }
+          return entry;
+        });
+
         return {
-          countdown: parsed?.countdown?.endsAt ? parsed.countdown : fallback.countdown,
-          waitlist: Array.isArray(parsed?.waitlist) ? parsed.waitlist : [],
-          submissions: Array.isArray(parsed?.submissions) ? parsed.submissions : [],
-          showcaseEntries:
-            Array.isArray(parsed?.showcaseEntries) && parsed.showcaseEntries.length > 0
-              ? parsed.showcaseEntries
-              : DEFAULT_SHOWCASE_ENTRIES,
+          store: {
+            countdown: loadedCountdown,
+            waitlist: Array.isArray(parsed?.waitlist) ? parsed.waitlist : [],
+            submissions: Array.isArray(parsed?.submissions) ? parsed.submissions : [],
+            showcaseEntries: loadedShowcase,
+          },
+          migrated,
         };
       }
     } catch {
       // Fallback cleanly
     }
-    return fallback;
+    return { store: fallback, migrated: false };
   }
 
-  const landingStore: LandingDatabaseStore = loadLandingStore();
+  const loadedLanding = loadLandingStore();
+  const landingStore: LandingDatabaseStore = loadedLanding.store;
 
   function persistLandingStore(): void {
     try {
@@ -606,6 +649,10 @@ async function startServer(): Promise<void> {
     } catch {
       // Ignore write error in restricted FS
     }
+  }
+
+  if (loadedLanding.migrated) {
+    persistLandingStore();
   }
 
   app.get('/api/landing/countdown', (_req: Request, res: Response) => {
@@ -633,6 +680,16 @@ async function startServer(): Promise<void> {
 
   app.get('/api/landing/waitlist', (_req: Request, res: Response) => {
     res.json(landingStore.waitlist);
+  });
+
+  app.get('/api/landing/waitlist/export', (_req: Request, res: Response) => {
+    const lines = ['email,joined_at'];
+    for (const row of landingStore.waitlist) {
+      lines.push(`${csvCell(row.email)},${csvCell(row.createdAt)}`);
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="momicore-waitlist-emails.csv"');
+    res.send(lines.join('\n'));
   });
 
   app.post('/api/landing/waitlist', (req: Request, res: Response) => {
@@ -664,6 +721,24 @@ async function startServer(): Promise<void> {
 
   app.get('/api/landing/submissions', (_req: Request, res: Response) => {
     res.json(landingStore.submissions);
+  });
+
+  app.get('/api/landing/submissions/export', (_req: Request, res: Response) => {
+    const lines = ['name,email,video_link,status,submitted_at'];
+    for (const row of landingStore.submissions) {
+      lines.push(
+        [
+          csvCell(row.name),
+          csvCell(row.email),
+          csvCell(row.videoLink),
+          csvCell(row.status),
+          csvCell(row.createdAt),
+        ].join(',')
+      );
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="momicore-video-submissions.csv"');
+    res.send(lines.join('\n'));
   });
 
   app.post('/api/landing/submissions', (req: Request, res: Response) => {

@@ -26,11 +26,11 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Independent Film Director',
     category: 'Movies & Cinema',
     bio: 'Original independent films, director cuts, and theatrical visual storytelling.',
-    defaultCover: '/media/thumbs/intro_noir_gold_opener.jpg',
+    defaultCover: '/media/posters/poster_cinema_horizon.jpg',
     defaultTags: ['#Movies', '#OriginalCinema', '#MomiCore'],
-    sampleTitle: 'The Emerald Horizon — Original Feature Showcase',
+    sampleTitle: 'The Emerald Horizon — Original Feature Film',
     sampleContent:
-      'Protected theatrical cinema series crafted for free public streaming with verified creator copyright protection.',
+      'Protected theatrical cinema feature crafted for free public streaming with verified creator copyright protection.',
     isVerified: true,
   },
   {
@@ -41,11 +41,11 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Drama Series Showrunner',
     category: 'Drama Series',
     bio: 'Original episodic dramas, scripted family sagas, and ensemble productions.',
-    defaultCover: '/media/thumbs/hero.jpg',
+    defaultCover: '/media/posters/poster_drama_courtyard.jpg',
     defaultTags: ['#Dramas', '#OriginalSeries', '#Storytelling'],
-    sampleTitle: 'Crimson Courtyard — Episode Guide & Cast Lookbook',
+    sampleTitle: 'Crimson Courtyard — Original Drama Series',
     sampleContent:
-      'Original multi-episode drama production protected under MomiCore Creator Copyright Registry.',
+      'Original multi-episode historical drama production protected under MomiCore Creator Copyright Registry.',
     isVerified: true,
   },
   {
@@ -56,11 +56,11 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Curriculum & Course Lead',
     category: 'Learning Courses',
     bio: 'Structured filmmaking, design, and digital career courses free for every student.',
-    defaultCover: '/media/thumbs/intro_kinetic_creator.jpg',
+    defaultCover: '/media/posters/poster_academy_studio.jpg',
     defaultTags: ['#LearningCourses', '#FreeEducation', '#Masterclass'],
-    sampleTitle: 'Complete Creator Production & Color Suite Masterclass',
+    sampleTitle: 'Cinema Production & Color Masterclass',
     sampleContent:
-      'Step-by-step free visual curriculum helping students master editing, storytelling, and monetization.',
+      'Step-by-step free visual curriculum helping students master directing, editing, and monetization.',
     isVerified: true,
   },
   {
@@ -71,11 +71,11 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Acoustic & Music Producer',
     category: 'Music & Audio',
     bio: 'Original acoustic sessions, orchestral scores, and studio mastering logs.',
-    defaultCover: '/media/thumbs/outro_lofi_thanks.jpg',
+    defaultCover: '/media/posters/poster_music_nocturne.jpg',
     defaultTags: ['#Music', '#AcousticSessions', '#OriginalScore'],
-    sampleTitle: 'Nocturne in Emerald — Live Analog Recording Session',
+    sampleTitle: 'Nocturne in Emerald — Concert & Score',
     sampleContent:
-      'Original studio instrumentation recorded direct to tape with verified artist ownership.',
+      'Original orchestral instrumentation recorded live on stage with verified artist ownership.',
     isVerified: true,
   },
   {
@@ -86,9 +86,9 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Haute Couture Designer',
     category: 'Fashion & Atelier',
     bio: 'Handcrafted tailoring, runway capsule collections, and artisanal textiles.',
-    defaultCover: '/media/thumbs/fashion.jpg',
+    defaultCover: '/media/posters/poster_fashion_atelier.jpg',
     defaultTags: ['#Fashion', '#Atelier', '#Craftsmanship'],
-    sampleTitle: 'Crimson & Gold Evening Capsule — Lookbook Preview',
+    sampleTitle: 'Velvet Noir — Evening Atelier Showcase',
     sampleContent:
       'Original couture silhouettes documented from pattern drafting through final runway presentation.',
     isVerified: true,
@@ -101,11 +101,11 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Executive Culinary Artist',
     category: 'Culinary Arts',
     bio: 'Heritage regional recipes, artisan spice blends, and slow-fire gastronomy.',
-    defaultCover: '/media/thumbs/intro_minimal_horizon.jpg',
+    defaultCover: '/media/posters/poster_culinary_alchemy.jpg',
     defaultTags: ['#CulinaryArts', '#HeritageRecipes', '#Gastronomy'],
-    sampleTitle: 'Slow-Simmered Heritage Gastronomy — Chef Field Notes',
+    sampleTitle: 'Saffron & Copper — Culinary Documentary',
     sampleContent:
-      'Authentic regional dishes preserved through step-by-step culinary documentation.',
+      'Authentic regional gastronomy preserved through cinematic kitchen storytelling.',
     isVerified: true,
   },
   {
@@ -116,11 +116,11 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Interior Architect',
     category: 'Architecture & Design',
     bio: 'Warm brutalism, travertine craftsmanship, and architectural lighting concepts.',
-    defaultCover: '/media/thumbs/bag.jpg',
+    defaultCover: '/media/posters/poster_architecture_courtyard.svg',
     defaultTags: ['#Architecture', '#InteriorDesign', '#SpatialArt'],
-    sampleTitle: 'Layered Warm Lighting in Modern Travertine Courtyards',
+    sampleTitle: 'Sunlit Travertine Sanctuary — Design Special',
     sampleContent:
-      'Architectural material studies balancing indirect brass light against natural stone textures.',
+      'Architectural studies balancing grand sandstone arches, brass light, and emerald courtyard reflections.',
     isVerified: true,
   },
   {
@@ -131,11 +131,11 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Hardware & Tech Reviewer',
     category: 'Tech & Engineering',
     bio: 'Camera rigs, workstation engineering, and independent product breakdowns.',
-    defaultCover: '/media/thumbs/gs_countdown_timer.jpg',
+    defaultCover: '/media/posters/poster_tech_horizon.svg',
     defaultTags: ['#Tech', '#CreatorHardware', '#Engineering'],
-    sampleTitle: 'Reference Display & Color Pipeline Calibration Guide',
+    sampleTitle: 'Anamorphic Color Pipeline — Studio Edition',
     sampleContent:
-      'Independent studio benchmarks built for creators building reliable home production rigs.',
+      'Independent optical rig and color calibration breakdowns crafted for serious visual creators.',
     isVerified: true,
   },
   {
@@ -146,11 +146,11 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     role: 'Travel & Culture Documentarian',
     category: 'Travel & Documentaries',
     bio: 'Cross-border cultural stories, mountain expeditions, and artisan portraits.',
-    defaultCover: '/media/thumbs/outro_cinematic_credits.jpg',
+    defaultCover: '/media/posters/poster_travel_expedition.jpg',
     defaultTags: ['#Travel', '#Documentaries', '#CulturalStories'],
-    sampleTitle: 'Highland Passes & Ancient Craft Guilds — Photo Dispatch',
+    sampleTitle: 'Peaks of Emerald — Karakoram Expedition',
     sampleContent:
-      'Visual field dispatches spotlighting craftspeople and landscapes rarely seen on mainstream feeds.',
+      'Sweeping visual dispatches following mountain trails, glacial rivers, and highland craftspeople.',
     isVerified: true,
   },
   {
@@ -163,7 +163,7 @@ export const SHOWCASE_PROFILES: ShowcasePersona[] = [
     bio: 'Official creator spotlight, copyright protection updates, and partner program milestones.',
     defaultCover: '/assets/landing/partner_banner.jpg',
     defaultTags: ['#MomiCore', '#PartnerProgram', '#CreatorRights'],
-    sampleTitle: 'Your Voice. Your Brand. Your MOMI. — Creator Rights Guide',
+    sampleTitle: 'Your Voice. Your Brand. Your MOMI.',
     sampleContent:
       'How verified creators protect original work, grow subscribers, and earn sustainable revenue.',
     isVerified: true,

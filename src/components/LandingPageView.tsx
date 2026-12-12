@@ -17,7 +17,6 @@ import {
   Sparkles,
   UploadCloud,
   Download,
-  LogIn,
   LogOut,
   Users,
   X,
@@ -63,22 +62,22 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
     id: 'primary',
     title: 'MomiCore Live Countdown',
     subtitle: 'Jan 3, 2027 · 12:00 AM',
-    endsAt: '2027-01-03T00:00:00.000Z',
+    endsAt: '2027-01-03T00:00:00',
     isActive: true,
   });
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [logoTapCount, setLogoTapCount] = useState(0);
 
   // Waitlist ("Be First. Join MomiCore.")
   const [waitlistEmail, setWaitlistEmail] = useState('');
   const [waitlistLoading, setWaitlistLoading] = useState(false);
   const [waitlistFeedback, setWaitlistFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Submit Your Video form
+  // Submit Your Video form (Name + Email + Video Link only)
   const [isSubmitOpen, setIsSubmitOpen] = useState(false);
   const [submitName, setSubmitName] = useState('');
   const [submitEmail, setSubmitEmail] = useState('');
   const [submitVideoLink, setSubmitVideoLink] = useState('');
-  const [submitNiche, setSubmitNiche] = useState(SHOWCASE_PROFILES[0]?.category || 'Movies & Cinema');
   const [submitLoading, setSubmitLoading] = useState(false);
   const [submitFeedback, setSubmitFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -142,7 +141,9 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
-  const targetMs = new Date(countdown.endsAt).getTime();
+  const targetStr =
+    countdown.endsAt === '2027-01-03T00:00:00.000Z' ? '2027-01-03T00:00:00' : countdown.endsAt;
+  const targetMs = new Date(targetStr).getTime();
   const diffMs = Number.isNaN(targetMs) ? 0 : Math.max(0, targetMs - nowMs);
   const totalSeconds = Math.floor(diffMs / 1000);
   const days = Math.floor(totalSeconds / 86400);
@@ -151,7 +152,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   const seconds = totalSeconds % 60;
 
   const formattedEndDate = (() => {
-    const d = new Date(countdown.endsAt);
+    const d = new Date(targetStr);
     if (Number.isNaN(d.getTime())) return 'Jan 3, 2027, 12:00 AM';
     return d.toLocaleString('en-US', {
       month: 'short',
@@ -162,6 +163,19 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       hour12: true,
     });
   })();
+
+  const handleSecretOwnerLogoTap = () => {
+    const next = logoTapCount + 1;
+    if (next >= 5) {
+      setLogoTapCount(0);
+      onOpenAuth();
+      return;
+    }
+    setLogoTapCount(next);
+    window.setTimeout(() => {
+      setLogoTapCount(c => (c === next ? 0 : c));
+    }, 2000);
+  };
 
   const handleJoinWaitlist = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -183,12 +197,31 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       if (!res.ok) {
         throw new Error(data?.error || 'Could not save your email.');
       }
+
+      // Backup locally & silently attempt remote sync if configured
+      try {
+        const raw = window.localStorage.getItem('momicore_waitlist_backup');
+        const list: Array<{ email: string; createdAt: string }> = raw ? JSON.parse(raw) : [];
+        if (!list.some(item => item.email === cleanEmail)) {
+          list.unshift({ email: cleanEmail, createdAt: new Date().toISOString() });
+          window.localStorage.setItem('momicore_waitlist_backup', JSON.stringify(list));
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      if (isSupabaseConfigured) {
+        supabase
+          .from('waitlist_emails')
+          .insert({ email: cleanEmail })
+          .then(() => {}, () => {});
+      }
+
       setWaitlistEmail('');
       setWaitlistFeedback({
         type: 'success',
         text: data.alreadyJoined
-          ? 'You are already on the early launch list. We will notify you on launch day.'
-          : 'You are in! Watch your inbox for official MomiCore launch updates.',
+          ? 'You are already on the early launch list. Your email is saved for launch updates.'
+          : 'You are in! Your email is saved for official MomiCore launch updates.',
       });
     } catch (err: any) {
       setWaitlistFeedback({
@@ -219,26 +252,39 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
 
     setSubmitLoading(true);
     try {
+      const payload = {
+        name: submitName.trim(),
+        email: submitEmail.trim().toLowerCase(),
+        videoLink: submitVideoLink.trim(),
+      };
       const res = await fetch('/api/landing/submissions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: submitName.trim(),
-          email: submitEmail.trim(),
-          videoLink: submitVideoLink.trim(),
-          niche: submitNiche,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data?.error || 'Could not submit video link.');
       }
+
+      if (isSupabaseConfigured) {
+        supabase
+          .from('video_submissions')
+          .insert({
+            name: payload.name,
+            email: payload.email,
+            video_link: payload.videoLink,
+            status: 'pending',
+          })
+          .then(() => {}, () => {});
+      }
+
       setSubmitName('');
       setSubmitEmail('');
       setSubmitVideoLink('');
       setSubmitFeedback({
         type: 'success',
-        text: 'Video link received! Our review desk will verify your submission and contact you via email.',
+        text: 'Video link saved privately for founder review! If your video is approved, your channel will be monetized from the first day as we launch.',
       });
     } catch (err: any) {
       setSubmitFeedback({
@@ -301,7 +347,10 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       {/* Minimal Top Bar */}
       <header className="sticky top-0 z-40 backdrop-blur-xl bg-[#1a060e]/85 border-b border-[#d99b52]/25">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+          <div
+            onClick={handleSecretOwnerLogoTap}
+            className="flex items-center gap-3 min-w-0 select-none cursor-default"
+          >
             <img
               src={MC_LOGO_SRC}
               alt="MC Logo"
@@ -319,7 +368,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
 
           <div className="flex items-center gap-2.5 shrink-0">
             {/* Real-time daily visitors pill */}
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/35 border border-emerald-400/30 text-xs font-mono-tabular">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/35 border border-emerald-400/30 text-xs font-mono-tabular">
               <span className="relative flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
@@ -348,16 +397,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <LogOut className="w-3.5 h-3.5 text-[#d99b52]" />
                 <span>Sign Out</span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="min-h-[38px] px-4 py-1.5 rounded-full bg-gradient-to-r from-[#6d122d] via-[#8c1839] to-[#b57b37] border border-[#e5c158]/45 text-xs font-semibold text-white flex items-center gap-1.5 shadow-md hover:brightness-110 transition"
-              >
-                <LogIn className="w-3.5 h-3.5 text-[#f0cf7b]" />
-                <span>Owner Sign In</span>
-              </button>
-            )}
+            ) : null}
           </div>
         </div>
       </header>
@@ -784,6 +824,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                     <img
                       src={persona.avatar}
                       alt={persona.name}
+                      referrerPolicy="no-referrer"
                       className="w-12 h-12 rounded-xl object-cover border border-[#d99b52]/50 shrink-0"
                     />
                     <div className="min-w-0">
@@ -804,26 +845,31 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   </span>
                 </div>
 
-                {/* Image-Only Entries inside this Separate Niche */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {/* Theatrical Movie-Poster Cards inside this Separate Niche */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                   {items.map(entry => (
                     <article
                       key={entry.id}
-                      className="rounded-2xl overflow-hidden border border-white/10 bg-black/30 flex flex-col justify-between"
+                      className="group rounded-2xl overflow-hidden border border-[#d99b52]/30 bg-black/40 shadow-xl flex flex-col justify-between transition hover:border-[#e5c158]/60"
                     >
-                      <div className="aspect-[16/10] w-full bg-black/50 overflow-hidden">
+                      <div className="relative aspect-[3/4] w-full bg-[#12070c] overflow-hidden">
                         <img
                           src={entry.imageUrl}
                           alt={entry.title}
-                          className="w-full h-full object-cover"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover transition duration-500 group-hover:scale-[1.03]"
                         />
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 via-black/30 to-transparent"
+                        />
+                        <span className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-black/70 backdrop-blur-sm border border-[#e5c158]/40 text-[10px] font-bold uppercase tracking-[0.16em] text-[#f0cf7b]">
+                          {entry.niche}
+                        </span>
                       </div>
                       <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                         <div className="space-y-1.5">
-                          <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-300 block">
-                            {entry.niche}
-                          </span>
-                          <h4 className="font-semibold text-sm text-[#f8edd5] leading-snug">
+                          <h4 className="font-display font-bold text-base text-[#f8edd5] leading-snug">
                             {entry.title}
                           </h4>
                           {entry.description && (
@@ -833,8 +879,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                           )}
                         </div>
 
-                        <div className="pt-2 border-t border-white/10 flex items-center justify-between">
-                          <span className="text-[11px] text-[#cbbba2]">Image Preview</span>
+                        <div className="pt-2.5 border-t border-white/10 flex items-center justify-between">
+                          <span className="text-[11px] text-[#cbbba2]">Poster Edition</span>
                           <button
                             type="button"
                             disabled={downloadingId === entry.id}
@@ -890,6 +936,13 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </button>
             </div>
 
+            <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/55 px-4 py-3 flex items-start gap-2.5">
+              <Sparkles className="w-4 h-4 text-[#f0cf7b] shrink-0 mt-0.5" />
+              <p className="text-xs sm:text-sm font-medium text-[#f5ebd6] leading-relaxed">
+                If your video is approved, your channel will be monetized from the first day as we launch.
+              </p>
+            </div>
+
             <form onSubmit={handleSubmitVideo} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#dfd2bc] mb-1.5">Name</label>
@@ -934,21 +987,6 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                     className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
                   />
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#dfd2bc] mb-1.5">Niche</label>
-                <select
-                  value={submitNiche}
-                  onChange={e => setSubmitNiche(e.target.value)}
-                  className="w-full rounded-xl bg-black/50 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#e5c158]"
-                >
-                  {SHOWCASE_PROFILES.map(p => (
-                    <option key={p.id} value={p.category} className="bg-[#180b10] text-white">
-                      {p.category}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               {submitFeedback && (

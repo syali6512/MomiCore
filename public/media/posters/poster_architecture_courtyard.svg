@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" width="600" height="800">
+  <defs>
+    <linearGradient id="archBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3a0817"/>
+      <stop offset="50%" stop-color="#12141a"/>
+      <stop offset="100%" stop-color="#052e23"/>
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="50%" cy="38%" r="45%">
+      <stop offset="0%" stop-color="#f6d57a" stop-opacity="0.9"/>
+      <stop offset="45%" stop-color="#c98b40" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldLine" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f7e7c4"/>
+      <stop offset="50%" stop-color="#d99b52"/>
+      <stop offset="100%" stop-color="#8b6227"/>
+    </linearGradient>
+    <linearGradient id="emeraldPool" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0d5943"/>
+      <stop offset="100%" stop-color="#031912"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="800" fill="url(#archBg)"/>
+  <circle cx="300" cy="300" r="240" fill="url(#sunGlow)"/>
+  <!-- Outer Monumental Arch -->
+  <path d="M90 760 L90 320 A210 210 0 0 1 510 320 L510 760 Z" fill="none" stroke="url(#goldLine)" stroke-width="2.5" opacity="0.65"/>
+  <!-- Inner Sanctuary Arches -->
+  <path d="M145 640 L145 335 A155 155 0 0 1 455 335 L455 640 Z" fill="#0d0b10" fill-opacity="0.55" stroke="url(#goldLine)" stroke-width="2"/>
+  <path d="M195 640 L195 345 A105 105 0 0 1 405 345 L405 640 Z" fill="#1b0910" fill-opacity="0.65" stroke="url(#goldLine)" stroke-width="1.5" opacity="0.8"/>
+  <!-- Glowing Horizon Portal -->
+  <circle cx="300" cy="335" r="56" fill="#f7e7c4" opacity="0.85"/>
+  <circle cx="300" cy="335" r="88" fill="none" stroke="#f0cf7b" stroke-width="1.2" opacity="0.5"/>
+  <!-- Reflecting Pool -->
+  <polygon points="150,640 450,640 530,800 70,800" fill="url(#emeraldPool)" opacity="0.92"/>
+  <ellipse cx="300" cy="705" rx="75" ry="12" fill="#f0cf7b" opacity="0.25"/>
+  <line x1="220" y1="670" x2="380" y2="670" stroke="#f0cf7b" stroke-width="1.5" opacity="0.45"/>
+  <line x1="185" y1="715" x2="415" y2="715" stroke="#10b981" stroke-width="1.2" opacity="0.35"/>
+  <!-- Architectural Columns -->
+  <rect x="132" y="335" width="14" height="305" fill="url(#goldLine)" opacity="0.45"/>
+  <rect x="454" y="335" width="14" height="305" fill="url(#goldLine)" opacity="0.45"/>
+  <!-- Framing Border -->
+  <rect x="24" y="24" width="552" height="752" fill="none" stroke="url(#goldLine)" stroke-width="1.5" opacity="0.4"/>
+</svg>

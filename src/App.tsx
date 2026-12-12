@@ -36,6 +36,11 @@ export default function App() {
     document.documentElement.setAttribute('data-theme', 'crimson_jade');
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', '#1d050c');
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('owner') || window.location.hash.includes('owner')) {
+      setIsAuthOpen(true);
+    }
   }, []);
 
   const handleRefreshProfile = useCallback(async () => {

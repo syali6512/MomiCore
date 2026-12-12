@@ -1996,7 +1996,7 @@ export const supabaseService = {
 
   // ---------------- LIVE COUNTDOWN SETTINGS ----------------
   async getCountdown(): Promise<AppCountdown> {
-    const defaultEndsAt = new Date('2027-01-03T00:00:00').toISOString();
+    const defaultEndsAt = '2027-01-03T00:00:00';
     let localFallback: AppCountdown | null = null;
     if (typeof window !== 'undefined') {
       try {

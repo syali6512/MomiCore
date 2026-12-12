@@ -21,6 +21,7 @@ import {
   Plus,
   ExternalLink,
   Copy,
+  Download,
   ShieldCheck,
   RefreshCw,
 } from 'lucide-react';
@@ -233,6 +234,45 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     } catch {
       notify('error', 'Clipboard access blocked.');
     }
+  };
+
+  const handleDownloadWaitlistCsv = () => {
+    if (waitlist.length === 0) return;
+    const escapeCell = (val: string) =>
+      /[",\n\r]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val;
+    const csv = ['email,joined_at', ...waitlist.map(w => `${escapeCell(w.email)},${escapeCell(w.createdAt)}`)].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'momicore-waitlist-emails.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    notify('success', `Exported ${waitlist.length} waitlist emails to CSV.`);
+  };
+
+  const handleDownloadSubmissionsCsv = () => {
+    if (submissions.length === 0) return;
+    const escapeCell = (val: string) =>
+      /[",\n\r]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val;
+    const csv = [
+      'name,email,video_link,status,submitted_at',
+      ...submissions.map(s =>
+        [escapeCell(s.name), escapeCell(s.email), escapeCell(s.videoLink), escapeCell(s.status), escapeCell(s.createdAt)].join(',')
+      ),
+    ].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'momicore-video-submissions.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    notify('success', `Exported ${submissions.length} video submissions to CSV.`);
   };
 
   const handleSaveCountdown = async (e: React.FormEvent) => {
@@ -489,7 +529,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                         required
                         value={entryImageUrl}
                         onChange={e => setEntryImageUrl(e.target.value)}
-                        placeholder="https://... or /media/thumbs/..."
+                        placeholder="https://... or /media/posters/..."
                         className="flex-1 rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
                       />
                     </div>
@@ -497,7 +537,8 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                       <img
                         src={entryImageUrl}
                         alt="Upload preview"
-                        className="w-full h-36 object-cover rounded-xl border border-white/15"
+                        referrerPolicy="no-referrer"
+                        className="w-36 aspect-[3/4] object-cover rounded-xl border border-[#d99b52]/40"
                       />
                     )}
                   </div>
@@ -529,7 +570,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                 <div className="lg:col-span-7 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="font-display text-base font-bold text-[#f7e7c4]">
-                      Published Niche Showcase Items ({showcaseEntries.length})
+                      Published Niche Showcase Posters ({showcaseEntries.length})
                     </h3>
                   </div>
 
@@ -537,10 +578,19 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                     {showcaseEntries.map(item => (
                       <div
                         key={item.id}
-                        className="rounded-2xl border border-white/15 bg-black/35 overflow-hidden flex flex-col justify-between"
+                        className="rounded-2xl border border-[#d99b52]/25 bg-black/35 overflow-hidden flex flex-col justify-between shadow-lg"
                       >
-                        <div className="aspect-[16/10] bg-black/50 overflow-hidden">
-                          <img src={item.imageUrl} alt={item.title} className="w-full h-full object-cover" />
+                        <div className="relative aspect-[3/4] bg-[#12070c] overflow-hidden">
+                          <img
+                            src={item.imageUrl}
+                            alt={item.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/80 to-transparent"
+                          />
                         </div>
                         <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
                           <div>
@@ -582,9 +632,27 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
             {/* TAB 2: SUBMITTED VIDEOS */}
             {activeTab === 'submissions' && (
               <div className="rounded-3xl border border-[#d99b52]/30 bg-black/30 p-5 sm:p-6 space-y-4">
-                <h2 className="font-display text-lg font-bold text-[#f7e7c4]">
-                  Submitted Creator Video Links ({submissions.length})
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-[#f7e7c4]">
+                      Submitted Creator Video Links ({submissions.length})
+                    </h2>
+                    <p className="text-xs text-[#cbbba2]">
+                      Saved privately for founder analysis &amp; day-one monetization approval.
+                    </p>
+                  </div>
+
+                  {submissions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleDownloadSubmissionsCsv}
+                      className="min-h-[38px] px-4 py-1.5 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 border border-emerald-400/40 text-xs font-semibold text-white flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Submissions CSV</span>
+                    </button>
+                  )}
+                </div>
 
                 {submissions.length === 0 ? (
                   <p className="text-xs text-[#cbbba2] py-10 text-center">
@@ -670,19 +738,29 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                       Early Launch Waitlist ({waitlist.length})
                     </h2>
                     <p className="text-xs text-[#cbbba2]">
-                      Collected from &ldquo;Be First. Join MomiCore.&rdquo;
+                      Collected from &ldquo;Be First. Join MomiCore.&rdquo; — saved for post-launch outreach.
                     </p>
                   </div>
 
                   {waitlist.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyWaitlistEmails()}
-                      className="min-h-[38px] px-4 py-1.5 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 border border-emerald-400/40 text-xs font-semibold text-white flex items-center gap-1.5"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy All Emails</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyWaitlistEmails()}
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-black/40 hover:bg-white/10 border border-[#d99b52]/40 text-xs font-semibold text-[#f0cf7b] flex items-center gap-1.5"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy All Emails</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadWaitlistCsv}
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 border border-emerald-400/40 text-xs font-semibold text-white flex items-center gap-1.5"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Emails CSV</span>
+                      </button>
+                    </div>
                   )}
                 </div>
 

@@ -9,16 +9,22 @@ interface CountdownBannerProps {
 }
 
 function toDatetimeLocalInput(iso: string): string {
-  const date = new Date(iso);
+  const trimmed = String(iso || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) && !/[zZ]|[+-]\d{2}:\d{2}$/.test(trimmed)) {
+    return trimmed.slice(0, 16);
+  }
+  const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return '';
   const tzOffsetMs = date.getTimezoneOffset() * 60000;
   return new Date(date.getTime() - tzOffsetMs).toISOString().slice(0, 16);
 }
 
 function fromDatetimeLocalInput(val: string): string {
-  if (!val) return new Date().toISOString();
-  const parsed = new Date(val);
-  return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+  const trimmed = val.trim();
+  if (!trimmed) return '2027-01-12T00:00:00';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) return `${trimmed}:00`;
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? '2027-01-12T00:00:00' : parsed.toISOString();
 }
 
 export const CountdownBanner: React.FC<CountdownBannerProps> = ({ currentUser }) => {

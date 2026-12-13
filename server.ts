@@ -477,11 +477,20 @@ async function startServer(): Promise<void> {
     createdAt: string;
   }
 
+  interface CreatorDirectoryRecord {
+    id: string;
+    creator: string;
+    status: string;
+    monetized: string;
+    createdAt: string;
+  }
+
   interface LandingDatabaseStore {
     countdown: LandingCountdownRecord;
     waitlist: WaitlistSubscriber[];
     submissions: VideoSubmissionRecord[];
     showcaseEntries: ShowcaseEntryRecord[];
+    creatorDirectory: CreatorDirectoryRecord[];
   }
 
   const LANDING_STORE_PATH = path.join(DATA_DIR, 'landing_store.json');
@@ -622,14 +631,15 @@ async function startServer(): Promise<void> {
       countdown: {
         id: 'primary',
         title: 'MomiCore Live Countdown',
-        subtitle: 'Jan 3, 2027 · 12:00 AM',
-        endsAt: '2027-01-03T00:00:00',
+        subtitle: 'Tuesday, January 12, 2027 · 12:00 AM',
+        endsAt: '2027-01-12T00:00:00',
         isActive: true,
         updatedAt: new Date().toISOString(),
       },
       waitlist: [],
       submissions: [],
       showcaseEntries: DEFAULT_SHOWCASE_ENTRIES,
+      creatorDirectory: [],
     };
 
     try {
@@ -641,8 +651,16 @@ async function startServer(): Promise<void> {
           ? { ...parsed.countdown }
           : fallback.countdown;
 
-        if (loadedCountdown.endsAt === '2027-01-03T00:00:00.000Z') {
-          loadedCountdown.endsAt = '2027-01-03T00:00:00';
+        const endsAtRaw = typeof loadedCountdown.endsAt === 'string' ? loadedCountdown.endsAt.trim() : '';
+        const isStaleOrShiftedLaunch =
+          /^2027-01-0[1-4]/.test(endsAtRaw) ||
+          /^2027-01-12T00:00(:00(\.000)?)?Z$/i.test(endsAtRaw) ||
+          (/^2027-01-11T1[4-9]:|^2027-01-11T2\d:/.test(endsAtRaw) && endsAtRaw.endsWith('Z'));
+
+        if (isStaleOrShiftedLaunch) {
+          loadedCountdown.endsAt = '2027-01-12T00:00:00';
+          loadedCountdown.subtitle = 'Tuesday, January 12, 2027 · 12:00 AM';
+          loadedCountdown.updatedAt = new Date().toISOString();
           migrated = true;
         }
 
@@ -675,6 +693,7 @@ async function startServer(): Promise<void> {
             waitlist: Array.isArray(parsed?.waitlist) ? parsed.waitlist : [],
             submissions: Array.isArray(parsed?.submissions) ? parsed.submissions : [],
             showcaseEntries: loadedShowcase,
+            creatorDirectory: Array.isArray(parsed?.creatorDirectory) ? parsed.creatorDirectory : [],
           },
           migrated,
         };
@@ -708,17 +727,23 @@ async function startServer(): Promise<void> {
   });
 
   app.put('/api/landing/countdown', (req: Request, res: Response) => {
-    const endsAtRaw = typeof req.body?.endsAt === 'string' ? req.body.endsAt : landingStore.countdown.endsAt;
+    const endsAtRaw = typeof req.body?.endsAt === 'string' ? req.body.endsAt.trim() : landingStore.countdown.endsAt;
     const parsed = new Date(endsAtRaw);
     if (Number.isNaN(parsed.getTime())) {
       res.status(400).json({ error: 'Invalid end_date provided.' });
       return;
     }
+    const isWallClock = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(endsAtRaw);
+    const normalizedEndsAt = isWallClock
+      ? endsAtRaw.length === 16
+        ? `${endsAtRaw}:00`
+        : endsAtRaw
+      : parsed.toISOString();
     landingStore.countdown = {
       id: 'primary',
       title: typeof req.body?.title === 'string' && req.body.title.trim() ? req.body.title.trim() : landingStore.countdown.title,
       subtitle: typeof req.body?.subtitle === 'string' ? req.body.subtitle.trim() : landingStore.countdown.subtitle,
-      endsAt: parsed.toISOString(),
+      endsAt: normalizedEndsAt,
       isActive: typeof req.body?.isActive === 'boolean' ? req.body.isActive : true,
       updatedAt: new Date().toISOString(),
     };
@@ -758,7 +783,74 @@ async function startServer(): Promise<void> {
     res.json(publicCreators);
   });
 
+  app.get('/api/landing/creator-directory', (_req: Request, res: Response) => {
+    res.json(landingStore.creatorDirectory);
+  });
+
+  app.post('/api/landing/creator-directory', (req: Request, res: Response) => {
+    const creator = typeof req.body?.creator === 'string' ? req.body.creator.trim().slice(0, 100) : '';
+    const status = typeof req.body?.status === 'string' && req.body.status.trim()
+      ? req.body.status.trim().slice(0, 60)
+      : 'Verified';
+    const monetized = typeof req.body?.monetized === 'string' && req.body.monetized.trim()
+      ? req.body.monetized.trim().slice(0, 60)
+      : 'Monetized';
+
+    if (!creator) {
+      res.status(400).json({ error: 'Creator name is required.' });
+      return;
+    }
+
+    const record: CreatorDirectoryRecord = {
+      id: `dir_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      creator,
+      status,
+      monetized,
+      createdAt: new Date().toISOString(),
+    };
+    landingStore.creatorDirectory.unshift(record);
+    persistLandingStore();
+    broadcastLandingUpdate();
+    res.status(201).json(record);
+  });
+
+  app.patch('/api/landing/creator-directory/:id', (req: Request, res: Response) => {
+    const target = landingStore.creatorDirectory.find(r => r.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Directory entry not found.' });
+      return;
+    }
+    if (typeof req.body?.creator === 'string' && req.body.creator.trim()) {
+      target.creator = req.body.creator.trim().slice(0, 100);
+    }
+    if (typeof req.body?.status === 'string' && req.body.status.trim()) {
+      target.status = req.body.status.trim().slice(0, 60);
+    }
+    if (typeof req.body?.monetized === 'string' && req.body.monetized.trim()) {
+      target.monetized = req.body.monetized.trim().slice(0, 60);
+    }
+    persistLandingStore();
+    broadcastLandingUpdate();
+    res.json(target);
+  });
+
+  app.delete('/api/landing/creator-directory/:id', (req: Request, res: Response) => {
+    landingStore.creatorDirectory = landingStore.creatorDirectory.filter(r => r.id !== req.params.id);
+    persistLandingStore();
+    broadcastLandingUpdate();
+    res.json({ ok: true });
+  });
+
   app.get('/api/landing/creator-monetization-table', (_req: Request, res: Response) => {
+    const manualRows = landingStore.creatorDirectory.map(row => ({
+      id: row.id,
+      creator: row.creator,
+      status: row.status,
+      monetized: row.monetized,
+      source: 'owner' as const,
+      createdAt: row.createdAt,
+    }));
+
     const submittedRows = landingStore.submissions.map(sub => ({
       id: sub.id,
       creator: sub.name,
@@ -783,7 +875,7 @@ async function startServer(): Promise<void> {
     }));
 
     const seenCreators = new Set<string>();
-    const combined = [...submittedRows, ...verifiedCreators].filter(row => {
+    const combined = [...manualRows, ...submittedRows, ...verifiedCreators].filter(row => {
       const key = row.creator.trim().toLowerCase();
       if (seenCreators.has(key)) return false;
       seenCreators.add(key);

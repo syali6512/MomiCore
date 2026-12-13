@@ -8,6 +8,11 @@ import { AdsterraNativeBanner } from './AdsterraNativeBanner';
 import { VerifiedBadge } from './VerifiedBadge';
 import { downloadImageWithSoftWatermark } from '../utils/watermark';
 import {
+  DEFAULT_LAUNCH_ENDS_AT,
+  getUmmAlQuraHijriDate,
+  normalizeCountdownTarget,
+} from '../utils/hijriDate';
+import {
   Bell,
   CheckCircle2,
   AlertCircle,
@@ -78,8 +83,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   const [countdown, setCountdown] = useState<AppCountdown>({
     id: 'primary',
     title: 'MomiCore Live Countdown',
-    subtitle: 'Jan 3, 2027 · 12:00 AM',
-    endsAt: '2027-01-03T00:00:00',
+    subtitle: 'Tuesday, January 12, 2027 · 12:00 AM',
+    endsAt: '2027-01-12T00:00:00',
     isActive: true,
   });
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -115,7 +120,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       const cd = await supabaseService.getCountdown();
       if (cd?.endsAt) setCountdown(cd);
     } catch {
-      // Keep default Jan 3, 2027 target
+      // Keep default Tuesday, January 12, 2027 target
     }
 
     try {
@@ -175,9 +180,12 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
-  const targetStr =
-    countdown.endsAt === '2027-01-03T00:00:00.000Z' ? '2027-01-03T00:00:00' : countdown.endsAt;
-  const targetMs = new Date(targetStr).getTime();
+  const targetStr = normalizeCountdownTarget(countdown.endsAt);
+  const launchDateObj = (() => {
+    const d = new Date(targetStr);
+    return Number.isNaN(d.getTime()) ? new Date(DEFAULT_LAUNCH_ENDS_AT) : d;
+  })();
+  const targetMs = launchDateObj.getTime();
   const diffMs = Number.isNaN(targetMs) ? 0 : Math.max(0, targetMs - nowMs);
   const totalSeconds = Math.floor(diffMs / 1000);
   const days = Math.floor(totalSeconds / 86400);
@@ -185,18 +193,25 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
 
-  const formattedEndDate = (() => {
-    const d = new Date(targetStr);
-    if (Number.isNaN(d.getTime())) return 'Jan 3, 2027, 12:00 AM';
-    return d.toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-    });
-  })();
+  const formattedEndDate = launchDateObj.toLocaleString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+
+  const launchHijri = getUmmAlQuraHijriDate(launchDateObj);
+  const todayDateObj = new Date(nowMs);
+  const todayGregorian = todayDateObj.toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const todayHijri = getUmmAlQuraHijriDate(todayDateObj);
 
   const handleSecretOwnerLogoTap = () => {
     const next = logoTapCount + 1;
@@ -465,13 +480,39 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </span>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-[#f7e7c4] via-[#e5c158] to-[#c7f5df]">
                 {countdown.title || 'MomiCore Live Countdown'}
               </h1>
               <p className="text-sm sm:text-base text-[#dfd2bc] font-medium">
                 Official Launch: <span className="text-[#f0cf7b] font-semibold">{formattedEndDate}</span>
               </p>
+              {(launchHijri.arabic || launchHijri.english) && (
+                <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-black/35 border border-[#d99b52]/30 text-xs sm:text-sm">
+                  <span dir="rtl" className="font-semibold text-[#f5dfaa]">
+                    {launchHijri.arabic}
+                  </span>
+                  {launchHijri.arabic && launchHijri.english && <span className="text-[#cbbba2]/50">·</span>}
+                  <span className="text-emerald-200 font-medium">{launchHijri.english}</span>
+                </div>
+              )}
+              <div className="pt-1 flex flex-wrap items-center justify-center gap-2 text-[11px] sm:text-xs text-[#cbbba2]">
+                <span>Today: {todayGregorian}</span>
+                {todayHijri.arabic && (
+                  <>
+                    <span className="text-[#cbbba2]/40">|</span>
+                    <span dir="rtl" className="text-[#f0cf7b] font-medium">
+                      {todayHijri.arabic}
+                    </span>
+                  </>
+                )}
+                {todayHijri.english && (
+                  <>
+                    <span className="text-[#cbbba2]/40">·</span>
+                    <span className="text-emerald-300">{todayHijri.english}</span>
+                  </>
+                )}
+              </div>
             </div>
 
             {/* Countdown Cards */}
@@ -633,7 +674,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             <div className="rounded-2xl overflow-hidden border border-[#d99b52]/40 bg-black/40 shadow-2xl">
               <img
                 src="/assets/landing/launch_founder.jpg"
-                alt="We Launch Jan 3, 2027 — Watch Everything. Free."
+                alt="We Launch Tuesday, January 12, 2027 — Watch Everything. Free."
                 className="w-full h-auto max-h-[540px] object-contain mx-auto block"
               />
             </div>
@@ -659,7 +700,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           <div className="lg:col-span-6 space-y-5">
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#7a1632]/60 border border-[#d99b52]/40 text-[11px] font-bold uppercase tracking-[0.2em] text-[#f0cf7b]">
               <Film className="w-3.5 h-3.5" />
-              Image 01 · Viewer Access
+              Viewer Access
             </span>
 
             <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#f9eed4] leading-tight">
@@ -688,7 +729,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           <div className="lg:col-span-6 order-2 lg:order-1 space-y-5">
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/40 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-300">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Image 02 · Partner Program
+              Partner Program
             </span>
 
             <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#f9eed4] leading-tight">
@@ -775,7 +816,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           <div className="lg:col-span-6 space-y-5">
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#7a1632]/60 border border-[#d99b52]/40 text-[11px] font-bold uppercase tracking-[0.2em] text-[#f0cf7b]">
               <Sparkles className="w-3.5 h-3.5" />
-              Image 03 · 3 Simple Steps
+              3 Simple Steps
             </span>
 
             <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#f9eed4] leading-tight">
@@ -968,18 +1009,10 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
         {/* 7. SHOWCASE: 10 SHOWCASE USERS — EACH NICHE KEPT COMPLETELY SEPARATE (IMAGES ONLY, NO VIDEO SECTION) */}
         <section className="space-y-6">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#d99b52]/25 pb-5">
-            <div className="space-y-1.5">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.22em] text-[#e5c158]">
-                <Layers className="w-3.5 h-3.5" />
-                10 Separate Creator Niches
-              </span>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#f9eed4]">
-                Creator Showcase by Niche
-              </h2>
-              <p className="text-sm text-[#d4c7b3]">
-                10 showcase creators, each dedicated to an individual niche. Browse all 10 niches or select a single category below.
-              </p>
-            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#f9eed4] flex items-center gap-2.5">
+              <Layers className="w-5 h-5 text-[#e5c158]" />
+              <span>Categories</span>
+            </h2>
           </div>
 
           {/* Niche Separation Filter Tabs */}
@@ -1105,9 +1138,24 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
         </section>
 
         {/* Clean Minimal Footer (Zero Social Follow Links) */}
-        <footer className="border-t border-[#d99b52]/20 pt-6 pb-8 text-center text-xs text-[#b8aa95]">
-          <p className="font-display text-sm text-[#f0cf7b] mb-1">MomiCore</p>
-          <p>Your Voice. Your Brand. Your MOMI. · Launch Jan 3, 2027</p>
+        <footer className="border-t border-[#d99b52]/20 pt-6 pb-8 text-center text-xs text-[#b8aa95] space-y-1">
+          <p className="font-display text-sm text-[#f0cf7b]">MomiCore</p>
+          <p>
+            Your Voice. Your Brand. Your MOMI. · Launch{' '}
+            {launchDateObj.toLocaleDateString('en-US', {
+              weekday: 'long',
+              month: 'long',
+              day: 'numeric',
+              year: 'numeric',
+            })}
+          </p>
+          {(launchHijri.arabic || launchHijri.english) && (
+            <p className="text-[11px] text-[#cbbba2]">
+              <span dir="rtl" className="text-[#f0cf7b]">{launchHijri.arabic}</span>
+              {launchHijri.arabic && launchHijri.english ? ' · ' : ''}
+              <span>{launchHijri.english}</span>
+            </p>
+          )}
         </footer>
       </main>
 

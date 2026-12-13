@@ -26,6 +26,11 @@ import {
   requestPasskeyAssertion,
   verifyWebAuthnAssertionSignature,
 } from '../lib/webauthn';
+import {
+  DEFAULT_LAUNCH_ENDS_AT,
+  DEFAULT_LAUNCH_SUBTITLE,
+  normalizeCountdownTarget,
+} from '../utils/hijriDate';
 
 export function isOwnerEmail(email?: string | null): boolean {
   if (!email) return false;
@@ -1996,13 +2001,47 @@ export const supabaseService = {
 
   // ---------------- LIVE COUNTDOWN SETTINGS ----------------
   async getCountdown(): Promise<AppCountdown> {
-    const defaultEndsAt = '2027-01-03T00:00:00';
+    const normalizeCountdown = (cd: AppCountdown): AppCountdown => {
+      const normalizedEndsAt = normalizeCountdownTarget(cd.endsAt);
+      if (normalizedEndsAt !== cd.endsAt) {
+        return {
+          ...cd,
+          subtitle: DEFAULT_LAUNCH_SUBTITLE,
+          endsAt: normalizedEndsAt,
+        };
+      }
+      return cd;
+    };
+
+    // Check local server database /api/landing/countdown first so updates reflect universally
+    if (typeof fetch !== 'undefined') {
+      try {
+        const res = await fetch('/api/landing/countdown');
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.endsAt) {
+            const normalized = normalizeCountdown(data as AppCountdown);
+            if (typeof window !== 'undefined') {
+              try {
+                window.localStorage.setItem('momicore_countdown_override', JSON.stringify(normalized));
+              } catch {
+                // Ignore storage errors
+              }
+            }
+            return normalized;
+          }
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+
     let localFallback: AppCountdown | null = null;
     if (typeof window !== 'undefined') {
       try {
         const raw = window.localStorage.getItem('momicore_countdown_override');
         if (raw) {
-          localFallback = JSON.parse(raw) as AppCountdown;
+          localFallback = normalizeCountdown(JSON.parse(raw) as AppCountdown);
         }
       } catch {
         // Ignore storage error
@@ -2020,14 +2059,14 @@ export const supabaseService = {
         if (error) {
           noteMissingResource('app_countdown', error);
         } else if (data) {
-          const live: AppCountdown = {
+          const live = normalizeCountdown({
             id: data.id,
             title: data.title || 'MomiCore Live Countdown',
-            subtitle: data.subtitle || 'Jan 3, 2027 · 12:00 AM',
+            subtitle: data.subtitle || DEFAULT_LAUNCH_SUBTITLE,
             endsAt: data.ends_at,
             isActive: Boolean(data.is_active),
             updatedAt: data.updated_at,
-          };
+          });
           if (typeof window !== 'undefined') {
             try {
               window.localStorage.setItem('momicore_countdown_override', JSON.stringify(live));
@@ -2042,21 +2081,6 @@ export const supabaseService = {
       }
     }
 
-    // Check local server database /api/landing/countdown
-    if (typeof fetch !== 'undefined') {
-      try {
-        const res = await fetch('/api/landing/countdown');
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.endsAt) {
-            return data as AppCountdown;
-          }
-        }
-      } catch {
-        // Fallback below
-      }
-    }
-
     if (localFallback && localFallback.endsAt) {
       return localFallback;
     }
@@ -2064,8 +2088,8 @@ export const supabaseService = {
     return {
       id: 'primary',
       title: 'MomiCore Live Countdown',
-      subtitle: 'Jan 3, 2027 · 12:00 AM',
-      endsAt: defaultEndsAt,
+      subtitle: DEFAULT_LAUNCH_SUBTITLE,
+      endsAt: DEFAULT_LAUNCH_ENDS_AT,
       isActive: true,
     };
   },
@@ -2078,11 +2102,17 @@ export const supabaseService = {
   }): Promise<AppCountdown> {
     const cleanTitle = payload.title.trim() || 'MomiCore Live Countdown';
     const cleanSubtitle = payload.subtitle.trim();
-    const parsedDate = new Date(payload.endsAt);
+    const rawEndsAt = payload.endsAt.trim();
+    const parsedDate = new Date(rawEndsAt);
     if (Number.isNaN(parsedDate.getTime())) {
       throw new Error('Please choose a valid ending date and time.');
     }
-    const isoEndsAt = parsedDate.toISOString();
+    const isWallClock = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(rawEndsAt);
+    const isoEndsAt = isWallClock
+      ? rawEndsAt.length === 16
+        ? `${rawEndsAt}:00`
+        : rawEndsAt
+      : parsedDate.toISOString();
 
     const nextValue: AppCountdown = {
       id: 'primary',

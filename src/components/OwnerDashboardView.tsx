@@ -54,10 +54,22 @@ const MC_LOGO_SRC =
   '/assets/aistudio/Meta_AI_932420184_2105717323451916_8593487535929690423_n_20261206_021407_87dfc2b2.webp';
 
 function toDatetimeLocalInput(iso: string): string {
-  const date = new Date(iso);
+  const trimmed = String(iso || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed) && !/[zZ]|[+-]\d{2}:\d{2}$/.test(trimmed)) {
+    return trimmed.slice(0, 16);
+  }
+  const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return '';
   const tzOffsetMs = date.getTimezoneOffset() * 60000;
   return new Date(date.getTime() - tzOffsetMs).toISOString().slice(0, 16);
+}
+
+interface CreatorDirectoryItem {
+  id: string;
+  creator: string;
+  status: string;
+  monetized: string;
+  createdAt: string;
 }
 
 export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
@@ -66,12 +78,19 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   onOpenLegacyStudio,
   onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<'upload' | 'submissions' | 'waitlist' | 'countdown' | 'visitors'>('upload');
+  const [activeTab, setActiveTab] = useState<'upload' | 'directory' | 'submissions' | 'waitlist' | 'countdown' | 'visitors'>('upload');
 
   const [showcaseEntries, setShowcaseEntries] = useState<ShowcaseEntryItem[]>([]);
+  const [directoryEntries, setDirectoryEntries] = useState<CreatorDirectoryItem[]>([]);
   const [waitlist, setWaitlist] = useState<WaitlistRow[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Owner-only: Add Creator to Verify & Monetized List
+  const [dirCreatorName, setDirCreatorName] = useState('');
+  const [dirStatus, setDirStatus] = useState('Verified Partner');
+  const [dirMonetized, setDirMonetized] = useState('Monetized');
+  const [dirSaving, setDirSaving] = useState(false);
 
   // Upload new showcase item form
   const [selectedCreatorId, setSelectedCreatorId] = useState(SHOWCASE_PROFILES[0]?.id || 'persona_amir');
@@ -84,8 +103,8 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
   // Countdown controls
   const [cdTitle, setCdTitle] = useState('MomiCore Live Countdown');
-  const [cdSubtitle, setCdSubtitle] = useState('Jan 3, 2027 · 12:00 AM');
-  const [cdEndsAt, setCdEndsAt] = useState('2027-01-03T00:00');
+  const [cdSubtitle, setCdSubtitle] = useState('Tuesday, January 12, 2027 · 12:00 AM');
+  const [cdEndsAt, setCdEndsAt] = useState('2027-01-12T00:00');
   const [cdSaving, setCdSaving] = useState(false);
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -98,13 +117,15 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [scRes, wlRes, subRes, countdownData] = await Promise.all([
+      const [scRes, dirRes, wlRes, subRes, countdownData] = await Promise.all([
         fetch('/api/landing/showcase').then(r => (r.ok ? r.json() : [])).catch(() => []),
+        fetch('/api/landing/creator-directory').then(r => (r.ok ? r.json() : [])).catch(() => []),
         fetch('/api/landing/waitlist').then(r => (r.ok ? r.json() : [])).catch(() => []),
         fetch('/api/landing/submissions').then(r => (r.ok ? r.json() : [])).catch(() => []),
         supabaseService.getCountdown().catch(() => null as AppCountdown | null),
       ]);
       setShowcaseEntries(Array.isArray(scRes) ? scRes : []);
+      setDirectoryEntries(Array.isArray(dirRes) ? dirRes : []);
       setWaitlist(Array.isArray(wlRes) ? wlRes : []);
       setSubmissions(Array.isArray(subRes) ? subRes : []);
       if (countdownData) {
@@ -279,6 +300,62 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     notify('success', `Exported ${submissions.length} video submissions to CSV.`);
   };
 
+  const handleAddDirectoryCreator = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dirCreatorName.trim()) {
+      notify('error', 'Please enter the Creator name.');
+      return;
+    }
+    setDirSaving(true);
+    try {
+      const res = await fetch('/api/landing/creator-directory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          creator: dirCreatorName.trim(),
+          status: dirStatus.trim() || 'Verified Partner',
+          monetized: dirMonetized.trim() || 'Monetized',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Could not add creator.');
+      setDirectoryEntries(prev => [data, ...prev]);
+      setDirCreatorName('');
+      notify('success', `Added "${data.creator}" to the public Verify & Monetized table.`);
+    } catch (err: any) {
+      notify('error', err?.message || 'Failed to add creator.');
+    } finally {
+      setDirSaving(false);
+    }
+  };
+
+  const handleUpdateDirectoryCreator = async (id: string, patch: { status?: string; monetized?: string }) => {
+    try {
+      const res = await fetch(`/api/landing/creator-directory/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error('Update failed');
+      const updated = await res.json();
+      setDirectoryEntries(prev => prev.map(row => (row.id === id ? updated : row)));
+      notify('success', `Updated "${updated.creator}".`);
+    } catch {
+      notify('error', 'Could not update creator entry.');
+    }
+  };
+
+  const handleDeleteDirectoryCreator = async (id: string) => {
+    try {
+      const res = await fetch(`/api/landing/creator-directory/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Delete failed');
+      setDirectoryEntries(prev => prev.filter(r => r.id !== id));
+      notify('success', 'Creator removed from list.');
+    } catch {
+      notify('error', 'Could not remove creator.');
+    }
+  };
+
   const handleSaveCountdown = async (e: React.FormEvent) => {
     e.preventDefault();
     setCdSaving(true);
@@ -287,10 +364,23 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       if (Number.isNaN(parsed.getTime())) {
         throw new Error('Please choose a valid target launch date and time.');
       }
+      const wallClockEndsAt =
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(cdEndsAt.trim())
+          ? `${cdEndsAt.trim()}:00`
+          : cdEndsAt.trim();
+      const formattedSubtitle = parsed.toLocaleString('en-US', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      }).replace(', 12:00 AM', ' · 12:00 AM');
       await supabaseService.updateCountdown({
         title: cdTitle.trim() || 'MomiCore Live Countdown',
-        subtitle: cdSubtitle.trim(),
-        endsAt: parsed.toISOString(),
+        subtitle: cdSubtitle.trim() || formattedSubtitle,
+        endsAt: wallClockEndsAt,
         isActive: true,
       });
       window.dispatchEvent(new CustomEvent('momicore-countdown-updated'));
@@ -418,6 +508,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-white/10">
           {[
             { id: 'upload', label: 'Upload Showcase Data', icon: UploadCloud },
+            { id: 'directory', label: `Verify & Monetized List (${directoryEntries.length})`, icon: ShieldCheck },
             { id: 'submissions', label: `Submitted Videos (${submissions.length})`, icon: Video },
             { id: 'waitlist', label: `Waitlist Emails (${waitlist.length})`, icon: Mail },
             { id: 'countdown', label: 'Countdown Settings', icon: Timer },
@@ -633,6 +724,135 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
               </div>
             )}
 
+            {/* TAB 1B: OWNER-ONLY VERIFY & MONETIZED LIST */}
+            {activeTab === 'directory' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <form
+                  onSubmit={handleAddDirectoryCreator}
+                  className="lg:col-span-5 rounded-3xl border border-[#d99b52]/40 bg-[linear-gradient(155deg,rgba(56,11,26,0.9),rgba(7,37,29,0.9))] p-6 space-y-4 h-fit"
+                >
+                  <div className="space-y-1">
+                    <h2 className="font-display text-lg font-bold text-[#f7e7c4] flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-[#e5c158]" />
+                      <span>Add User to Verify &amp; Monetized List</span>
+                    </h2>
+                    <p className="text-xs text-[#cbbba2]">
+                      Only you (Owner) can add or manage creators shown in the 3-column Creator | Status | Monetized table under the countdown.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#dfd2bc] mb-1.5">Creator Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={dirCreatorName}
+                      onChange={e => setDirCreatorName(e.target.value)}
+                      placeholder="e.g. Ayesha Noor Studio"
+                      className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#dfd2bc] mb-1.5">Verification Status</label>
+                    <select
+                      value={dirStatus}
+                      onChange={e => setDirStatus(e.target.value)}
+                      className="w-full rounded-xl bg-black/50 border border-[#d99b52]/35 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#e5c158]"
+                    >
+                      <option value="Verified Partner" className="bg-[#19090f]">Verified Partner</option>
+                      <option value="Approved" className="bg-[#19090f]">Approved</option>
+                      <option value="Verified" className="bg-[#19090f]">Verified</option>
+                      <option value="In Review" className="bg-[#19090f]">In Review</option>
+                      <option value="Pending Review" className="bg-[#19090f]">Pending Review</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#dfd2bc] mb-1.5">Monetized Status</label>
+                    <select
+                      value={dirMonetized}
+                      onChange={e => setDirMonetized(e.target.value)}
+                      className="w-full rounded-xl bg-black/50 border border-[#d99b52]/35 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#e5c158]"
+                    >
+                      <option value="Monetized" className="bg-[#19090f]">Monetized</option>
+                      <option value="Yes · Day-1 Launch" className="bg-[#19090f]">Yes · Day-1 Launch</option>
+                      <option value="Pending Approval" className="bg-[#19090f]">Pending Approval</option>
+                    </select>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={dirSaving}
+                    className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
+                  >
+                    {dirSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                    <span>Add to Verify &amp; Monetized List</span>
+                  </button>
+                </form>
+
+                <div className="lg:col-span-7 rounded-3xl border border-[#d99b52]/30 bg-black/30 p-5 sm:p-6 space-y-4">
+                  <div>
+                    <h3 className="font-display text-base font-bold text-[#f7e7c4]">
+                      Owner-Added Verified &amp; Monetized Creators ({directoryEntries.length})
+                    </h3>
+                    <p className="text-xs text-[#cbbba2]">
+                      These appear at the top of the public Creator | Status | Monetized table alongside approved submissions and showcase partners.
+                    </p>
+                  </div>
+
+                  {directoryEntries.length === 0 ? (
+                    <p className="text-xs text-[#cbbba2] py-10 text-center">
+                      No custom creators added yet. Use the form on the left to add any creator to the verified and monetized list.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {directoryEntries.map(row => (
+                        <div
+                          key={row.id}
+                          className="rounded-2xl border border-white/15 bg-black/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <p className="font-semibold text-sm text-[#f7e7c4] truncate">{row.creator}</p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-semibold text-emerald-300">
+                                {row.status}
+                              </span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-[#e5c158]/15 border border-[#e5c158]/40 text-[11px] font-semibold text-[#f5dfaa]">
+                                {row.monetized}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleUpdateDirectoryCreator(row.id, {
+                                  status: 'Verified Partner',
+                                  monetized: 'Monetized',
+                                })
+                              }
+                              className="min-h-[34px] px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold"
+                            >
+                              Verify &amp; Monetize
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteDirectoryCreator(row.id)}
+                              className="min-h-[34px] px-3 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-300 text-xs font-semibold"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* TAB 2: SUBMITTED VIDEOS */}
             {activeTab === 'submissions' && (
               <div className="rounded-3xl border border-[#d99b52]/30 bg-black/30 p-5 sm:p-6 space-y-4">
@@ -841,10 +1061,10 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setCdEndsAt('2027-01-03T00:00')}
+                    onClick={() => setCdEndsAt('2027-01-12T00:00')}
                     className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-semibold text-[#f0cf7b]"
                   >
-                    Reset to Jan 3, 2027 · 12:00 AM
+                    Reset to Tue, Jan 12, 2027 · 12:00 AM
                   </button>
                 </div>
 

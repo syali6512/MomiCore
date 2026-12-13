@@ -28,6 +28,7 @@ import {
 
 interface WaitlistRow {
   id: string;
+  creatorName?: string;
   email: string;
   createdAt: string;
 }
@@ -240,7 +241,10 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     if (waitlist.length === 0) return;
     const escapeCell = (val: string) =>
       /[",\n\r]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val;
-    const csv = ['email,joined_at', ...waitlist.map(w => `${escapeCell(w.email)},${escapeCell(w.createdAt)}`)].join('\n');
+    const csv = [
+      'creator_name,email,joined_at',
+      ...waitlist.map(w => `${escapeCell(w.creatorName || 'MomiCore Creator')},${escapeCell(w.email)},${escapeCell(w.createdAt)}`),
+    ].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -773,7 +777,10 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                     {waitlist.map(row => (
                       <div key={row.id} className="py-3 flex items-center justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="text-sm font-medium text-[#f7e7c4] truncate">{row.email}</p>
+                          <p className="text-sm font-semibold text-[#f7e7c4] truncate">
+                            {row.creatorName || 'MomiCore Creator'}
+                          </p>
+                          <p className="text-xs text-emerald-300 font-mono-tabular truncate">{row.email}</p>
                           <p className="text-[11px] text-[#9c8f7b]">
                             Joined {new Date(row.createdAt).toLocaleString()}
                           </p>
@@ -781,7 +788,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleDeleteWaitlist(row.id)}
-                          className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold"
+                          className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold shrink-0"
                         >
                           Remove
                         </button>

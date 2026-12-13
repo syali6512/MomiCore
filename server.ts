@@ -12,11 +12,14 @@ interface DayVisitorRecord {
   pageViews: number;
   peakOnline: number;
   hourlyViews: Record<string, number>;
+  totalDurationSeconds?: number;
+  completedSessions?: number;
 }
 
 interface PersistedVisitorStore {
   days: Record<string, DayVisitorRecord>;
   allTimeVisitors: string[];
+  totalVisitsAllTime?: number;
 }
 
 interface ActiveSession {
@@ -50,6 +53,8 @@ export interface VisitorStatsSnapshot {
   activeTabs: number;
   dailyVisitors: number;
   dailyPageViews: number;
+  totalVisits: number;
+  avgVisitDurationSeconds: number;
   peakOnlineToday: number;
   totalUniqueVisitors: number;
   activeViews: Record<string, number>;
@@ -91,15 +96,22 @@ function loadStore(): PersistedVisitorStore {
   try {
     if (fs.existsSync(STORE_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
+      const days: Record<string, DayVisitorRecord> =
+        parsed?.days && typeof parsed.days === 'object' ? parsed.days : {};
+      const summedViews = Object.values(days).reduce((acc, rec) => acc + (Number(rec?.pageViews) || 0), 0);
       return {
-        days: parsed?.days && typeof parsed.days === 'object' ? parsed.days : {},
+        days,
         allTimeVisitors: Array.isArray(parsed?.allTimeVisitors) ? parsed.allTimeVisitors : [],
+        totalVisitsAllTime:
+          typeof parsed?.totalVisitsAllTime === 'number'
+            ? Math.max(parsed.totalVisitsAllTime, summedViews)
+            : summedViews,
       };
     }
   } catch {
     // Fall back to fresh store if corrupted
   }
-  return { days: {}, allTimeVisitors: [] };
+  return { days: {}, allTimeVisitors: [], totalVisitsAllTime: 0 };
 }
 
 const store: PersistedVisitorStore = loadStore();
@@ -117,6 +129,7 @@ function schedulePersist(): void {
       const payload: PersistedVisitorStore = {
         days: store.days,
         allTimeVisitors: Array.from(allTimeSet),
+        totalVisitsAllTime: store.totalVisitsAllTime || 0,
       };
       const tmpPath = `${STORE_PATH}.tmp`;
       fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
@@ -136,9 +149,20 @@ function getOrCreateTodayRecord(): DayVisitorRecord {
       pageViews: 0,
       peakOnline: 0,
       hourlyViews: {},
+      totalDurationSeconds: 0,
+      completedSessions: 0,
     };
   }
   return store.days[today];
+}
+
+function recordEndedSessionDuration(session?: ActiveSession): void {
+  if (!session) return;
+  const elapsedSeconds = Math.max(1, Math.round((Date.now() - session.connectedAt) / 1000));
+  const todayRecord = getOrCreateTodayRecord();
+  todayRecord.totalDurationSeconds = (todayRecord.totalDurationSeconds || 0) + elapsedSeconds;
+  todayRecord.completedSessions = (todayRecord.completedSessions || 0) + 1;
+  schedulePersist();
 }
 
 function pruneExpiredHttpSessions(): boolean {
@@ -146,6 +170,7 @@ function pruneExpiredHttpSessions(): boolean {
   let removed = false;
   for (const [sid, session] of activeSessions.entries()) {
     if (session.transport === 'http' && now - session.lastSeenAt > HTTP_SESSION_TTL_MS) {
+      recordEndedSessionDuration(session);
       activeSessions.delete(sid);
       removed = true;
     }
@@ -186,6 +211,7 @@ function recordVisitorActivity(params: {
 
   if (params.countPageView) {
     todayRecord.pageViews += 1;
+    store.totalVisitsAllTime = (store.totalVisitsAllTime || 0) + 1;
     const hourKey = getHourKey();
     todayRecord.hourlyViews[hourKey] = (todayRecord.hourlyViews[hourKey] || 0) + 1;
   }
@@ -218,15 +244,23 @@ function recordVisitorActivity(params: {
 
 function getSnapshot(): VisitorStatsSnapshot {
   pruneExpiredHttpSessions();
+  const now = Date.now();
   const todayKey = getDateKey();
   const todayRecord = getOrCreateTodayRecord();
 
   const liveVisitorIds = new Set<string>();
   const activeViews: Record<string, number> = {};
+  let liveElapsedSeconds = 0;
   for (const session of activeSessions.values()) {
     liveVisitorIds.add(session.visitorId);
     activeViews[session.currentView] = (activeViews[session.currentView] || 0) + 1;
+    liveElapsedSeconds += Math.max(1, Math.round((now - session.connectedAt) / 1000));
   }
+
+  const totalSessionsForAvg = (todayRecord.completedSessions || 0) + activeSessions.size;
+  const totalSecondsForAvg = (todayRecord.totalDurationSeconds || 0) + liveElapsedSeconds;
+  const avgVisitDurationSeconds =
+    totalSessionsForAvg > 0 ? Math.round(totalSecondsForAvg / totalSessionsForAvg) : 0;
 
   const liveOnline = liveVisitorIds.size;
   if (liveOnline > todayRecord.peakOnline) {
@@ -254,6 +288,8 @@ function getSnapshot(): VisitorStatsSnapshot {
     activeTabs: activeSessions.size,
     dailyVisitors: todayRecord.visitors.length,
     dailyPageViews: todayRecord.pageViews,
+    totalVisits: Math.max(store.totalVisitsAllTime || 0, todayRecord.pageViews),
+    avgVisitDurationSeconds,
     peakOnlineToday: todayRecord.peakOnline,
     totalUniqueVisitors: allTimeSet.size,
     activeViews,
@@ -338,10 +374,20 @@ async function startServer(): Promise<void> {
 
     ws.on('close', () => {
       socketSessions.delete(ws);
+      recordEndedSessionDuration(activeSessions.get(sessionId));
       activeSessions.delete(sessionId);
       broadcastVisitors();
     });
   });
+
+  const broadcastLandingUpdate = (): void => {
+    const message = JSON.stringify({ type: 'landing:update' });
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(message);
+      }
+    }
+  };
 
   // Prune stale sockets & HTTP heartbeats periodically
   setInterval(() => {
@@ -349,6 +395,7 @@ async function startServer(): Promise<void> {
     for (const [client, meta] of socketSessions.entries()) {
       if (!meta.isAlive) {
         socketSessions.delete(client);
+        recordEndedSessionDuration(activeSessions.get(meta.sessionId));
         activeSessions.delete(meta.sessionId);
         client.terminate();
         changed = true;
@@ -401,6 +448,7 @@ async function startServer(): Promise<void> {
 
   interface WaitlistSubscriber {
     id: string;
+    creatorName: string;
     email: string;
     createdAt: string;
   }
@@ -678,14 +726,77 @@ async function startServer(): Promise<void> {
     res.json(landingStore.countdown);
   });
 
+  function deriveCreatorName(rawName: unknown, email: string): string {
+    const clean = typeof rawName === 'string' ? rawName.trim().slice(0, 80) : '';
+    if (clean) return clean;
+    const prefix = email.split('@')[0] || 'Creator';
+    const words = prefix
+      .replace(/[._-]+/g, ' ')
+      .replace(/\d+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (words.length === 0) return 'MomiCore Creator';
+    return words.map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  }
+
   app.get('/api/landing/waitlist', (_req: Request, res: Response) => {
-    res.json(landingStore.waitlist);
+    res.json(
+      landingStore.waitlist.map(w => ({
+        ...w,
+        creatorName: deriveCreatorName(w.creatorName, w.email),
+      }))
+    );
+  });
+
+  app.get('/api/landing/joined-creators', (_req: Request, res: Response) => {
+    const publicCreators = landingStore.waitlist.map(w => ({
+      id: w.id,
+      creatorName: deriveCreatorName(w.creatorName, w.email),
+      createdAt: w.createdAt,
+    }));
+    res.json(publicCreators);
+  });
+
+  app.get('/api/landing/creator-monetization-table', (_req: Request, res: Response) => {
+    const submittedRows = landingStore.submissions.map(sub => ({
+      id: sub.id,
+      creator: sub.name,
+      status:
+        sub.status === 'approved'
+          ? 'Approved'
+          : sub.status === 'reviewed'
+          ? 'In Review'
+          : 'Pending Review',
+      monetized: sub.status === 'approved' ? 'Yes · Day-1 Launch' : 'Pending Approval',
+      source: 'submission' as const,
+      createdAt: sub.createdAt,
+    }));
+
+    const verifiedCreators = landingStore.showcaseEntries.map(entry => ({
+      id: `creator_${entry.id}`,
+      creator: entry.creatorName,
+      status: 'Verified Partner',
+      monetized: 'Monetized',
+      source: 'partner' as const,
+      createdAt: entry.createdAt,
+    }));
+
+    const seenCreators = new Set<string>();
+    const combined = [...submittedRows, ...verifiedCreators].filter(row => {
+      const key = row.creator.trim().toLowerCase();
+      if (seenCreators.has(key)) return false;
+      seenCreators.add(key);
+      return true;
+    });
+
+    res.json(combined);
   });
 
   app.get('/api/landing/waitlist/export', (_req: Request, res: Response) => {
-    const lines = ['email,joined_at'];
+    const lines = ['creator_name,email,joined_at'];
     for (const row of landingStore.waitlist) {
-      lines.push(`${csvCell(row.email)},${csvCell(row.createdAt)}`);
+      lines.push(`${csvCell(deriveCreatorName(row.creatorName, row.email))},${csvCell(row.email)},${csvCell(row.createdAt)}`);
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="momicore-waitlist-emails.csv"');
@@ -694,28 +805,40 @@ async function startServer(): Promise<void> {
 
   app.post('/api/landing/waitlist', (req: Request, res: Response) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const rawCreatorName = typeof req.body?.creatorName === 'string' ? req.body.creatorName.trim().slice(0, 80) : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       res.status(400).json({ error: 'Please enter a valid email address.' });
       return;
     }
     const existing = landingStore.waitlist.find(w => w.email === email);
     if (existing) {
-      res.json({ subscriber: existing, alreadyJoined: true });
+      if (rawCreatorName && existing.creatorName !== rawCreatorName) {
+        existing.creatorName = rawCreatorName;
+        persistLandingStore();
+        broadcastLandingUpdate();
+      }
+      res.json({
+        subscriber: { ...existing, creatorName: deriveCreatorName(existing.creatorName, existing.email) },
+        alreadyJoined: true,
+      });
       return;
     }
     const subscriber: WaitlistSubscriber = {
       id: `wl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      creatorName: deriveCreatorName(rawCreatorName, email),
       email,
       createdAt: new Date().toISOString(),
     };
     landingStore.waitlist.unshift(subscriber);
     persistLandingStore();
+    broadcastLandingUpdate();
     res.status(201).json({ subscriber, alreadyJoined: false });
   });
 
   app.delete('/api/landing/waitlist/:id', (req: Request, res: Response) => {
     landingStore.waitlist = landingStore.waitlist.filter(w => w.id !== req.params.id);
     persistLandingStore();
+    broadcastLandingUpdate();
     res.json({ ok: true });
   });
 
@@ -771,6 +894,7 @@ async function startServer(): Promise<void> {
     };
     landingStore.submissions.unshift(entry);
     persistLandingStore();
+    broadcastLandingUpdate();
     res.status(201).json(entry);
   });
 
@@ -787,12 +911,14 @@ async function startServer(): Promise<void> {
     }
     target.status = status;
     persistLandingStore();
+    broadcastLandingUpdate();
     res.json(target);
   });
 
   app.delete('/api/landing/submissions/:id', (req: Request, res: Response) => {
     landingStore.submissions = landingStore.submissions.filter(s => s.id !== req.params.id);
     persistLandingStore();
+    broadcastLandingUpdate();
     res.json({ ok: true });
   });
 

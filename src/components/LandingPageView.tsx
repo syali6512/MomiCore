@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { AppCountdown, User } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { useRealtimeVisitors } from '../lib/visitorTracker';
+import { useRealtimeVisitors, formatDurationCompact } from '../lib/visitorTracker';
 import { SHOWCASE_PROFILES } from '../data/showcaseProfiles';
 import { AdsterraNativeBanner } from './AdsterraNativeBanner';
 import { VerifiedBadge } from './VerifiedBadge';
@@ -19,12 +19,29 @@ import {
   Download,
   LogOut,
   Users,
+  Clock,
+  Eye,
   X,
   Link as LinkIcon,
   Mail,
   User as UserIcon,
   Layers,
 } from 'lucide-react';
+
+export interface CreatorMonetizationRow {
+  id: string;
+  creator: string;
+  status: string;
+  monetized: string;
+  source?: 'submission' | 'partner';
+  createdAt?: string;
+}
+
+export interface JoinedCreatorPublic {
+  id: string;
+  creatorName: string;
+  createdAt: string;
+}
 
 export interface ShowcaseEntryItem {
   id: string;
@@ -69,9 +86,14 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   const [logoTapCount, setLogoTapCount] = useState(0);
 
   // Waitlist ("Be First. Join MomiCore.")
+  const [waitlistCreatorName, setWaitlistCreatorName] = useState('');
   const [waitlistEmail, setWaitlistEmail] = useState('');
   const [waitlistLoading, setWaitlistLoading] = useState(false);
   const [waitlistFeedback, setWaitlistFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Public Creator | Status | Monetized table & Public Joined Creators list
+  const [creatorTableRows, setCreatorTableRows] = useState<CreatorMonetizationRow[]>([]);
+  const [joinedCreators, setJoinedCreators] = useState<JoinedCreatorPublic[]>([]);
 
   // Submit Your Video form (Name + Email + Video Link only)
   const [isSubmitOpen, setIsSubmitOpen] = useState(false);
@@ -86,7 +108,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   const [selectedNiche, setSelectedNiche] = useState<string>('ALL');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
-  const { stats } = useRealtimeVisitors();
+  const { stats, visitDurationSeconds } = useRealtimeVisitors();
 
   const loadLandingData = useCallback(async () => {
     try {
@@ -97,12 +119,22 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
     }
 
     try {
-      const res = await fetch('/api/landing/showcase');
-      if (res.ok) {
-        const items = await res.json();
-        if (Array.isArray(items)) {
-          setShowcaseEntries(items);
-        }
+      const [scRes, tableRes, joinedRes] = await Promise.all([
+        fetch('/api/landing/showcase'),
+        fetch('/api/landing/creator-monetization-table'),
+        fetch('/api/landing/joined-creators'),
+      ]);
+      if (scRes.ok) {
+        const items = await scRes.json();
+        if (Array.isArray(items)) setShowcaseEntries(items);
+      }
+      if (tableRes.ok) {
+        const rows = await tableRes.json();
+        if (Array.isArray(rows)) setCreatorTableRows(rows);
+      }
+      if (joinedRes.ok) {
+        const creators = await joinedRes.json();
+        if (Array.isArray(creators)) setJoinedCreators(creators);
       }
     } catch {
       // Fallback below if network temporarily busy
@@ -116,6 +148,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       void loadLandingData();
     };
     window.addEventListener('momicore-countdown-updated', onUpdated);
+    window.addEventListener('momicore-landing-data-updated', onUpdated);
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
     if (isSupabaseConfigured) {
@@ -129,6 +162,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
 
     return () => {
       window.removeEventListener('momicore-countdown-updated', onUpdated);
+      window.removeEventListener('momicore-landing-data-updated', onUpdated);
       if (channel) supabase.removeChannel(channel);
     };
   }, [loadLandingData]);
@@ -181,6 +215,11 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
     e.preventDefault();
     setWaitlistFeedback(null);
     const cleanEmail = waitlistEmail.trim().toLowerCase();
+    const cleanCreatorName = waitlistCreatorName.trim().slice(0, 80);
+    if (!cleanCreatorName) {
+      setWaitlistFeedback({ type: 'error', text: 'Please enter your Creator Name.' });
+      return;
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setWaitlistFeedback({ type: 'error', text: 'Please enter a valid email address.' });
       return;
@@ -191,7 +230,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       const res = await fetch('/api/landing/waitlist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail }),
+        body: JSON.stringify({ creatorName: cleanCreatorName, email: cleanEmail }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -201,9 +240,9 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       // Backup locally & silently attempt remote sync if configured
       try {
         const raw = window.localStorage.getItem('momicore_waitlist_backup');
-        const list: Array<{ email: string; createdAt: string }> = raw ? JSON.parse(raw) : [];
+        const list: Array<{ creatorName?: string; email: string; createdAt: string }> = raw ? JSON.parse(raw) : [];
         if (!list.some(item => item.email === cleanEmail)) {
-          list.unshift({ email: cleanEmail, createdAt: new Date().toISOString() });
+          list.unshift({ creatorName: cleanCreatorName, email: cleanEmail, createdAt: new Date().toISOString() });
           window.localStorage.setItem('momicore_waitlist_backup', JSON.stringify(list));
         }
       } catch {
@@ -216,12 +255,14 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           .then(() => {}, () => {});
       }
 
+      void loadLandingData();
+      setWaitlistCreatorName('');
       setWaitlistEmail('');
       setWaitlistFeedback({
         type: 'success',
         text: data.alreadyJoined
-          ? 'You are already on the early launch list. Your email is saved for launch updates.'
-          : 'You are in! Your email is saved for official MomiCore launch updates.',
+          ? `Welcome back, ${cleanCreatorName}! Your email is saved for launch updates.`
+          : `Welcome ${cleanCreatorName}! Your Creator Name & email are saved for launch updates.`,
       });
     } catch (err: any) {
       setWaitlistFeedback({
@@ -279,6 +320,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           .then(() => {}, () => {});
       }
 
+      void loadLandingData();
       setSubmitName('');
       setSubmitEmail('');
       setSubmitVideoLink('');
@@ -367,17 +409,21 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {/* Real-time daily visitors pill */}
+            {/* Real-time visits & live duration pill */}
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/35 border border-emerald-400/30 text-xs font-mono-tabular">
               <span className="relative flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
               </span>
               <span className="text-emerald-300 font-semibold">{stats?.liveOnline ?? 1}</span>
-              <span className="text-[#cbbba2]">online</span>
+              <span className="text-[#cbbba2] hidden sm:inline">online</span>
               <span className="text-[#cbbba2]/40">·</span>
-              <span className="text-[#f0cf7b] font-semibold">{stats?.dailyVisitors ?? 1}</span>
-              <span className="text-[#cbbba2]">today</span>
+              <span className="text-[#f0cf7b] font-semibold">{stats?.totalVisits ?? stats?.dailyPageViews ?? 1}</span>
+              <span className="text-[#cbbba2]">visits</span>
+              <span className="text-[#cbbba2]/40 hidden sm:inline">·</span>
+              <span className="text-emerald-200 font-semibold hidden sm:inline">
+                {formatDurationCompact(visitDurationSeconds)}
+              </span>
             </div>
 
             {isOwnerPreview && onExitOwnerPreview ? (
@@ -450,16 +496,39 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               ))}
             </div>
 
-            {/* Real-Time Daily Visitors strip on mobile & desktop */}
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2 text-xs font-mono-tabular text-[#d7cab4]">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-black/30 border border-emerald-500/30">
-                <Users className="w-3.5 h-3.5 text-emerald-400" />
-                <strong className="text-emerald-300">{stats?.liveOnline ?? 1}</strong> Online Now
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-black/30 border border-[#d99b52]/30">
-                <Sparkles className="w-3.5 h-3.5 text-[#f0cf7b]" />
-                <strong className="text-[#f0cf7b]">{stats?.dailyVisitors ?? 1}</strong> Daily Visitors Today
-              </span>
+            {/* Real-Time Visits, Daily Visitors & Live Visitor Duration Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-2xl mx-auto pt-2 text-xs font-mono-tabular text-[#d7cab4]">
+              <div className="rounded-xl bg-black/35 border border-emerald-500/30 px-3 py-2 flex flex-col items-center gap-0.5">
+                <span className="flex items-center gap-1.5 text-emerald-300 font-bold text-sm">
+                  <Users className="w-3.5 h-3.5 text-emerald-400" />
+                  {stats?.liveOnline ?? 1}
+                </span>
+                <span className="text-[10px] uppercase tracking-wider text-[#cbbba2]">Online Now</span>
+              </div>
+
+              <div className="rounded-xl bg-black/35 border border-[#d99b52]/30 px-3 py-2 flex flex-col items-center gap-0.5">
+                <span className="flex items-center gap-1.5 text-[#f0cf7b] font-bold text-sm">
+                  <Eye className="w-3.5 h-3.5 text-[#d99b52]" />
+                  {stats?.totalVisits ?? stats?.dailyPageViews ?? 1}
+                </span>
+                <span className="text-[10px] uppercase tracking-wider text-[#cbbba2]">Real-Time Visits</span>
+              </div>
+
+              <div className="rounded-xl bg-black/35 border border-emerald-500/30 px-3 py-2 flex flex-col items-center gap-0.5">
+                <span className="flex items-center gap-1.5 text-emerald-200 font-bold text-sm">
+                  <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                  {formatDurationCompact(visitDurationSeconds)}
+                </span>
+                <span className="text-[10px] uppercase tracking-wider text-[#cbbba2]">Your Duration</span>
+              </div>
+
+              <div className="rounded-xl bg-black/35 border border-[#d99b52]/30 px-3 py-2 flex flex-col items-center gap-0.5">
+                <span className="flex items-center gap-1.5 text-[#f7e7c4] font-bold text-sm">
+                  <Sparkles className="w-3.5 h-3.5 text-[#f0cf7b]" />
+                  {stats?.dailyVisitors ?? 1} · {formatDurationCompact(stats?.avgVisitDurationSeconds ?? visitDurationSeconds)}
+                </span>
+                <span className="text-[10px] uppercase tracking-wider text-[#cbbba2]">Today · Avg Stay</span>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -483,6 +552,78 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <span>Submit Your Video</span>
               </button>
             </div>
+          </div>
+        </section>
+
+        {/* BOX UNDER COUNTDOWN: 3-COLUMN CREATOR | STATUS | MONETIZED TABLE (VISIBLE TO ALL VISITORS) */}
+        <section className="rounded-3xl border border-[#d99b52]/35 bg-[linear-gradient(145deg,rgba(45,9,21,0.88),rgba(7,41,32,0.88))] p-5 sm:p-8 shadow-2xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#e5c158]">
+                Live Creator Directory
+              </span>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#f9eed4]">
+                Creator Verification &amp; Monetization Status
+              </h2>
+            </div>
+            <span className="px-3 py-1 rounded-full bg-black/40 border border-emerald-400/35 text-xs font-mono-tabular text-emerald-300">
+              {creatorTableRows.length} Creators Listed
+            </span>
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-[#d99b52]/25 bg-black/35">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#d99b52]/25 bg-black/45 text-[11px] font-bold uppercase tracking-[0.18em] text-[#f0cf7b]">
+                  <th className="py-3.5 px-4 sm:px-5">Creator</th>
+                  <th className="py-3.5 px-4 sm:px-5">Status</th>
+                  <th className="py-3.5 px-4 sm:px-5">Monetized</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/10 text-xs sm:text-sm">
+                {(creatorTableRows.length > 0
+                  ? creatorTableRows
+                  : SHOWCASE_PROFILES.map(p => ({
+                      id: p.id,
+                      creator: p.name,
+                      status: 'Verified Partner',
+                      monetized: 'Monetized',
+                    }))
+                ).map(row => {
+                  const isApprovedOrVerified =
+                    /approved|verified/i.test(row.status) || /monetized|yes/i.test(row.monetized);
+                  return (
+                    <tr key={row.id} className="hover:bg-white/[0.03] transition">
+                      <td className="py-3.5 px-4 sm:px-5 font-semibold text-[#f9eed4]">
+                        {row.creator}
+                      </td>
+                      <td className="py-3.5 px-4 sm:px-5">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                            isApprovedOrVerified
+                              ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                              : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                          }`}
+                        >
+                          {row.status}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 sm:px-5">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                            /monetized|yes/i.test(row.monetized)
+                              ? 'bg-[#e5c158]/15 border-[#e5c158]/50 text-[#f5dfaa]'
+                              : 'bg-white/5 border-white/15 text-[#cbbba2]'
+                          }`}
+                        >
+                          {row.monetized}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </section>
 
@@ -690,6 +831,18 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             </div>
 
             <form onSubmit={handleJoinWaitlist} className="space-y-3">
+              <div className="relative">
+                <UserIcon className="w-4 h-4 text-[#d99b52] absolute left-3.5 top-3.5" />
+                <input
+                  type="text"
+                  required
+                  value={waitlistCreatorName}
+                  onChange={e => setWaitlistCreatorName(e.target.value)}
+                  placeholder="Enter your Creator Name"
+                  className="w-full min-h-[46px] rounded-xl bg-black/40 border border-[#d99b52]/35 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#a89b87] focus:outline-none focus:border-[#e5c158]"
+                />
+              </div>
+
               <div className="flex flex-col sm:flex-row gap-3">
                 <div className="relative flex-1">
                   <Mail className="w-4 h-4 text-[#d99b52] absolute left-3.5 top-3.5" />
@@ -763,6 +916,53 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </p>
             </div>
           </div>
+        </section>
+
+        {/* PUBLIC SECTION: CREATOR NAMES WHO SUBMITTED EMAILS (VISIBLE TO ALL VISITORS, EMAILS KEPT PRIVATE) */}
+        <section className="rounded-3xl border border-[#d99b52]/30 bg-[linear-gradient(145deg,rgba(41,10,20,0.86),rgba(7,37,29,0.86))] p-5 sm:p-7 shadow-xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#e5c158]">
+                Launch Community
+              </span>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#f9eed4]">
+                Creators Registered for Launch Updates
+              </h2>
+            </div>
+            <span className="px-3 py-1 rounded-full bg-black/40 border border-[#d99b52]/40 text-xs font-mono-tabular text-[#f0cf7b]">
+              {joinedCreators.length} {joinedCreators.length === 1 ? 'Creator' : 'Creators'} Joined
+            </span>
+          </div>
+
+          {joinedCreators.length === 0 ? (
+            <p className="text-xs sm:text-sm text-[#cbbba2] rounded-2xl border border-white/10 bg-black/25 px-4 py-5 text-center">
+              Be the first creator to enter your Creator Name and email above — your Creator Name will appear here automatically.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              {joinedCreators.map(creator => (
+                <div
+                  key={creator.id}
+                  className="rounded-2xl border border-[#d99b52]/25 bg-black/35 px-4 py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#8b1738] to-[#c98b40] text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
+                      {creator.creatorName.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#f9eed4] truncate">{creator.creatorName}</p>
+                      <p className="text-[11px] text-[#cbbba2]">
+                        Joined {new Date(creator.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-semibold text-emerald-300 shrink-0">
+                    Early Creator
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* 7. SHOWCASE: 10 SHOWCASE USERS — EACH NICHE KEPT COMPLETELY SEPARATE (IMAGES ONLY, NO VIDEO SECTION) */}

@@ -22,6 +22,8 @@ export interface VisitorStatsSnapshot {
   activeTabs: number;
   dailyVisitors: number;
   dailyPageViews: number;
+  totalVisits: number;
+  avgVisitDurationSeconds: number;
   peakOnlineToday: number;
   totalUniqueVisitors: number;
   activeViews: Record<string, number>;
@@ -34,6 +36,7 @@ type Listener = (state: { stats: VisitorStatsSnapshot | null; connected: boolean
 
 const VISITOR_KEY = 'momicore_visitor_id';
 const SESSION_KEY = 'momicore_session_id';
+const SESSION_START_KEY = 'momicore_session_started_at';
 
 function randomId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -62,6 +65,20 @@ function getOrCreateSessionId(): string {
     return created;
   } catch {
     return randomId('ses');
+  }
+}
+
+function getOrCreateSessionStartedAt(): number {
+  if (typeof window === 'undefined') return Date.now();
+  try {
+    const existing = window.sessionStorage.getItem(SESSION_START_KEY);
+    const parsed = existing ? Number(existing) : NaN;
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+    const now = Date.now();
+    window.sessionStorage.setItem(SESSION_START_KEY, String(now));
+    return now;
+  } catch {
+    return Date.now();
   }
 }
 
@@ -169,6 +186,8 @@ class RealtimeVisitorClient {
           if ((msg?.type === 'visitors:init' || msg?.type === 'visitors:update') && msg.payload) {
             this.stats = msg.payload as VisitorStatsSnapshot;
             this.notify();
+          } else if (msg?.type === 'landing:update' && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('momicore-landing-data-updated'));
           }
         } catch {
           // Ignore invalid socket frames
@@ -239,10 +258,22 @@ class RealtimeVisitorClient {
 
 export const visitorClient = new RealtimeVisitorClient();
 
+export function formatDurationCompact(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 export function useRealtimeVisitors(activeView?: string): {
   stats: VisitorStatsSnapshot | null;
   connected: boolean;
   transport: 'ws' | 'http';
+  visitDurationSeconds: number;
 } {
   const [state, setState] = useState<{
     stats: VisitorStatsSnapshot | null;
@@ -253,10 +284,21 @@ export function useRealtimeVisitors(activeView?: string): {
     connected: false,
     transport: 'http',
   });
+  const [visitDurationSeconds, setVisitDurationSeconds] = useState<number>(() => {
+    if (typeof window === 'undefined') return 0;
+    return Math.max(0, Math.floor((Date.now() - getOrCreateSessionStartedAt()) / 1000));
+  });
 
   useEffect(() => {
     const unsubscribe = visitorClient.subscribe(setState);
-    return unsubscribe;
+    const startedAt = getOrCreateSessionStartedAt();
+    const timer = window.setInterval(() => {
+      setVisitDurationSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    }, 1000);
+    return () => {
+      unsubscribe();
+      window.clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -265,5 +307,5 @@ export function useRealtimeVisitors(activeView?: string): {
     }
   }, [activeView]);
 
-  return state;
+  return { ...state, visitDurationSeconds };
 }

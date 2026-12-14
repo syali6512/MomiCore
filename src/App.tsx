@@ -47,9 +47,7 @@ export default function App() {
     if (!isSupabaseConfigured) return;
     try {
       const profile = await supabaseService.getCurrentProfile();
-      if (profile) {
-        setCurrentUser(profile);
-      }
+      setCurrentUser(profile);
     } catch {
       // Ignore silent refresh errors
     }

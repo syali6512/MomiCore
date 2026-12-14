@@ -35,7 +35,7 @@ import {
 export function isOwnerEmail(email?: string | null): boolean {
   if (!email) return false;
   const clean = email.trim().toLowerCase();
-  return clean === 'syali6512@gmail.com' || clean.startsWith('admin@') || clean === 'admin';
+  return clean === 'syali6512@gmail.com';
 }
 
 export function canManageRoyaltyFreeLibrary(user?: User | null): boolean {
@@ -98,8 +98,7 @@ function mapProfile(row: any, emailOrIndex?: string | number): User {
   const isOwner =
     isOwnerEmail(email) ||
     isOwnerEmail(row?.email) ||
-    String(row?.username || '').toLowerCase() === 'syali6512' ||
-    String(row?.username || '').toLowerCase() === 'admin';
+    String(row?.username || '').toLowerCase() === 'syali6512';
 
   const isAdmin = Boolean(row.is_admin) || isOwner;
   const isVerified = Boolean(row.is_verified || isAdmin);
@@ -308,8 +307,12 @@ export const supabaseService = {
       }
     }
 
-    // If no Supabase user found, check locally persisted session
+    // When Supabase Auth is active, require a real verified auth session (never elevate from localStorage alone)
     if (!authUser) {
+      if (isSupabaseConfigured) {
+        this.clearLocallyStoredUser();
+        return null;
+      }
       const cached = this.getLocallyStoredUser();
       if (cached && typeof window !== 'undefined' && window.localStorage.getItem('momicore_stay_signed_in') !== 'false') {
         return cached;
@@ -2133,13 +2136,28 @@ export const supabaseService = {
 
     if (typeof fetch !== 'undefined') {
       try {
-        await fetch('/api/landing/countdown', {
+        let authHeader: Record<string, string> = {};
+        if (isSupabaseConfigured) {
+          const { data } = await supabase.auth.getSession();
+          if (data?.session?.access_token) {
+            authHeader = { Authorization: `Bearer ${data.session.access_token}` };
+          }
+        }
+        const res = await fetch('/api/landing/countdown', {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'MomiCoreOwner',
+            ...authHeader,
+          },
           body: JSON.stringify(nextValue),
         });
-      } catch {
-        // Ignore network errors
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody?.error || 'Owner authentication required to update countdown.');
+        }
+      } catch (err) {
+        throw err instanceof Error ? err : new Error('Failed to update countdown.');
       }
     }
 

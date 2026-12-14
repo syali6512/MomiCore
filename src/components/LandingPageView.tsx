@@ -7,6 +7,7 @@ import { SHOWCASE_PROFILES } from '../data/showcaseProfiles';
 import { AdsterraNativeBanner } from './AdsterraNativeBanner';
 import { VerifiedBadge } from './VerifiedBadge';
 import { downloadImageWithSoftWatermark } from '../utils/watermark';
+import { sanitizeMediaSrc } from '../utils/safeUrl';
 import {
   DEFAULT_LAUNCH_ENDS_AT,
   getUmmAlQuraHijriDate,
@@ -62,6 +63,22 @@ export interface ShowcaseEntryItem {
   createdAt: string;
 }
 
+export interface ShowcaseUserItem {
+  id: string;
+  username: string;
+  name: string;
+  avatar: string;
+  role: string;
+  category: string;
+  bio: string;
+  defaultCover: string;
+  sampleTitle: string;
+  sampleContent: string;
+  isVerified: boolean;
+  isMonetized: boolean;
+  createdAt: string;
+}
+
 interface LandingPageViewProps {
   currentUser: User | null;
   onOpenAuth: () => void;
@@ -108,7 +125,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   const [submitLoading, setSubmitLoading] = useState(false);
   const [submitFeedback, setSubmitFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // 10 Showcase Creators by Separate Niche
+  // Showcase Creators by Separate Niche
+  const [showcaseUsers, setShowcaseUsers] = useState<ShowcaseUserItem[] | null>(null);
   const [showcaseEntries, setShowcaseEntries] = useState<ShowcaseEntryItem[]>([]);
   const [selectedNiche, setSelectedNiche] = useState<string>('ALL');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -124,11 +142,16 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
     }
 
     try {
-      const [scRes, tableRes, joinedRes] = await Promise.all([
+      const [usersRes, scRes, tableRes, joinedRes] = await Promise.all([
+        fetch('/api/landing/showcase-users'),
         fetch('/api/landing/showcase'),
         fetch('/api/landing/creator-monetization-table'),
         fetch('/api/landing/joined-creators'),
       ]);
+      if (usersRes.ok) {
+        const users = await usersRes.json();
+        if (Array.isArray(users)) setShowcaseUsers(users);
+      }
       if (scRes.ok) {
         const items = await scRes.json();
         if (Array.isArray(items)) setShowcaseEntries(items);
@@ -252,21 +275,10 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
         throw new Error(data?.error || 'Could not save your email.');
       }
 
-      // Backup locally & silently attempt remote sync if configured
-      try {
-        const raw = window.localStorage.getItem('momicore_waitlist_backup');
-        const list: Array<{ creatorName?: string; email: string; createdAt: string }> = raw ? JSON.parse(raw) : [];
-        if (!list.some(item => item.email === cleanEmail)) {
-          list.unshift({ creatorName: cleanCreatorName, email: cleanEmail, createdAt: new Date().toISOString() });
-          window.localStorage.setItem('momicore_waitlist_backup', JSON.stringify(list));
-        }
-      } catch {
-        // Ignore storage errors
-      }
       if (isSupabaseConfigured) {
         supabase
           .from('waitlist_emails')
-          .insert({ email: cleanEmail })
+          .insert({ email: cleanEmail, creator_name: cleanCreatorName })
           .then(() => {}, () => {});
       }
 
@@ -363,8 +375,27 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
     }
   };
 
-  // Group showcase entries strictly by separate creator niche (all 10 showcase creators)
-  const nicheSections = SHOWCASE_PROFILES.map(persona => {
+  const activeShowcaseUsers: ShowcaseUserItem[] =
+    showcaseUsers !== null
+      ? showcaseUsers
+      : SHOWCASE_PROFILES.map(p => ({
+          id: p.id,
+          username: p.username,
+          name: p.name,
+          avatar: p.avatar,
+          role: p.role,
+          category: p.category,
+          bio: p.bio,
+          defaultCover: p.defaultCover,
+          sampleTitle: p.sampleTitle,
+          sampleContent: p.sampleContent,
+          isVerified: p.isVerified ?? true,
+          isMonetized: true,
+          createdAt: '2026-12-01T10:00:00.000Z',
+        }));
+
+  // Group showcase entries strictly by separate creator niche
+  const nicheSections = activeShowcaseUsers.map(persona => {
     const entries = showcaseEntries.filter(
       item => item.creatorId === persona.id || item.niche.toLowerCase() === persona.category.toLowerCase()
     );
@@ -382,7 +413,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               title: persona.sampleTitle,
               description: persona.sampleContent,
               imageUrl: persona.defaultCover,
-              createdAt: new Date().toISOString(),
+              createdAt: persona.createdAt || new Date().toISOString(),
             },
           ];
     return { persona, items: itemsToShow };
@@ -624,11 +655,11 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <tbody className="divide-y divide-white/10 text-xs sm:text-sm">
                 {(creatorTableRows.length > 0
                   ? creatorTableRows
-                  : SHOWCASE_PROFILES.map(p => ({
+                  : activeShowcaseUsers.map(p => ({
                       id: p.id,
                       creator: p.name,
-                      status: 'Verified Partner',
-                      monetized: 'Monetized',
+                      status: p.isVerified ? 'Verified Partner' : 'Showcase Creator',
+                      monetized: p.isMonetized ? 'Monetized' : 'Pending Approval',
                     }))
                 ).map(row => {
                   const isApprovedOrVerified =
@@ -673,7 +704,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           <div className="lg:col-span-6">
             <div className="rounded-2xl overflow-hidden border border-[#d99b52]/40 bg-black/40 shadow-2xl">
               <img
-                src="/assets/landing/launch_founder.jpg"
+                src="/assets/aistudio/Meta_AI_AQPn4qrwKDItJQW6OzvNlc9SYdqA9blCRAu3606LPd7trwVRu0dvDSY-G6lecvCCRYXCYU52EJ8EpzaVOP8vB8Lb_20261214_212205_c000b946.jpg"
                 alt="We Launch Tuesday, January 12, 2027 — Watch Everything. Free."
                 className="w-full h-auto max-h-[540px] object-contain mx-auto block"
               />
@@ -683,7 +714,11 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 type="button"
                 disabled={downloadingId === 'img1'}
                 onClick={() =>
-                  void handleSaveOffline('img1', '/assets/landing/launch_founder.jpg', 'momicore-launch-teaser')
+                  void handleSaveOffline(
+                    'img1',
+                    '/assets/aistudio/Meta_AI_AQPn4qrwKDItJQW6OzvNlc9SYdqA9blCRAu3606LPd7trwVRu0dvDSY-G6lecvCCRYXCYU52EJ8EpzaVOP8vB8Lb_20261214_212205_c000b946.jpg',
+                    'momicore-launch-teaser'
+                  )
                 }
                 className="px-3 py-1.5 rounded-lg bg-black/30 hover:bg-black/45 border border-white/10 text-[11px] text-[#dcd0bc] flex items-center gap-1.5 transition"
               >
@@ -1026,9 +1061,9 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   : 'bg-black/30 border-white/15 text-[#dcd0bc] hover:border-[#d99b52]/50'
               }`}
             >
-              All 10 Niches
+              All {activeShowcaseUsers.length} Niches
             </button>
-            {SHOWCASE_PROFILES.map(p => (
+            {activeShowcaseUsers.map(p => (
               <button
                 key={p.id}
                 type="button"
@@ -1055,7 +1090,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
                   <div className="flex items-center gap-3 min-w-0">
                     <img
-                      src={persona.avatar}
+                      src={sanitizeMediaSrc(persona.avatar, MC_LOGO_SRC)}
                       alt={persona.name}
                       referrerPolicy="no-referrer"
                       className="w-12 h-12 rounded-xl object-cover border border-[#d99b52]/50 shrink-0"
@@ -1065,7 +1100,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                         <h3 className="font-display font-bold text-base sm:text-lg text-[#f9eed4] truncate">
                           {persona.name}
                         </h3>
-                        <VerifiedBadge isVerified={true} mode="icon" />
+                        <VerifiedBadge isVerified={persona.isVerified} mode="icon" />
                       </div>
                       <p className="text-xs text-[#cbbba2] truncate">
                         @{persona.username} · {persona.role}
@@ -1080,14 +1115,19 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
 
                 {/* Theatrical Movie-Poster Cards inside this Separate Niche */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {items.map(entry => (
+                  {items.map(entry => {
+                    const safeEntryImg = sanitizeMediaSrc(
+                      entry.imageUrl,
+                      '/assets/aistudio/Meta_AI_AQPn4qrwKDItJQW6OzvNlc9SYdqA9blCRAu3606LPd7trwVRu0dvDSY-G6lecvCCRYXCYU52EJ8EpzaVOP8vB8Lb_20261214_212205_c000b946.jpg'
+                    );
+                    return (
                     <article
                       key={entry.id}
                       className="group rounded-2xl overflow-hidden border border-[#d99b52]/30 bg-black/40 shadow-xl flex flex-col justify-between transition hover:border-[#e5c158]/60"
                     >
                       <div className="relative aspect-[3/4] w-full bg-[#12070c] overflow-hidden">
                         <img
-                          src={entry.imageUrl}
+                          src={safeEntryImg}
                           alt={entry.title}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover transition duration-500 group-hover:scale-[1.03]"
@@ -1117,7 +1157,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                           <button
                             type="button"
                             disabled={downloadingId === entry.id}
-                            onClick={() => void handleSaveOffline(entry.id, entry.imageUrl, entry.title)}
+                            onClick={() => void handleSaveOffline(entry.id, safeEntryImg, entry.title)}
                             className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-[#e5d8c2] flex items-center gap-1 transition"
                           >
                             {downloadingId === entry.id ? (
@@ -1130,7 +1170,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                         </div>
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ))}

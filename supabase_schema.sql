@@ -1578,6 +1578,138 @@ create policy "Admins delete royalty free media"
   on public.royalty_free_media for delete
   using (public.is_admin());
 
+-- ------------------------------------------------------------------------------
+-- 13. WAITLIST EMAILS (PII PROTECTED — ANON INSERT ONLY, ADMIN READ/MANAGE)
+-- ------------------------------------------------------------------------------
+create table if not exists public.waitlist_emails (
+  id uuid primary key default gen_random_uuid(),
+  creator_name text not null default 'MomiCore Creator',
+  email text not null unique check (email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  created_at timestamptz not null default now()
+);
+
+alter table public.waitlist_emails add column if not exists creator_name text not null default 'MomiCore Creator';
+alter table public.waitlist_emails enable row level security;
+
+drop policy if exists "Anyone can join waitlist" on public.waitlist_emails;
+create policy "Anyone can join waitlist"
+  on public.waitlist_emails for insert
+  to anon, authenticated
+  with check (char_length(trim(email)) >= 5 and email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+drop policy if exists "Admins read waitlist emails" on public.waitlist_emails;
+create policy "Admins read waitlist emails"
+  on public.waitlist_emails for select
+  using (public.is_admin());
+
+drop policy if exists "Admins update waitlist emails" on public.waitlist_emails;
+create policy "Admins update waitlist emails"
+  on public.waitlist_emails for update
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "Admins delete waitlist emails" on public.waitlist_emails;
+create policy "Admins delete waitlist emails"
+  on public.waitlist_emails for delete
+  using (public.is_admin());
+
+-- ------------------------------------------------------------------------------
+-- 14. CREATOR VIDEO SUBMISSIONS (PII PROTECTED — ANON INSERT ONLY, ADMIN REVIEW)
+-- ------------------------------------------------------------------------------
+create table if not exists public.video_submissions (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(trim(name)) > 0),
+  email text not null check (email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  video_link text not null check (video_link ~* '^https?://.+'),
+  niche text not null default 'General',
+  status text not null default 'pending' check (status in ('pending', 'reviewed', 'approved')),
+  created_at timestamptz not null default now()
+);
+
+alter table public.video_submissions enable row level security;
+
+drop policy if exists "Anyone can submit video link as pending" on public.video_submissions;
+create policy "Anyone can submit video link as pending"
+  on public.video_submissions for insert
+  to anon, authenticated
+  with check (
+    status = 'pending'
+    and char_length(trim(name)) > 0
+    and email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    and video_link ~* '^https?://.+'
+  );
+
+drop policy if exists "Admins read video submissions" on public.video_submissions;
+create policy "Admins read video submissions"
+  on public.video_submissions for select
+  using (public.is_admin());
+
+drop policy if exists "Admins update video submissions" on public.video_submissions;
+create policy "Admins update video submissions"
+  on public.video_submissions for update
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "Admins delete video submissions" on public.video_submissions;
+create policy "Admins delete video submissions"
+  on public.video_submissions for delete
+  using (public.is_admin());
+
+-- ------------------------------------------------------------------------------
+-- 15. LANDING SHOWCASE USERS (PUBLIC READ, ADMIN/OWNER WRITE)
+-- ------------------------------------------------------------------------------
+create table if not exists public.landing_showcase_users (
+  id text primary key,
+  username text not null,
+  name text not null,
+  avatar text not null default '',
+  role text not null default 'Original Creator',
+  category text not null,
+  bio text not null default '',
+  default_cover text not null default '',
+  sample_title text not null default '',
+  sample_content text not null default '',
+  is_verified boolean not null default true,
+  is_monetized boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+alter table public.landing_showcase_users enable row level security;
+
+drop policy if exists "Public read landing showcase users" on public.landing_showcase_users;
+create policy "Public read landing showcase users"
+  on public.landing_showcase_users for select
+  using (true);
+
+drop policy if exists "Admins manage landing showcase users" on public.landing_showcase_users;
+create policy "Admins manage landing showcase users"
+  on public.landing_showcase_users for all
+  using (public.is_admin())
+  with check (public.is_admin());
+
+-- ------------------------------------------------------------------------------
+-- 16. VERIFY & MONETIZED CREATOR DIRECTORY (PUBLIC READ, ADMIN/OWNER WRITE)
+-- ------------------------------------------------------------------------------
+create table if not exists public.landing_creator_directory (
+  id text primary key,
+  creator text not null,
+  status text not null default 'Verified Partner',
+  monetized text not null default 'Monetized',
+  created_at timestamptz not null default now()
+);
+
+alter table public.landing_creator_directory enable row level security;
+
+drop policy if exists "Public read creator directory" on public.landing_creator_directory;
+create policy "Public read creator directory"
+  on public.landing_creator_directory for select
+  using (true);
+
+drop policy if exists "Admins manage creator directory" on public.landing_creator_directory;
+create policy "Admins manage creator directory"
+  on public.landing_creator_directory for all
+  using (public.is_admin())
+  with check (public.is_admin());
+
 -- Refresh PostgREST API schema cache immediately
 notify pgrst, 'reload schema';
-

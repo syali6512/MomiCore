@@ -184,7 +184,8 @@ export function extractWatermarkedVideoPoster(file: File): Promise<{
       canvas.width = Math.min(width, 1280);
       canvas.height = Math.round((canvas.width / width) * height);
       const ctx = canvas.getContext('2d');
-      let posterDataUrl = '/assets/landing/launch_founder.jpg';
+      let posterDataUrl =
+        '/assets/aistudio/Meta_AI_AQPn4qrwKDItJQW6OzvNlc9SYdqA9blCRAu3606LPd7trwVRu0dvDSY-G6lecvCCRYXCYU52EJ8EpzaVOP8vB8Lb_20261214_212205_c000b946.jpg';
       if (ctx) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         posterDataUrl = canvas.toDataURL('image/jpeg', 0.88);

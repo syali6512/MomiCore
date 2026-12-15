@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { User } from '../types';
 import { supabaseService, isOwnerEmail } from '../services/supabaseService';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   X,
   Lock,
@@ -17,10 +17,20 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onLoginSuccess: (user: User) => void;
+  allowPublicCreatorAuth?: boolean;
+  customSubtitle?: string;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSuccess }) => {
-  const [mode, setMode] = useState<'signin' | 'forgot'>('signin');
+export const AuthModal: React.FC<AuthModalProps> = ({
+  isOpen,
+  onClose,
+  onLoginSuccess,
+  allowPublicCreatorAuth = false,
+  customSubtitle,
+}) => {
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
+  const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
@@ -29,6 +39,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   const [infoMsg, setInfoMsg] = useState('');
 
   if (!isOpen) return null;
+
+  const activeMode = !allowPublicCreatorAuth && mode === 'signup' ? 'signin' : mode;
 
   const resetMessages = () => {
     setErrorMsg('');
@@ -47,34 +59,63 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     e.preventDefault();
     resetMessages();
 
-    if (!isOwnerEmail(email)) {
+    if (!allowPublicCreatorAuth && !isOwnerEmail(email)) {
       setErrorMsg('Access restricted strictly to the MomiCore Founder & Owner account.');
       return;
     }
 
-    if (!isSupabaseConfigured) {
+    if (!isSupabaseConfigured && !allowPublicCreatorAuth) {
       setErrorMsg('Authentication service is not configured yet.');
       return;
     }
 
     setLoading(true);
     try {
-      if (mode === 'forgot') {
+      if (activeMode === 'forgot') {
         await supabaseService.resetPassword(email.trim());
         setInfoMsg(`Password reset instructions sent to ${email.trim()}. Check your inbox.`);
         return;
       }
 
       persistStaySignedIn();
+
+      if (activeMode === 'signup') {
+        const cleanName = name.trim() || email.split('@')[0] || 'Creator';
+        const cleanUser =
+          username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
+          cleanName.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+        const createdUser = await supabaseService.signUp(
+          email.trim(),
+          password,
+          cleanUser,
+          cleanName
+        );
+        if (isSupabaseConfigured) {
+          const { data: sessionData } = await supabase.auth.getSession();
+          if (!sessionData?.session?.access_token) {
+            setInfoMsg('Account created! Please check your email inbox to confirm your email, then Sign In.');
+            setMode('signin');
+            return;
+          }
+        }
+        onLoginSuccess(createdUser);
+        onClose();
+        return;
+      }
+
       const user = await supabaseService.signIn(email.trim(), password);
       onLoginSuccess(user);
       onClose();
     } catch (err: any) {
       const msg = String(err?.message || '');
       if (/invalid login credentials/i.test(msg)) {
-        setErrorMsg('Invalid owner email or password.');
+        setErrorMsg(
+          allowPublicCreatorAuth
+            ? 'Invalid email or password. Try again or create an account.'
+            : 'Invalid owner email or password.'
+        );
       } else {
-        setErrorMsg(msg || 'Sign-in failed. Please check your credentials.');
+        setErrorMsg(msg || 'Authentication failed. Please check your details.');
       }
     } finally {
       setLoading(false);
@@ -87,7 +128,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
         <button
           onClick={onClose}
           aria-label="Close sign in dialog"
-          className="absolute top-4 right-4 w-9 h-9 rounded-xl bg-black/35 border border-white/15 flex items-center justify-center text-[#e5d8c2] hover:bg-white/10 transition"
+          className="absolute top-4 right-4 w-10 h-10 rounded-xl bg-black/35 border border-white/15 flex items-center justify-center text-[#e5d8c2] hover:bg-white/10 transition"
         >
           <X className="w-4 h-4" />
         </button>
@@ -99,14 +140,56 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             className="w-16 h-16 rounded-2xl object-cover border border-[#e5c158]/60 shadow-xl mx-auto mb-3"
           />
           <h2 className="font-display text-2xl font-bold tracking-wide text-[#f9eed4]">
-            {mode === 'forgot' ? 'Reset Owner Password' : 'Owner Studio Access'}
+            {activeMode === 'forgot'
+              ? 'Reset Password'
+              : activeMode === 'signup'
+              ? 'Create Creator Account'
+              : allowPublicCreatorAuth
+              ? 'Sign In to Upload'
+              : 'Owner Studio Access'}
           </h2>
           <p className="text-xs text-[#cbbba2] mt-1">
-            {mode === 'forgot'
-              ? 'Enter your owner email to receive a password reset link.'
-              : 'Sign in with your MomiCore owner account credentials.'}
+            {activeMode === 'forgot'
+              ? 'Enter your email to receive a password reset link.'
+              : customSubtitle ||
+                (allowPublicCreatorAuth
+                  ? 'Sign in or create an account to upload Shorts and customize your creator profile.'
+                  : 'Sign in with your MomiCore owner account credentials.')}
           </p>
         </div>
+
+        {allowPublicCreatorAuth && activeMode !== 'forgot' && (
+          <div className="grid grid-cols-2 gap-1.5 p-1 mb-5 rounded-xl bg-black/40 border border-[#d99b52]/25">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signin');
+                resetMessages();
+              }}
+              className={`min-h-[40px] rounded-lg text-xs font-bold transition ${
+                activeMode === 'signin'
+                  ? 'bg-gradient-to-r from-[#8b1738] to-[#c98b40] text-white shadow'
+                  : 'text-[#cbbba2] hover:text-white'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signup');
+                resetMessages();
+              }}
+              className={`min-h-[40px] rounded-lg text-xs font-bold transition ${
+                activeMode === 'signup'
+                  ? 'bg-gradient-to-r from-[#8b1738] to-[#c98b40] text-white shadow'
+                  : 'text-[#cbbba2] hover:text-white'
+              }`}
+            >
+              Create Account
+            </button>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="mb-4 p-3 bg-rose-500/15 border border-rose-400/40 rounded-xl flex items-start gap-2.5 text-rose-300 text-xs">
@@ -123,6 +206,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {activeMode === 'signup' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Creator Name</label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  placeholder="Your name"
+                  className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Username</label>
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={e => setUsername(e.target.value)}
+                  placeholder="creator_handle"
+                  className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                />
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Email Address</label>
             <div className="relative">
@@ -133,26 +243,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
                 autoComplete="email"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
-                placeholder="owner@email.com"
+                placeholder={allowPublicCreatorAuth ? 'creator@email.com' : 'owner@email.com'}
                 className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
               />
             </div>
           </div>
 
-          {mode !== 'forgot' && (
+          {activeMode !== 'forgot' && (
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="block text-xs font-medium text-[#dfd2bc]">Password</label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('forgot');
-                    resetMessages();
-                  }}
-                  className="text-[11px] text-[#f0cf7b] hover:underline"
-                >
-                  Forgot password?
-                </button>
+                {activeMode === 'signin' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('forgot');
+                      resetMessages();
+                    }}
+                    className="text-[11px] text-[#f0cf7b] hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                )}
               </div>
               <div className="relative">
                 <Lock className="absolute left-3.5 top-3 w-4 h-4 text-[#d99b52]" />
@@ -169,7 +281,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             </div>
           )}
 
-          {mode !== 'forgot' && (
+          {activeMode !== 'forgot' && (
             <label className="flex items-center gap-2 cursor-pointer select-none pt-1">
               <input
                 type="checkbox"
@@ -190,11 +302,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
             className="w-full min-h-[44px] py-3 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 text-white font-bold flex items-center justify-center gap-2 text-xs tracking-wide shadow-lg disabled:opacity-50 transition"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
-            <span>{mode === 'forgot' ? 'Send Reset Link' : 'Sign In'}</span>
+            <span>
+              {activeMode === 'forgot'
+                ? 'Send Reset Link'
+                : activeMode === 'signup'
+                ? 'Create Account & Continue'
+                : 'Sign In'}
+            </span>
           </button>
         </form>
 
-        {mode === 'forgot' && (
+        {activeMode === 'forgot' && (
           <div className="mt-5 text-center text-xs">
             <button
               type="button"

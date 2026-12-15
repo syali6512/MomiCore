@@ -1,13 +1,13 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { AppCountdown, User } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { useRealtimeVisitors, formatDurationCompact } from '../lib/visitorTracker';
+import { useRealtimeVisitors, formatDurationCompact, getOrCreateVisitorId } from '../lib/visitorTracker';
 import { SHOWCASE_PROFILES } from '../data/showcaseProfiles';
 import { AdsterraNativeBanner } from './AdsterraNativeBanner';
 import { VerifiedBadge } from './VerifiedBadge';
 import { downloadImageWithSoftWatermark } from '../utils/watermark';
-import { sanitizeMediaSrc } from '../utils/safeUrl';
+import { sanitizeMediaSrc, sanitizeHttpUrl } from '../utils/safeUrl';
 import {
   DEFAULT_LAUNCH_ENDS_AT,
   getUmmAlQuraHijriDate,
@@ -32,6 +32,8 @@ import {
   Mail,
   User as UserIcon,
   Layers,
+  ExternalLink,
+  Play,
 } from 'lucide-react';
 
 export interface CreatorMonetizationRow {
@@ -83,6 +85,7 @@ interface LandingPageViewProps {
   currentUser: User | null;
   onOpenAuth: () => void;
   onLogout: () => void;
+  onOpenShorts?: () => void;
   isOwnerPreview?: boolean;
   onExitOwnerPreview?: () => void;
 }
@@ -90,10 +93,34 @@ interface LandingPageViewProps {
 const MC_LOGO_SRC =
   '/assets/aistudio/Meta_AI_932420184_2105717323451916_8593487535929690423_n_20261206_021407_87dfc2b2.webp';
 
+interface TrackableAnalyticsEvent {
+  eventType: 'impression' | 'post_open' | 'save_offline' | 'link_click' | 'niche_view';
+  postId?: string;
+  creatorId?: string;
+  niche?: string;
+  title?: string;
+}
+
+async function sendAnalyticsEvents(events: TrackableAnalyticsEvent[]): Promise<void> {
+  if (events.length === 0) return;
+  try {
+    const visitorId = getOrCreateVisitorId();
+    await fetch('/api/analytics/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visitorId, events }),
+      keepalive: true,
+    });
+  } catch {
+    // Non-blocking analytics beacon
+  }
+}
+
 export const LandingPageView: React.FC<LandingPageViewProps> = ({
   currentUser,
   onOpenAuth,
   onLogout,
+  onOpenShorts,
   isOwnerPreview = false,
   onExitOwnerPreview,
 }) => {
@@ -129,7 +156,13 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   const [showcaseUsers, setShowcaseUsers] = useState<ShowcaseUserItem[] | null>(null);
   const [showcaseEntries, setShowcaseEntries] = useState<ShowcaseEntryItem[]>([]);
   const [selectedNiche, setSelectedNiche] = useState<string>('ALL');
+  const [selectedPoster, setSelectedPoster] = useState<ShowcaseEntryItem | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const showcaseSectionRef = useRef<HTMLElement | null>(null);
+  const seenPostImpressionsRef = useRef<Set<string>>(new Set());
+  const pendingImpressionsRef = useRef<Map<string, TrackableAnalyticsEvent>>(new Map());
+  const impressionFlushTimerRef = useRef<number | null>(null);
 
   const { stats, visitDurationSeconds } = useRealtimeVisitors();
 
@@ -365,13 +398,49 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
     }
   };
 
-  const handleSaveOffline = async (id: string, url: string, title: string) => {
+  const handleSaveOffline = async (
+    id: string,
+    url: string,
+    title: string,
+    trackMeta?: Omit<TrackableAnalyticsEvent, 'eventType'>
+  ) => {
     setDownloadingId(id);
     try {
       const safeName = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'momicore';
       await downloadImageWithSoftWatermark(url, `${safeName}-momicore.jpg`);
+      if (trackMeta?.postId) {
+        void sendAnalyticsEvents([{ eventType: 'save_offline', ...trackMeta }]);
+      }
     } finally {
       setDownloadingId(null);
+    }
+  };
+
+  const handleOpenPoster = (entry: ShowcaseEntryItem) => {
+    setSelectedPoster(entry);
+    void sendAnalyticsEvents([
+      {
+        eventType: 'post_open',
+        postId: entry.id,
+        creatorId: entry.creatorId,
+        niche: entry.niche,
+        title: entry.title,
+      },
+    ]);
+  };
+
+  const handleSelectNiche = (nicheName: string) => {
+    setSelectedNiche(nicheName);
+    if (nicheName !== 'ALL') {
+      const matchedPersona = (showcaseUsers ?? []).find(u => u.category === nicheName);
+      void sendAnalyticsEvents([
+        {
+          eventType: 'niche_view',
+          creatorId: matchedPersona?.id,
+          niche: nicheName,
+          title: nicheName,
+        },
+      ]);
     }
   };
 
@@ -424,8 +493,73 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
       ? nicheSections
       : nicheSections.filter(sec => sec.persona.category === selectedNiche);
 
+  // Real viewport impression tracking for showcase posts via IntersectionObserver
+  useEffect(() => {
+    const rootEl = showcaseSectionRef.current;
+    if (!rootEl || typeof IntersectionObserver === 'undefined') return;
+
+    const flushImpressions = () => {
+      impressionFlushTimerRef.current = null;
+      if (pendingImpressionsRef.current.size === 0) return;
+      const batch = Array.from(pendingImpressionsRef.current.values());
+      pendingImpressionsRef.current.clear();
+      void sendAnalyticsEvents(batch);
+    };
+
+    const observer = new IntersectionObserver(
+      entries => {
+        let added = false;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const el = entry.target as HTMLElement;
+          const postId = el.dataset.trackPostId;
+          if (!postId || seenPostImpressionsRef.current.has(postId)) continue;
+          seenPostImpressionsRef.current.add(postId);
+          pendingImpressionsRef.current.set(postId, {
+            eventType: 'impression',
+            postId,
+            creatorId: el.dataset.trackCreatorId || undefined,
+            niche: el.dataset.trackNiche || undefined,
+            title: el.dataset.trackTitle || undefined,
+          });
+          added = true;
+        }
+        if (added && impressionFlushTimerRef.current === null) {
+          impressionFlushTimerRef.current = window.setTimeout(flushImpressions, 450);
+        }
+      },
+      { threshold: 0.35 }
+    );
+
+    const cards = rootEl.querySelectorAll<HTMLElement>('[data-track-post-id]');
+    cards.forEach(card => observer.observe(card));
+
+    return () => {
+      observer.disconnect();
+      if (impressionFlushTimerRef.current !== null) {
+        window.clearTimeout(impressionFlushTimerRef.current);
+        impressionFlushTimerRef.current = null;
+      }
+      if (pendingImpressionsRef.current.size > 0) {
+        const remaining = Array.from(pendingImpressionsRef.current.values());
+        pendingImpressionsRef.current.clear();
+        void sendAnalyticsEvents(remaining);
+      }
+    };
+  }, [selectedNiche, showcaseEntries, showcaseUsers]);
+
+  // Close poster preview modal with Escape key
+  useEffect(() => {
+    if (!selectedPoster) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedPoster(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedPoster]);
+
   return (
-    <div className="min-h-[100dvh] w-full bg-[linear-gradient(155deg,#2b0612_0%,#111918_45%,#052b21_100%)] text-[#faf5ea]">
+    <div className="min-h-[100dvh] w-full pb-16 bg-[linear-gradient(155deg,#2b0612_0%,#111918_45%,#052b21_100%)] text-[#faf5ea]">
       {/* Subtle Ambient Aura */}
       <div
         aria-hidden="true"
@@ -604,6 +738,21 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenShorts) {
+                    onOpenShorts();
+                  } else {
+                    window.location.href = '/shorts';
+                  }
+                }}
+                className="min-h-[46px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#d99b52] to-[#f0cf7b] hover:brightness-110 text-[#1d050c] text-sm font-extrabold tracking-wide shadow-lg transition flex items-center gap-2"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Watch Shorts</span>
+              </button>
+
               <a
                 href="#join-waitlist"
                 className="min-h-[46px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#8b1738] via-[#a31d43] to-[#c98b40] border border-[#f0cf7b]/50 text-white text-sm font-bold tracking-wide shadow-lg hover:brightness-110 transition flex items-center gap-2"
@@ -1042,7 +1191,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
         </section>
 
         {/* 7. SHOWCASE: 10 SHOWCASE USERS — EACH NICHE KEPT COMPLETELY SEPARATE (IMAGES ONLY, NO VIDEO SECTION) */}
-        <section className="space-y-6">
+        <section ref={showcaseSectionRef} className="space-y-6">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#d99b52]/25 pb-5">
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#f9eed4] flex items-center gap-2.5">
               <Layers className="w-5 h-5 text-[#e5c158]" />
@@ -1054,7 +1203,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           <div className="flex items-center gap-2 overflow-x-auto pb-2">
             <button
               type="button"
-              onClick={() => setSelectedNiche('ALL')}
+              onClick={() => handleSelectNiche('ALL')}
               className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition border ${
                 selectedNiche === 'ALL'
                   ? 'bg-gradient-to-r from-[#8b1738] to-[#c98b40] border-[#f0cf7b]/60 text-white shadow'
@@ -1067,7 +1216,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <button
                 key={p.id}
                 type="button"
-                onClick={() => setSelectedNiche(p.category)}
+                onClick={() => handleSelectNiche(p.category)}
                 className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition border ${
                   selectedNiche === p.category
                     ? 'bg-emerald-800/90 border-emerald-400/60 text-white shadow'
@@ -1123,7 +1272,12 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                     return (
                     <article
                       key={entry.id}
-                      className="group rounded-2xl overflow-hidden border border-[#d99b52]/30 bg-black/40 shadow-xl flex flex-col justify-between transition hover:border-[#e5c158]/60"
+                      data-track-post-id={entry.id}
+                      data-track-creator-id={entry.creatorId}
+                      data-track-niche={entry.niche}
+                      data-track-title={entry.title}
+                      onClick={() => handleOpenPoster(entry)}
+                      className="group cursor-pointer rounded-2xl overflow-hidden border border-[#d99b52]/30 bg-black/40 shadow-xl flex flex-col justify-between transition hover:border-[#e5c158]/60"
                     >
                       <div className="relative aspect-[3/4] w-full bg-[#12070c] overflow-hidden">
                         <img
@@ -1157,7 +1311,15 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                           <button
                             type="button"
                             disabled={downloadingId === entry.id}
-                            onClick={() => void handleSaveOffline(entry.id, safeEntryImg, entry.title)}
+                            onClick={e => {
+                              e.stopPropagation();
+                              void handleSaveOffline(entry.id, safeEntryImg, entry.title, {
+                                postId: entry.id,
+                                creatorId: entry.creatorId,
+                                niche: entry.niche,
+                                title: entry.title,
+                              });
+                            }}
                             className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-[#e5d8c2] flex items-center gap-1 transition"
                           >
                             {downloadingId === entry.id ? (
@@ -1307,6 +1469,130 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Poster Preview Lightbox Modal */}
+      {selectedPoster && (() => {
+        const posterImg = sanitizeMediaSrc(
+          selectedPoster.imageUrl,
+          '/assets/aistudio/Meta_AI_AQPn4qrwKDItJQW6OzvNlc9SYdqA9blCRAu3606LPd7trwVRu0dvDSY-G6lecvCCRYXCYU52EJ8EpzaVOP8vB8Lb_20261214_212205_c000b946.jpg'
+        );
+        const safeVideoHref = sanitizeHttpUrl(selectedPoster.videoLink);
+        const matchedPersona = activeShowcaseUsers.find(u => u.id === selectedPoster.creatorId);
+        return (
+          <div
+            onClick={() => setSelectedPoster(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedPoster.title}
+          >
+            <div
+              onClick={e => e.stopPropagation()}
+              className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-3xl border border-[#d99b52]/50 bg-[linear-gradient(155deg,#2a0813,#0a261e)] p-5 sm:p-6 shadow-2xl grid grid-cols-1 md:grid-cols-12 gap-5"
+            >
+              <div className="md:col-span-6 rounded-2xl overflow-hidden border border-[#d99b52]/35 bg-black/50 flex items-center justify-center">
+                <img
+                  src={posterImg}
+                  alt={selectedPoster.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-auto max-h-[65dvh] object-contain block"
+                />
+              </div>
+
+              <div className="md:col-span-6 flex flex-col justify-between gap-4">
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={sanitizeMediaSrc(selectedPoster.creatorAvatar, MC_LOGO_SRC)}
+                        alt={selectedPoster.creatorName}
+                        referrerPolicy="no-referrer"
+                        className="w-10 h-10 rounded-xl object-cover border border-[#d99b52]/50 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-display font-bold text-sm text-[#f9eed4] truncate">
+                            {selectedPoster.creatorName}
+                          </span>
+                          <VerifiedBadge isVerified={matchedPersona?.isVerified ?? true} mode="icon" />
+                        </div>
+                        <p className="text-[11px] text-[#cbbba2] truncate">
+                          @{selectedPoster.creatorUsername} · {selectedPoster.niche}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPoster(null)}
+                      aria-label="Close preview"
+                      className="w-8 h-8 rounded-xl bg-black/40 border border-white/15 flex items-center justify-center text-[#e5d8c2] hover:bg-white/10 shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <h3 className="font-display text-xl font-bold text-[#f9eed4] leading-snug">
+                    {selectedPoster.title}
+                  </h3>
+
+                  {selectedPoster.description && (
+                    <p className="text-xs sm:text-sm text-[#dcd0bc] leading-relaxed">
+                      {selectedPoster.description}
+                    </p>
+                  )}
+                </div>
+
+                <div className="pt-4 border-t border-white/10 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={downloadingId === selectedPoster.id}
+                    onClick={() =>
+                      void handleSaveOffline(selectedPoster.id, posterImg, selectedPoster.title, {
+                        postId: selectedPoster.id,
+                        creatorId: selectedPoster.creatorId,
+                        niche: selectedPoster.niche,
+                        title: selectedPoster.title,
+                      })
+                    }
+                    className="flex-1 min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition"
+                  >
+                    {downloadingId === selectedPoster.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                    <span>Save Offline</span>
+                  </button>
+
+                  {safeVideoHref && (
+                    <a
+                      href={safeVideoHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        void sendAnalyticsEvents([
+                          {
+                            eventType: 'link_click',
+                            postId: selectedPoster.id,
+                            creatorId: selectedPoster.creatorId,
+                            niche: selectedPoster.niche,
+                            title: selectedPoster.title,
+                          },
+                        ])
+                      }
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 border border-emerald-400/45 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Watch Reference</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

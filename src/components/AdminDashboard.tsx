@@ -6,6 +6,7 @@ import { SHOWCASE_PROFILES, ShowcasePersona } from '../data/showcaseProfiles';
 import { VerifiedBadge } from './VerifiedBadge';
 import { CountdownBanner } from './CountdownBanner';
 import { LiveVisitorsWidget } from './LiveVisitorsWidget';
+import { CreatorAnalyticsPanel } from './CreatorAnalyticsPanel';
 import {
   ShieldAlert,
   CheckCircle,
@@ -30,6 +31,7 @@ import {
   Trash2,
   Timer,
   FileText,
+  BarChart3,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -38,7 +40,7 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onRefresh }) => {
-  const [adminTab, setAdminTab] = useState<'audit_log' | 'visitors' | 'deposits' | 'credits' | 'videos' | 'notes' | 'countdown' | 'users' | 'showcase'>('audit_log');
+  const [adminTab, setAdminTab] = useState<'audit_log' | 'visitors' | 'analytics' | 'deposits' | 'credits' | 'videos' | 'notes' | 'countdown' | 'users' | 'showcase'>('audit_log');
   const [seedingAll, setSeedingAll] = useState(false);
   const [bulkInserting, setBulkInserting] = useState(false);
   const [longVideos, setLongVideos] = useState<LongVideo[]>([]);
@@ -417,6 +419,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
       <div className="flex items-center gap-2 border-b momi-border pb-3 overflow-x-auto max-w-full">
         {[
           { id: 'audit_log', label: `Audit Ledger (${transactions.length})`, icon: History },
+          { id: 'analytics', label: 'Creator Analytics', icon: BarChart3 },
           { id: 'visitors', label: 'Daily Visitors', icon: Users },
           { id: 'countdown', label: 'Countdown', icon: Timer },
           { id: 'notes', label: `Posts (${allNotes.length})`, icon: FileText },
@@ -446,6 +449,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
         </div>
       ) : (
         <>
+          {adminTab === 'analytics' && <CreatorAnalyticsPanel />}
+
           {adminTab === 'visitors' && (
             <div className="momi-hero rounded-2xl p-4 sm:p-6 border momi-border">
               <LiveVisitorsWidget variant="panel" />

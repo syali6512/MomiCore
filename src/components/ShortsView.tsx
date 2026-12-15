@@ -1,0 +1,1549 @@
+import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { User } from '../types';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabaseService, isOwnerEmail } from '../services/supabaseService';
+import { getOrCreateVisitorId } from '../lib/visitorTracker';
+import { sanitizeMediaSrc } from '../utils/safeUrl';
+import { VerifiedBadge } from './VerifiedBadge';
+import {
+  ArrowLeft,
+  Heart,
+  Volume2,
+  VolumeX,
+  Plus,
+  Play,
+  Film,
+  Image as ImageIcon,
+  X,
+  UploadCloud,
+  Loader2,
+  ChevronUp,
+  ChevronDown,
+  Edit3,
+  Camera,
+  CheckCircle2,
+  AlertCircle,
+  User as UserIcon,
+  Clock,
+} from 'lucide-react';
+
+export interface ShortsProfile {
+  id: string;
+  userId: string;
+  username: string;
+  name: string;
+  avatar: string;
+  coverUrl: string;
+  category: string;
+  bio: string;
+  isVerified: boolean;
+  updatedAt?: string;
+}
+
+export interface ShortItem {
+  id: string;
+  userId: string;
+  profileId: string;
+  mediaType: 'video' | 'image';
+  mediaUrl: string;
+  thumbnailUrl?: string;
+  caption: string;
+  category: string;
+  durationSeconds: number;
+  likesCount: number;
+  isLiked?: boolean;
+  createdAt: string;
+  author: ShortsProfile;
+}
+
+export interface ShortsLongVideoItem {
+  id: string;
+  userId: string;
+  profileId: string;
+  title: string;
+  caption: string;
+  category: string;
+  videoUrl: string;
+  thumbnailUrl: string;
+  durationSeconds: number;
+  likesCount: number;
+  createdAt: string;
+  author: ShortsProfile;
+}
+
+interface ShortsViewProps {
+  currentUser: User | null;
+  onRequireAuth: () => void;
+  onBackToLanding: () => void;
+  onUpdateUser?: (user: User) => void;
+  openUploadNonce?: number;
+  openProfileNonce?: number;
+  closeProfileNonce?: number;
+  onProfileVisibilityChange?: (isOpen: boolean) => void;
+}
+
+const PRESET_CATEGORIES = [
+  'Movies & Cinema',
+  'Drama Series',
+  'Fashion & Atelier',
+  'Music & Audio',
+  'Learning Courses',
+  'Culinary Arts',
+  'Tech & Engineering',
+  'Architecture & Design',
+  'Travel & Documentaries',
+  'General',
+];
+
+function formatDurationMMSS(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+async function inspectMobileMediaFile(file: File): Promise<{
+  mediaType: 'image' | 'video';
+  durationSeconds: number;
+  thumbnailBlob: Blob | null;
+  previewUrl: string;
+}> {
+  const previewUrl = URL.createObjectURL(file);
+
+  if (file.type.startsWith('image/')) {
+    return {
+      mediaType: 'image',
+      durationSeconds: 0,
+      thumbnailBlob: null,
+      previewUrl,
+    };
+  }
+
+  return await new Promise((resolve, reject) => {
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+    video.src = previewUrl;
+
+    let settled = false;
+    const finish = (duration: number, thumbnailBlob: Blob | null) => {
+      if (settled) return;
+      settled = true;
+      resolve({
+        mediaType: 'video',
+        durationSeconds: Math.max(1, Math.round(Number.isFinite(duration) ? duration : 0)),
+        thumbnailBlob,
+        previewUrl,
+      });
+    };
+
+    const timeout = window.setTimeout(() => {
+      finish(video.duration || 10, null);
+    }, 8000);
+
+    video.onloadedmetadata = () => {
+      const dur = Number.isFinite(video.duration) ? video.duration : 0;
+      const seekTime = Math.min(0.8, Math.max(0.1, dur / 4));
+      try {
+        video.currentTime = seekTime;
+      } catch {
+        window.clearTimeout(timeout);
+        finish(dur, null);
+      }
+    };
+
+    video.onseeked = () => {
+      window.clearTimeout(timeout);
+      const dur = Number.isFinite(video.duration) ? video.duration : 0;
+      try {
+        const w = Math.min(540, video.videoWidth || 360);
+        const h = Math.round(w * ((video.videoHeight || 640) / Math.max(1, video.videoWidth || 360)));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, w, h);
+          canvas.toBlob(
+            blob => finish(dur, blob),
+            'image/jpeg',
+            0.78
+          );
+          return;
+        }
+      } catch {
+        // Fallback without canvas thumbnail
+      }
+      finish(dur, null);
+    };
+
+    video.onerror = () => {
+      window.clearTimeout(timeout);
+      URL.revokeObjectURL(previewUrl);
+      reject(new Error('Could not read this video on your device. Please try an MP4 or WebM file.'));
+    };
+  });
+}
+
+async function getValidAccessToken(): Promise<string | null> {
+  if (!isSupabaseConfigured) return null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token || null;
+  } catch {
+    return null;
+  }
+}
+
+async function uploadBinaryToShortsServer(
+  blobOrFile: Blob,
+  mimeType: string,
+  accessToken: string
+): Promise<{ mediaUrl: string; mediaType: 'image' | 'video' }> {
+  const res = await fetch('/api/shorts/upload-media', {
+    method: 'POST',
+    headers: {
+      'Content-Type': mimeType || 'application/octet-stream',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: blobOrFile,
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload?.error || 'Failed to upload media file.');
+  }
+  return {
+    mediaUrl: payload.mediaUrl,
+    mediaType: payload.mediaType,
+  };
+}
+
+export const ShortsView: React.FC<ShortsViewProps> = ({
+  currentUser,
+  onRequireAuth,
+  onBackToLanding,
+  onUpdateUser,
+  openUploadNonce = 0,
+  openProfileNonce = 0,
+  closeProfileNonce = 0,
+  onProfileVisibilityChange,
+}) => {
+  const [shorts, setShorts] = useState<ShortItem[]>([]);
+  const [loadingFeed, setLoadingFeed] = useState(true);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isMuted, setIsMuted] = useState(true);
+  const [pausedIds, setPausedIds] = useState<Record<string, boolean>>({});
+  const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+
+  // Upload state
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [pendingUploadAfterLogin, setPendingUploadAfterLogin] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [filePreviewUrl, setFilePreviewUrl] = useState('');
+  const [detectedMediaType, setDetectedMediaType] = useState<'image' | 'video' | null>(null);
+  const [detectedDuration, setDetectedDuration] = useState(0);
+  const [thumbnailBlob, setThumbnailBlob] = useState<Blob | null>(null);
+  const [inspectingFile, setInspectingFile] = useState(false);
+  const [caption, setCaption] = useState('');
+  const [titleInput, setTitleInput] = useState('');
+  const [category, setCategory] = useState('Movies & Cinema');
+  const [customCategory, setCustomCategory] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+
+  // Profile overlay & Edit modal state
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [activeProfile, setActiveProfile] = useState<ShortsProfile | null>(null);
+  const [profileShorts, setProfileShorts] = useState<ShortItem[]>([]);
+  const [profileLongVideos, setProfileLongVideos] = useState<ShortsLongVideoItem[]>([]);
+  const [profileTab, setProfileTab] = useState<'shorts' | 'long'>('shorts');
+  const [playingLongVideo, setPlayingLongVideo] = useState<ShortsLongVideoItem | null>(null);
+
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editCategory, setEditCategory] = useState('');
+  const [editBio, setEditBio] = useState('');
+  const [editAvatarPreview, setEditAvatarPreview] = useState('');
+  const [editAvatarFile, setEditAvatarFile] = useState<File | null>(null);
+  const [editCoverPreview, setEditCoverPreview] = useState('');
+  const [editCoverFile, setEditCoverFile] = useState<File | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [editError, setEditError] = useState('');
+
+  const feedContainerRef = useRef<HTMLDivElement | null>(null);
+  const slideRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const visitorIdRef = useRef<string>(getOrCreateVisitorId());
+
+  const showToast = useCallback((type: 'success' | 'info' | 'error', text: string) => {
+    setToastMsg({ type, text });
+    window.setTimeout(() => {
+      setToastMsg(prev => (prev?.text === text ? null : prev));
+    }, 3600);
+  }, []);
+
+  const loadShortsFeed = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/shorts?viewerId=${encodeURIComponent(visitorIdRef.current)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.shorts)) {
+          setShorts(data.shorts);
+        }
+      }
+    } catch {
+      // Keep existing state on network issue
+    } finally {
+      setLoadingFeed(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadShortsFeed();
+  }, [loadShortsFeed]);
+
+  // If user tapped Upload while logged out and then signed in, open Upload sheet automatically
+  useEffect(() => {
+    if (currentUser && pendingUploadAfterLogin) {
+      setPendingUploadAfterLogin(false);
+      setIsUploadOpen(true);
+    }
+  }, [currentUser, pendingUploadAfterLogin]);
+
+  // Respond to bottom navigation bar Upload (+), Profile, and Shorts reset triggers
+  useEffect(() => {
+    if (openUploadNonce <= 0) return;
+    setActiveProfile(null);
+    if (!currentUser) {
+      setPendingUploadAfterLogin(true);
+      onRequireAuth();
+    } else {
+      setUploadError('');
+      setIsUploadOpen(true);
+    }
+  }, [openUploadNonce, currentUser, onRequireAuth]);
+
+  useEffect(() => {
+    if (openProfileNonce <= 0) return;
+    setIsUploadOpen(false);
+    if (!currentUser) {
+      onRequireAuth();
+    } else {
+      void openProfile(currentUser.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openProfileNonce]);
+
+  useEffect(() => {
+    if (closeProfileNonce <= 0) return;
+    setActiveProfile(null);
+    setIsUploadOpen(false);
+  }, [closeProfileNonce]);
+
+  useEffect(() => {
+    onProfileVisibilityChange?.(Boolean(activeProfile || profileLoading));
+  }, [activeProfile, profileLoading, onProfileVisibilityChange]);
+
+  // Cleanup preview ObjectURL
+  useEffect(() => {
+    return () => {
+      if (filePreviewUrl && filePreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(filePreviewUrl);
+      }
+    };
+  }, [filePreviewUrl]);
+
+  // Track visible reel with IntersectionObserver
+  useEffect(() => {
+    const root = feedContainerRef.current;
+    if (!root || shorts.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+            const idxAttr = entry.target.getAttribute('data-index');
+            const idx = idxAttr !== null ? Number(idxAttr) : -1;
+            if (idx >= 0 && idx < shorts.length) {
+              setActiveIndex(idx);
+            }
+          }
+        }
+      },
+      { root, threshold: [0.6, 0.85] }
+    );
+
+    shorts.forEach((_, idx) => {
+      const el = slideRefs.current[idx];
+      if (el) observer.observe(el);
+    });
+
+    return () => observer.disconnect();
+  }, [shorts]);
+
+  // Autoplay active video, pause others, sync mute state
+  useEffect(() => {
+    shorts.forEach((item, idx) => {
+      if (item.mediaType !== 'video') return;
+      const vid = videoRefs.current[item.id];
+      if (!vid) return;
+      vid.muted = isMuted;
+      const isManuallyPaused = Boolean(pausedIds[item.id]);
+      if (idx === activeIndex && !isManuallyPaused && !isUploadOpen && !activeProfile) {
+        vid.play().catch(() => {});
+      } else {
+        vid.pause();
+      }
+    });
+  }, [activeIndex, shorts, isMuted, pausedIds, isUploadOpen, activeProfile]);
+
+  const scrollToSlide = (targetIndex: number) => {
+    const clamped = Math.max(0, Math.min(shorts.length - 1, targetIndex));
+    const el = slideRefs.current[clamped];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handleTogglePlay = (shortId: string) => {
+    setPausedIds(prev => ({ ...prev, [shortId]: !prev[shortId] }));
+  };
+
+  const handleToggleLike = async (shortId: string) => {
+    // Optimistic UI update
+    setShorts(prev =>
+      prev.map(s => {
+        if (s.id !== shortId) return s;
+        const nextLiked = !s.isLiked;
+        return {
+          ...s,
+          isLiked: nextLiked,
+          likesCount: Math.max(0, s.likesCount + (nextLiked ? 1 : -1)),
+        };
+      })
+    );
+    try {
+      const res = await fetch(`/api/shorts/${encodeURIComponent(shortId)}/like`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visitorId: visitorIdRef.current }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setShorts(prev =>
+          prev.map(s =>
+            s.id === shortId ? { ...s, isLiked: Boolean(data.isLiked), likesCount: Number(data.likesCount) } : s
+          )
+        );
+      }
+    } catch {
+      // Keep optimistic toggle
+    }
+  };
+
+  const handleUploadButtonPress = () => {
+    if (!currentUser) {
+      setPendingUploadAfterLogin(true);
+      onRequireAuth();
+      return;
+    }
+    setUploadError('');
+    setIsUploadOpen(true);
+  };
+
+  const resetUploadForm = () => {
+    if (filePreviewUrl && filePreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(filePreviewUrl);
+    }
+    setSelectedFile(null);
+    setFilePreviewUrl('');
+    setDetectedMediaType(null);
+    setDetectedDuration(0);
+    setThumbnailBlob(null);
+    setCaption('');
+    setTitleInput('');
+    setCustomCategory('');
+    setUploadError('');
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError('');
+    setInspectingFile(true);
+    if (filePreviewUrl && filePreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(filePreviewUrl);
+    }
+    try {
+      const info = await inspectMobileMediaFile(file);
+      setSelectedFile(file);
+      setDetectedMediaType(info.mediaType);
+      setDetectedDuration(info.durationSeconds);
+      setThumbnailBlob(info.thumbnailBlob);
+      setFilePreviewUrl(info.previewUrl);
+    } catch (err: any) {
+      setSelectedFile(null);
+      setDetectedMediaType(null);
+      setDetectedDuration(0);
+      setUploadError(err?.message || 'Unable to inspect selected file.');
+    } finally {
+      setInspectingFile(false);
+    }
+  };
+
+  const autoDestination: 'short' | 'long_video' | null =
+    detectedMediaType === 'image'
+      ? 'short'
+      : detectedMediaType === 'video'
+      ? detectedDuration >= 120
+        ? 'long_video'
+        : 'short'
+      : null;
+
+  const handleSubmitUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUploadError('');
+
+    if (!currentUser) {
+      setIsUploadOpen(false);
+      setPendingUploadAfterLogin(true);
+      onRequireAuth();
+      return;
+    }
+
+    if (!selectedFile || !detectedMediaType) {
+      setUploadError('Please select a photo or video from your phone.');
+      return;
+    }
+
+    const token = await getValidAccessToken();
+    if (!token) {
+      setUploadError('Your login session expired. Please sign in again.');
+      onRequireAuth();
+      return;
+    }
+
+    const chosenCategory =
+      category === '__custom__' ? customCategory.trim() || 'General' : category;
+
+    setUploading(true);
+    try {
+      // 1. Upload main image/video binary
+      const uploadedMain = await uploadBinaryToShortsServer(
+        selectedFile,
+        selectedFile.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
+        token
+      );
+
+      // 2. Upload extracted video thumbnail if available
+      let uploadedThumbUrl = uploadedMain.mediaType === 'image' ? uploadedMain.mediaUrl : '';
+      if (detectedMediaType === 'video' && thumbnailBlob) {
+        try {
+          const thumbRes = await uploadBinaryToShortsServer(thumbnailBlob, 'image/jpeg', token);
+          uploadedThumbUrl = thumbRes.mediaUrl;
+        } catch {
+          // Non-fatal; backend falls back to default poster
+        }
+      }
+
+      // 3. Create Short or Long Video according to <120s / >=120s auto rule
+      const createRes = await fetch('/api/shorts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          mediaType: detectedMediaType,
+          mediaUrl: uploadedMain.mediaUrl,
+          thumbnailUrl: uploadedThumbUrl || undefined,
+          durationSeconds: detectedDuration,
+          caption: caption.trim(),
+          title: titleInput.trim() || caption.trim().split('\n')[0] || selectedFile.name,
+          category: chosenCategory,
+          authorName: currentUser.name,
+          authorAvatar: currentUser.avatar,
+          authorCover: currentUser.bannerUrl,
+          authorBio: currentUser.bio,
+        }),
+      });
+
+      const created = await createRes.json().catch(() => ({}));
+      if (!createRes.ok) {
+        throw new Error(created?.error || 'Could not publish your post.');
+      }
+
+      // 4. Mirror cleanly to Supabase tables (non-blocking if RLS/schema differs)
+      try {
+        if (created.destination === 'long_video') {
+          await supabaseService.createLongVideo({
+            userId: currentUser.id,
+            author: {
+              name: currentUser.name,
+              username: currentUser.username,
+              avatar: currentUser.avatar,
+            },
+            title: titleInput.trim() || caption.trim() || 'MomiCore Long Video',
+            description: `${chosenCategory} · ${caption.trim()}`,
+            videoUrl: uploadedMain.mediaUrl,
+            thumbnailUrl: uploadedThumbUrl || '/media/posters/poster_cinema_horizon.jpg',
+            duration: Math.max(120, detectedDuration),
+          });
+        } else {
+          await supabaseService.createNote({
+            userId: currentUser.id,
+            author: {
+              name: currentUser.name,
+              username: currentUser.username,
+              avatar: currentUser.avatar,
+            },
+            title: caption.trim().slice(0, 80) || `${chosenCategory} Short`,
+            content: caption.trim() || `${chosenCategory} Short`,
+            images:
+              detectedMediaType === 'image'
+                ? [uploadedMain.mediaUrl]
+                : uploadedThumbUrl
+                ? [uploadedThumbUrl]
+                : [],
+            videoUrl: detectedMediaType === 'video' ? uploadedMain.mediaUrl : undefined,
+            tags: ['short', chosenCategory],
+          });
+        }
+      } catch {
+        // Primary server persistence already succeeded
+      }
+
+      await loadShortsFeed();
+      resetUploadForm();
+      setIsUploadOpen(false);
+
+      if (created.destination === 'long_video') {
+        showToast('success', 'Uploaded to Long Videos (120s or more). View it on your Creator Profile.');
+      } else {
+        showToast('success', 'Posted to Shorts!');
+        setActiveIndex(0);
+        window.setTimeout(() => scrollToSlide(0), 120);
+      }
+    } catch (err: any) {
+      setUploadError(err?.message || 'Upload failed. Please try again.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const openProfile = async (profileId: string) => {
+    setProfileLoading(true);
+    setProfileTab('shorts');
+    try {
+      const res = await fetch(
+        `/api/shorts/profiles/${encodeURIComponent(profileId)}?viewerId=${encodeURIComponent(visitorIdRef.current)}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setActiveProfile(data.profile);
+        setProfileShorts(Array.isArray(data.shorts) ? data.shorts : []);
+        setProfileLongVideos(Array.isArray(data.longVideos) ? data.longVideos : []);
+      } else if (currentUser && (currentUser.id === profileId || currentUser.username === profileId)) {
+        setActiveProfile({
+          id: currentUser.id,
+          userId: currentUser.id,
+          username: currentUser.username,
+          name: currentUser.name,
+          avatar: currentUser.avatar,
+          coverUrl: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+          category: 'General',
+          bio: currentUser.bio || 'MomiCore Creator',
+          isVerified: currentUser.isVerified,
+        });
+        setProfileShorts(shorts.filter(s => s.userId === currentUser.id || s.profileId === currentUser.id));
+        setProfileLongVideos([]);
+      }
+    } catch {
+      showToast('error', 'Could not load creator profile.');
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+
+  const canEditActiveProfile = Boolean(
+    activeProfile &&
+      currentUser &&
+      (currentUser.id === activeProfile.userId ||
+        currentUser.id === activeProfile.id ||
+        currentUser.isOwner ||
+        isOwnerEmail(currentUser.email))
+  );
+
+  const openEditProfileModal = () => {
+    if (!activeProfile) return;
+    setEditName(activeProfile.name);
+    setEditCategory(activeProfile.category || 'General');
+    setEditBio(activeProfile.bio || '');
+    setEditAvatarPreview(activeProfile.avatar);
+    setEditAvatarFile(null);
+    setEditCoverPreview(activeProfile.coverUrl);
+    setEditCoverFile(null);
+    setEditError('');
+    setIsEditProfileOpen(true);
+  };
+
+  const handleSaveProfileEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeProfile || !currentUser) return;
+    setEditError('');
+
+    const token = await getValidAccessToken();
+    if (!token) {
+      setEditError('Please sign in again to save profile changes.');
+      onRequireAuth();
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      let nextAvatar = activeProfile.avatar;
+      let nextCover = activeProfile.coverUrl;
+
+      if (editAvatarFile) {
+        const up = await uploadBinaryToShortsServer(
+          editAvatarFile,
+          editAvatarFile.type || 'image/jpeg',
+          token
+        );
+        nextAvatar = up.mediaUrl;
+      }
+
+      if (editCoverFile) {
+        const up = await uploadBinaryToShortsServer(
+          editCoverFile,
+          editCoverFile.type || 'image/jpeg',
+          token
+        );
+        nextCover = up.mediaUrl;
+      }
+
+      const res = await fetch(`/api/shorts/profiles/${encodeURIComponent(activeProfile.id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: editName.trim(),
+          category: editCategory.trim(),
+          bio: editBio.trim(),
+          avatar: nextAvatar,
+          coverUrl: nextCover,
+        }),
+      });
+
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || 'Could not save profile updates.');
+      }
+
+      const updated: ShortsProfile = payload.profile;
+      setActiveProfile(updated);
+      setIsEditProfileOpen(false);
+      showToast('success', 'Profile updated!');
+      void loadShortsFeed();
+
+      // Sync back to Supabase User profile when editing own account
+      if (currentUser.id === updated.userId || currentUser.id === updated.id) {
+        try {
+          const synced = await supabaseService.updateProfile(currentUser.id, {
+            name: updated.name,
+            bio: updated.bio,
+            avatar: updated.avatar,
+            bannerUrl: updated.coverUrl,
+          });
+          onUpdateUser?.(synced);
+        } catch {
+          // Non-fatal
+        }
+      }
+    } catch (err: any) {
+      setEditError(err?.message || 'Failed to update profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  return (
+    <div className="relative h-[calc(100dvh-3.5rem)] w-full bg-[#060408] text-white overflow-hidden select-none">
+      {/* Floating Minimal Top Bar */}
+      <div className="fixed top-0 left-0 right-0 z-30 pointer-events-none flex items-center justify-between px-3 sm:px-6 pt-3 pb-6 bg-gradient-to-b from-black/75 via-black/30 to-transparent">
+        <button
+          type="button"
+          onClick={onBackToLanding}
+          className="pointer-events-auto min-h-[44px] px-3.5 py-2 rounded-full bg-black/55 hover:bg-black/75 border border-white/15 backdrop-blur-md text-xs font-semibold text-[#f9eed4] flex items-center gap-1.5 transition"
+        >
+          <ArrowLeft className="w-4 h-4 text-[#f0cf7b]" />
+          <span>Countdown</span>
+        </button>
+
+        <div className="px-3.5 py-1.5 rounded-full bg-black/45 border border-[#d99b52]/35 backdrop-blur-md text-[11px] font-bold tracking-[0.16em] uppercase text-[#f0cf7b]">
+          MomiCore Shorts
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-2">
+          {currentUser ? (
+            <button
+              type="button"
+              onClick={() => void openProfile(currentUser.id)}
+              aria-label="Open your creator profile"
+              className="min-w-[44px] min-h-[44px] p-1 rounded-full bg-black/55 border border-[#f0cf7b]/60 backdrop-blur-md flex items-center justify-center overflow-hidden"
+            >
+              <img
+                src={sanitizeMediaSrc(currentUser.avatar, '/assets/aistudio/momiroot_custom_logo.jpg')}
+                alt={currentUser.name}
+                className="w-8 h-8 rounded-full object-cover"
+              />
+            </button>
+          ) : (
+            <div className="w-[44px]" />
+          )}
+        </div>
+      </div>
+
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full text-xs font-semibold shadow-2xl border backdrop-blur-md flex items-center gap-2 max-w-[90vw] ${
+            toastMsg.type === 'error'
+              ? 'bg-rose-950/90 border-rose-400/50 text-rose-100'
+              : 'bg-emerald-950/90 border-emerald-400/50 text-emerald-100'
+          }`}
+        >
+          {toastMsg.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-300" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-300" />
+          )}
+          <span className="truncate">{toastMsg.text}</span>
+        </div>
+      )}
+
+      {/* Desktop Wheel / Step Controls */}
+      {shorts.length > 1 && (
+        <div className="hidden md:flex fixed right-6 top-1/2 -translate-y-1/2 z-20 flex-col gap-2.5">
+          <button
+            type="button"
+            disabled={activeIndex <= 0}
+            onClick={() => scrollToSlide(activeIndex - 1)}
+            aria-label="Previous short"
+            className="w-11 h-11 rounded-full bg-black/60 hover:bg-black/85 border border-white/15 flex items-center justify-center text-white disabled:opacity-30 transition"
+          >
+            <ChevronUp className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            disabled={activeIndex >= shorts.length - 1}
+            onClick={() => scrollToSlide(activeIndex + 1)}
+            aria-label="Next short"
+            className="w-11 h-11 rounded-full bg-black/60 hover:bg-black/85 border border-white/15 flex items-center justify-center text-white disabled:opacity-30 transition"
+          >
+            <ChevronDown className="w-5 h-5" />
+          </button>
+        </div>
+      )}
+
+      {/* Full-Screen TikTok-Style Vertical Feed */}
+      <div
+        ref={feedContainerRef}
+        className="h-[calc(100dvh-3.5rem)] w-full overflow-y-scroll snap-y snap-mandatory scroll-smooth no-scrollbar"
+      >
+        {loadingFeed ? (
+          <div className="h-[calc(100dvh-3.5rem)] w-full flex flex-col items-center justify-center gap-3 text-[#f0cf7b]">
+            <Loader2 className="w-8 h-8 animate-spin" />
+            <span className="text-xs font-medium tracking-wide text-[#cbbba2]">Loading Shorts...</span>
+          </div>
+        ) : shorts.length === 0 ? (
+          <div className="h-[calc(100dvh-3.5rem)] w-full flex flex-col items-center justify-center gap-4 px-6 text-center">
+            <Film className="w-10 h-10 text-[#d99b52]" />
+            <p className="text-sm text-[#e5d8c2]">No Shorts posted yet. Be the first creator to upload!</p>
+            <button
+              type="button"
+              onClick={handleUploadButtonPress}
+              className="min-h-[46px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] text-white text-xs font-bold flex items-center gap-2 shadow-lg"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Upload</span>
+            </button>
+          </div>
+        ) : (
+          shorts.map((item, idx) => {
+            const isManuallyPaused = Boolean(pausedIds[item.id]);
+            const mediaSrc = sanitizeMediaSrc(item.mediaUrl, '');
+            const thumbSrc = sanitizeMediaSrc(
+              item.thumbnailUrl || '/media/posters/poster_cinema_horizon.jpg',
+              '/media/posters/poster_cinema_horizon.jpg'
+            );
+            const avatarSrc = sanitizeMediaSrc(
+              item.author?.avatar,
+              '/assets/aistudio/momiroot_custom_logo.jpg'
+            );
+
+            return (
+              <div
+                key={item.id}
+                ref={el => {
+                  slideRefs.current[idx] = el;
+                }}
+                data-index={idx}
+                className="h-[calc(100dvh-3.5rem)] w-full snap-start snap-always relative flex items-center justify-center bg-[#060408]"
+              >
+                <div className="relative w-full max-w-[460px] h-full bg-black overflow-hidden md:border-x md:border-[#d99b52]/20">
+                  {item.mediaType === 'video' ? (
+                    <>
+                      <video
+                        ref={el => {
+                          videoRefs.current[item.id] = el;
+                        }}
+                        src={mediaSrc}
+                        poster={thumbSrc}
+                        playsInline
+                        loop
+                        muted={isMuted}
+                        preload={Math.abs(idx - activeIndex) <= 1 ? 'auto' : 'metadata'}
+                        onClick={() => handleTogglePlay(item.id)}
+                        className="w-full h-full object-cover cursor-pointer"
+                      />
+                      {isManuallyPaused && (
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                          <div className="w-16 h-16 rounded-full bg-black/65 border border-white/25 backdrop-blur-md flex items-center justify-center">
+                            <Play className="w-7 h-7 text-white fill-white ml-0.5" />
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <img
+                      src={mediaSrc || thumbSrc}
+                      alt={item.caption}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+
+                  {/* Bottom Info Overlay: DP + Name + Category + Caption */}
+                  <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/95 via-black/55 to-transparent pt-28 pb-6 pl-4 pr-20 pointer-events-none">
+                    <div className="pointer-events-auto flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void openProfile(item.author?.id || item.profileId)}
+                        className="min-h-[44px] flex items-center gap-3 text-left group w-fit max-w-full"
+                      >
+                        <img
+                          src={avatarSrc}
+                          alt={item.author?.name || 'Creator'}
+                          referrerPolicy="no-referrer"
+                          className="w-11 h-11 rounded-full object-cover border-2 border-[#f0cf7b] shadow-lg shrink-0 group-hover:scale-105 transition"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-display font-bold text-sm text-white truncate drop-shadow">
+                              {item.author?.name || 'MomiCore Creator'}
+                            </span>
+                            <VerifiedBadge isVerified={Boolean(item.author?.isVerified)} mode="icon" />
+                          </div>
+                          <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-[#f0cf7b]">
+                            {item.category}
+                          </span>
+                        </div>
+                      </button>
+
+                      {item.caption && (
+                        <p className="text-sm text-white/95 leading-snug line-clamp-3 drop-shadow">
+                          {item.caption}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right Thumb-Zone Rail: Like + Mute */}
+                  <div className="absolute right-3 bottom-6 z-20 flex flex-col items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleLike(item.id)}
+                      aria-label={item.isLiked ? 'Unlike' : 'Like'}
+                      className="flex flex-col items-center gap-1 group"
+                    >
+                      <span
+                        className={`w-12 h-12 rounded-full flex items-center justify-center backdrop-blur-md border transition ${
+                          item.isLiked
+                            ? 'bg-rose-600/90 border-rose-300/60 text-white scale-105'
+                            : 'bg-black/55 border-white/20 text-white hover:bg-black/75'
+                        }`}
+                      >
+                        <Heart className={`w-6 h-6 ${item.isLiked ? 'fill-white' : ''}`} />
+                      </span>
+                      <span className="text-[11px] font-bold text-white drop-shadow">
+                        {item.likesCount}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsMuted(prev => !prev)}
+                      aria-label={isMuted ? 'Unmute video' : 'Mute video'}
+                      className="flex flex-col items-center gap-1"
+                    >
+                      <span className="w-12 h-12 rounded-full bg-black/55 hover:bg-black/75 border border-white/20 backdrop-blur-md flex items-center justify-center text-white transition">
+                        {isMuted ? <VolumeX className="w-5 h-5 text-[#f0cf7b]" /> : <Volume2 className="w-5 h-5" />}
+                      </span>
+                      <span className="text-[11px] font-semibold text-white/90 drop-shadow">
+                        {isMuted ? 'Muted' : 'Sound'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* ONE UPLOAD MODAL (Auto-detects Image / <120s Video -> Shorts, >=120s Video -> Long Videos) */}
+      {isUploadOpen && (
+        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-4">
+          <div className="relative w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[#d99b52]/45 bg-[linear-gradient(155deg,#2a0813,#0a261e)] p-5 sm:p-6 shadow-2xl text-[#faf5ea]">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#f9eed4]">Upload to MomiCore</h2>
+                <p className="text-[11px] text-[#cbbba2]">
+                  Photos &amp; videos under 120s go to Shorts · 120s+ go to Long Videos
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  resetUploadForm();
+                  setIsUploadOpen(false);
+                }}
+                aria-label="Close upload dialog"
+                className="w-10 h-10 rounded-xl bg-black/40 border border-white/15 flex items-center justify-center text-[#e5d8c2] hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {uploadError && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{uploadError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitUpload} className="space-y-4">
+              {/* File Picker */}
+              <label className="block cursor-pointer">
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <div className="rounded-2xl border-2 border-dashed border-[#d99b52]/50 bg-black/35 hover:bg-black/50 p-4 text-center transition">
+                  {inspectingFile ? (
+                    <div className="py-6 flex flex-col items-center gap-2 text-[#f0cf7b]">
+                      <Loader2 className="w-6 h-6 animate-spin" />
+                      <span className="text-xs font-medium">Checking video length on your phone...</span>
+                    </div>
+                  ) : filePreviewUrl && detectedMediaType ? (
+                    <div className="space-y-2.5">
+                      <div className="mx-auto w-36 h-48 rounded-xl overflow-hidden bg-black border border-white/15">
+                        {detectedMediaType === 'video' ? (
+                          <video
+                            src={filePreviewUrl}
+                            muted
+                            playsInline
+                            controls
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <img
+                            src={filePreviewUrl}
+                            alt="Selected preview"
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#cbbba2] truncate">{selectedFile?.name}</p>
+                      <span className="inline-block text-[11px] font-semibold text-[#f0cf7b] underline">
+                        Tap to choose a different photo or video
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="py-6 flex flex-col items-center gap-2">
+                      <div className="w-12 h-12 rounded-2xl bg-[#d99b52]/20 border border-[#d99b52]/40 flex items-center justify-center text-[#f0cf7b]">
+                        <UploadCloud className="w-6 h-6" />
+                      </div>
+                      <p className="text-sm font-semibold text-[#f9eed4]">Tap to pick Photo or Video</p>
+                      <p className="text-[11px] text-[#cbbba2]">MP4, MOV, WebM, JPG, PNG, WebP (up to 75MB)</p>
+                    </div>
+                  )}
+                </div>
+              </label>
+
+              {/* REQUIRED AUTO-RULE STATUS TEXT */}
+              {autoDestination && (
+                <div
+                  className={`rounded-xl px-4 py-3 border flex items-center justify-between gap-2 text-xs font-bold ${
+                    autoDestination === 'short'
+                      ? 'bg-emerald-950/60 border-emerald-400/50 text-emerald-200'
+                      : 'bg-amber-950/60 border-[#f0cf7b]/60 text-[#f9eed4]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    {detectedMediaType === 'image' ? (
+                      <ImageIcon className="w-4 h-4 shrink-0 text-emerald-300" />
+                    ) : (
+                      <Clock className="w-4 h-4 shrink-0 text-[#f0cf7b]" />
+                    )}
+                    <span>
+                      {autoDestination === 'short'
+                        ? 'This will post as Short'
+                        : 'This will post as Long Video'}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono opacity-85">
+                    {detectedMediaType === 'image'
+                      ? 'Image'
+                      : `${formatDurationMMSS(detectedDuration)} (${detectedDuration}s)`}
+                  </span>
+                </div>
+              )}
+
+              {autoDestination === 'long_video' && (
+                <div>
+                  <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Video Title</label>
+                  <input
+                    type="text"
+                    value={titleInput}
+                    onChange={e => setTitleInput(e.target.value)}
+                    placeholder="Title for Long Video"
+                    className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Caption</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={caption}
+                  onChange={e => setCaption(e.target.value)}
+                  placeholder="Write a caption for your post..."
+                  className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Category</label>
+                <select
+                  value={category}
+                  onChange={e => setCategory(e.target.value)}
+                  className="w-full rounded-xl bg-black/60 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#e5c158]"
+                >
+                  {PRESET_CATEGORIES.map(cat => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom Category...</option>
+                </select>
+                {category === '__custom__' && (
+                  <input
+                    type="text"
+                    required
+                    value={customCategory}
+                    onChange={e => setCustomCategory(e.target.value)}
+                    placeholder="Enter custom category"
+                    className="mt-2 w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                  />
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={uploading || inspectingFile || !selectedFile}
+                className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 transition"
+              >
+                {uploading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Uploading...</span>
+                  </>
+                ) : (
+                  <>
+                    <UploadCloud className="w-4 h-4" />
+                    <span>
+                      {autoDestination === 'long_video' ? 'Post Long Video' : 'Post Short'}
+                    </span>
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CREATOR PROFILE OVERLAY (Tap DP -> Cover Image, DP, Name, Category, Bio, Grid of Posts + Owner Edit) */}
+      {(activeProfile || profileLoading) && (
+        <div className="fixed inset-x-0 top-0 bottom-14 z-30 bg-[#0b060a] text-[#faf5ea] overflow-y-auto">
+          {profileLoading && !activeProfile ? (
+            <div className="h-[calc(100dvh-3.5rem)] flex items-center justify-center gap-2 text-[#f0cf7b]">
+              <Loader2 className="w-6 h-6 animate-spin" />
+              <span className="text-xs">Loading creator profile...</span>
+            </div>
+          ) : activeProfile ? (
+            <div className="max-w-xl mx-auto min-h-[100dvh] pb-12">
+              {/* Cover Image */}
+              <div className="relative h-48 sm:h-56 w-full bg-[#1a0a12] overflow-hidden">
+                <img
+                  src={sanitizeMediaSrc(activeProfile.coverUrl, '/media/posters/poster_cinema_horizon.jpg')}
+                  alt={`${activeProfile.name} cover`}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0b060a] via-black/25 to-black/50" />
+
+                <div className="absolute top-3 left-3 right-3 flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setActiveProfile(null)}
+                    className="min-h-[44px] px-3.5 py-2 rounded-full bg-black/65 border border-white/20 backdrop-blur-md text-xs font-semibold text-white flex items-center gap-1.5"
+                  >
+                    <ArrowLeft className="w-4 h-4 text-[#f0cf7b]" />
+                    <span>Back to Shorts</span>
+                  </button>
+
+                  {canEditActiveProfile && (
+                    <button
+                      type="button"
+                      onClick={openEditProfileModal}
+                      className="min-h-[44px] px-4 py-2 rounded-full bg-gradient-to-r from-[#8b1738] to-[#c98b40] border border-[#f0cf7b]/60 text-xs font-bold text-white flex items-center gap-1.5 shadow-lg"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* DP + Name + Category + Bio */}
+              <div className="px-4 sm:px-6 -mt-12 relative z-10 space-y-3">
+                <div className="flex items-end justify-between gap-3">
+                  <img
+                    src={sanitizeMediaSrc(activeProfile.avatar, '/assets/aistudio/momiroot_custom_logo.jpg')}
+                    alt={activeProfile.name}
+                    referrerPolicy="no-referrer"
+                    className="w-24 h-24 rounded-full object-cover border-4 border-[#0b060a] shadow-2xl bg-[#1a0a12]"
+                  />
+                  <span className="mb-2 px-3 py-1 rounded-full bg-[#2a0813] border border-[#d99b52]/40 text-[11px] font-bold uppercase tracking-wider text-[#f0cf7b]">
+                    {activeProfile.category || 'Creator'}
+                  </span>
+                </div>
+
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="font-display text-2xl font-bold text-[#f9eed4]">{activeProfile.name}</h2>
+                    <VerifiedBadge isVerified={activeProfile.isVerified} mode="icon" />
+                  </div>
+                  <p className="text-xs text-[#cbbba2]">@{activeProfile.username}</p>
+                </div>
+
+                {activeProfile.bio && (
+                  <p className="text-sm text-[#e5d8c2] leading-relaxed">{activeProfile.bio}</p>
+                )}
+
+                {/* Posts Grid Switcher */}
+                <div className="pt-2 border-t border-white/10 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setProfileTab('shorts')}
+                    className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-bold transition ${
+                      profileTab === 'shorts'
+                        ? 'bg-[#d99b52] text-[#1d050c]'
+                        : 'bg-white/5 text-[#cbbba2] hover:text-white'
+                    }`}
+                  >
+                    Shorts ({profileShorts.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProfileTab('long')}
+                    className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-bold transition ${
+                      profileTab === 'long'
+                        ? 'bg-[#d99b52] text-[#1d050c]'
+                        : 'bg-white/5 text-[#cbbba2] hover:text-white'
+                    }`}
+                  >
+                    Long Videos ({profileLongVideos.length})
+                  </button>
+                </div>
+
+                {/* Grid of Posts */}
+                {profileTab === 'shorts' ? (
+                  profileShorts.length === 0 ? (
+                    <div className="py-12 text-center text-xs text-[#cbbba2] rounded-2xl border border-white/10 bg-white/[0.02]">
+                      No Shorts posted yet.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-1.5 pt-1">
+                      {profileShorts.map(post => {
+                        const tileImg = sanitizeMediaSrc(
+                          post.mediaType === 'image' ? post.mediaUrl : post.thumbnailUrl,
+                          '/media/posters/poster_cinema_horizon.jpg'
+                        );
+                        return (
+                          <button
+                            key={post.id}
+                            type="button"
+                            onClick={() => {
+                              const feedIdx = shorts.findIndex(s => s.id === post.id);
+                              setActiveProfile(null);
+                              if (feedIdx >= 0) {
+                                window.setTimeout(() => scrollToSlide(feedIdx), 60);
+                              }
+                            }}
+                            className="relative aspect-[3/4] rounded-xl overflow-hidden bg-black border border-white/10 group"
+                          >
+                            {post.mediaType === 'video' ? (
+                              <video
+                                src={sanitizeMediaSrc(post.mediaUrl, '')}
+                                poster={tileImg}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="w-full h-full object-cover group-hover:scale-105 transition"
+                              />
+                            ) : (
+                              <img
+                                src={tileImg}
+                                alt={post.caption}
+                                className="w-full h-full object-cover group-hover:scale-105 transition"
+                              />
+                            )}
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                            <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between text-[10px] font-bold text-white">
+                              <span className="flex items-center gap-1">
+                                <Heart className="w-3 h-3 fill-white" />
+                                {post.likesCount}
+                              </span>
+                              {post.mediaType === 'video' && (
+                                <Play className="w-3 h-3 fill-white" />
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : profileLongVideos.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-[#cbbba2] rounded-2xl border border-white/10 bg-white/[0.02]">
+                    No Long Videos (120s+) posted yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    {profileLongVideos.map(lv => (
+                      <button
+                        key={lv.id}
+                        type="button"
+                        onClick={() => setPlayingLongVideo(lv)}
+                        className="text-left rounded-2xl overflow-hidden bg-white/[0.03] border border-white/10 hover:border-[#d99b52]/50 transition"
+                      >
+                        <div className="relative aspect-video bg-black">
+                          <img
+                            src={sanitizeMediaSrc(lv.thumbnailUrl, '/media/posters/poster_cinema_horizon.jpg')}
+                            alt={lv.title}
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-black/80 text-[10px] font-mono text-[#f0cf7b]">
+                            {formatDurationMMSS(lv.durationSeconds)}
+                          </span>
+                        </div>
+                        <div className="p-2.5">
+                          <p className="text-xs font-bold text-[#f9eed4] line-clamp-1">{lv.title}</p>
+                          <p className="text-[11px] text-[#cbbba2] mt-0.5">{lv.category}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {/* LONG VIDEO INLINE PLAYER MODAL (for viewing 120s+ creator uploads on profile) */}
+      {playingLongVideo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3 sm:p-6">
+          <div className="w-full max-w-2xl rounded-2xl bg-[#12070c] border border-[#d99b52]/40 overflow-hidden shadow-2xl">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+              <div className="min-w-0">
+                <h3 className="font-display font-bold text-sm text-[#f9eed4] truncate">
+                  {playingLongVideo.title}
+                </h3>
+                <p className="text-[11px] text-[#cbbba2]">
+                  {playingLongVideo.category} · {formatDurationMMSS(playingLongVideo.durationSeconds)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPlayingLongVideo(null)}
+                aria-label="Close video player"
+                className="w-10 h-10 rounded-xl bg-black/40 border border-white/15 flex items-center justify-center text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <video
+              src={sanitizeMediaSrc(playingLongVideo.videoUrl, '')}
+              poster={sanitizeMediaSrc(playingLongVideo.thumbnailUrl, '')}
+              controls
+              autoPlay
+              playsInline
+              className="w-full max-h-[70dvh] bg-black"
+            />
+            {playingLongVideo.caption && (
+              <p className="px-4 py-3 text-xs text-[#e5d8c2]">{playingLongVideo.caption}</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* OWNER PROFILE EDIT MODAL (DP, Cover Image, Name, Category, Bio) */}
+      {isEditProfileOpen && activeProfile && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-md p-0 sm:p-4">
+          <div className="relative w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[#d99b52]/50 bg-[linear-gradient(155deg,#2a0813,#0a261e)] p-5 sm:p-6 shadow-2xl text-[#faf5ea]">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-display text-lg font-bold text-[#f9eed4]">Edit Creator Profile</h3>
+              <button
+                type="button"
+                onClick={() => setIsEditProfileOpen(false)}
+                aria-label="Close edit dialog"
+                className="w-10 h-10 rounded-xl bg-black/40 border border-white/15 flex items-center justify-center text-[#e5d8c2]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {editError && (
+              <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{editError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveProfileEdit} className="space-y-4">
+              {/* Cover Image Picker */}
+              <div>
+                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Cover Image</label>
+                <label className="block relative h-28 rounded-2xl overflow-hidden border border-[#d99b52]/40 cursor-pointer group">
+                  <img
+                    src={sanitizeMediaSrc(editCoverPreview, '/media/posters/poster_cinema_horizon.jpg')}
+                    alt="Cover preview"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-black/45 flex items-center justify-center gap-1.5 text-xs font-bold text-white">
+                    <Camera className="w-4 h-4 text-[#f0cf7b]" />
+                    <span>Change Cover</span>
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      setEditCoverFile(f);
+                      setEditCoverPreview(URL.createObjectURL(f));
+                    }}
+                  />
+                </label>
+              </div>
+
+              {/* DP Picker */}
+              <div className="flex items-center gap-4">
+                <label className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-[#f0cf7b] cursor-pointer shrink-0">
+                  <img
+                    src={sanitizeMediaSrc(editAvatarPreview, '/assets/aistudio/momiroot_custom_logo.jpg')}
+                    alt="DP preview"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-black/45 flex items-center justify-center">
+                    <Camera className="w-5 h-5 text-white" />
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      setEditAvatarFile(f);
+                      setEditAvatarPreview(URL.createObjectURL(f));
+                    }}
+                  />
+                </label>
+                <div className="text-xs text-[#cbbba2]">
+                  <p className="font-semibold text-[#f9eed4]">Profile Photo (DP)</p>
+                  <p>Tap photo to upload a new profile picture from your phone.</p>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Name</label>
+                <div className="relative">
+                  <UserIcon className="absolute left-3.5 top-3 w-4 h-4 text-[#d99b52]" />
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={e => setEditName(e.target.value)}
+                    className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 pl-10 pr-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#e5c158]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Category</label>
+                <input
+                  type="text"
+                  required
+                  value={editCategory}
+                  onChange={e => setEditCategory(e.target.value)}
+                  placeholder="e.g. Movies & Cinema"
+                  className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#e5c158]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Bio</label>
+                <textarea
+                  rows={3}
+                  value={editBio}
+                  onChange={e => setEditBio(e.target.value)}
+                  placeholder="Tell viewers about your channel..."
+                  className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#e5c158]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="w-full min-h-[46px] py-3 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
+              >
+                {savingProfile ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                <span>Save Profile</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

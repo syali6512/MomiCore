@@ -57,7 +57,7 @@ export default defineConfig(({ mode }) => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           globIgnores: ['**/version.json', '**/sw.js', '**/workbox-*.js', '**/media/**'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /\/version\.json/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /^\/shorts-media\//, /\/version\.json/],
           runtimeCaching: [
             {
               urlPattern: /\/version\.json.*/i,

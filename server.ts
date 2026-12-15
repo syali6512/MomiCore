@@ -399,6 +399,15 @@ async function startServer(): Promise<void> {
     }
   };
 
+  const broadcastAnalyticsUpdate = (): void => {
+    const message = JSON.stringify({ type: 'analytics:update' });
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(message);
+      }
+    }
+  };
+
   // Prune stale sockets & HTTP heartbeats periodically
   setInterval(() => {
     let changed = pruneExpiredHttpSessions();
@@ -456,14 +465,22 @@ async function startServer(): Promise<void> {
     process.env.SUPABASE_ANON_KEY ||
     ''
   ).trim();
-  const ownerTokenCache = new Map<string, { email: string; expiresAt: number }>();
+  interface VerifiedSupabaseUser {
+    id: string;
+    email: string;
+    username: string;
+    name: string;
+    avatar?: string;
+  }
 
-  async function verifyOwnerToken(token: string): Promise<string | null> {
+  const userTokenCache = new Map<string, { user: VerifiedSupabaseUser; expiresAt: number }>();
+
+  async function verifySupabaseUser(token: string): Promise<VerifiedSupabaseUser | null> {
     if (!token) return null;
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    const cached = ownerTokenCache.get(tokenHash);
+    const cached = userTokenCache.get(tokenHash);
     if (cached && cached.expiresAt > Date.now()) {
-      return cached.email;
+      return cached.user;
     }
 
     if (!SUPABASE_URL || !SUPABASE_KEY) {
@@ -479,17 +496,38 @@ async function startServer(): Promise<void> {
         },
       });
       if (!authRes.ok) {
-        ownerTokenCache.delete(tokenHash);
+        userTokenCache.delete(tokenHash);
         return null;
       }
-      const userData = (await authRes.json()) as { email?: string };
+      const userData = (await authRes.json()) as {
+        id?: string;
+        email?: string;
+        user_metadata?: { username?: string; name?: string; avatar?: string };
+      };
+      const id = typeof userData?.id === 'string' ? userData.id.trim() : '';
       const email = typeof userData?.email === 'string' ? userData.email.trim().toLowerCase() : '';
-      if (!email) return null;
-      ownerTokenCache.set(tokenHash, { email, expiresAt: Date.now() + 30_000 });
-      return email;
+      if (!id || !email) return null;
+      const emailPrefix = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_') || 'creator';
+      const verifiedUser: VerifiedSupabaseUser = {
+        id,
+        email,
+        username: String(userData?.user_metadata?.username || emailPrefix)
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, '_') || emailPrefix,
+        name: String(userData?.user_metadata?.name || emailPrefix).trim().slice(0, 80) || emailPrefix,
+        avatar: typeof userData?.user_metadata?.avatar === 'string' ? userData.user_metadata.avatar : undefined,
+      };
+      userTokenCache.set(tokenHash, { user: verifiedUser, expiresAt: Date.now() + 30_000 });
+      return verifiedUser;
     } catch {
       return null;
     }
+  }
+
+  async function verifyOwnerToken(token: string): Promise<string | null> {
+    const user = await verifySupabaseUser(token);
+    return user ? user.email : null;
   }
 
   async function requireOwner(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -509,6 +547,23 @@ async function startServer(): Promise<void> {
       res.status(403).json({ error: 'Restricted strictly to the MomiCore Founder & Owner account.' });
       return;
     }
+    next();
+  }
+
+  async function requireAuthenticatedUser(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const authHeader = String(req.headers.authorization || '');
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+    const token = match?.[1]?.trim() || '';
+    if (!token) {
+      res.status(401).json({ error: 'Please sign in to upload or edit your profile.' });
+      return;
+    }
+    const verifiedUser = await verifySupabaseUser(token);
+    if (!verifiedUser) {
+      res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+      return;
+    }
+    (req as Request & { authUser?: VerifiedSupabaseUser }).authUser = verifiedUser;
     next();
   }
 
@@ -662,6 +717,7 @@ async function startServer(): Promise<void> {
     if (
       (trimmed.startsWith('/assets/') ||
         trimmed.startsWith('/media/') ||
+        trimmed.startsWith('/shorts-media/') ||
         trimmed.startsWith('/src/assets/')) &&
       !trimmed.includes('..') &&
       !/[\s<>"'`\\]/.test(trimmed)
@@ -1717,6 +1773,1301 @@ async function startServer(): Promise<void> {
     persistLandingStore();
     broadcastLandingUpdate();
     res.json({ ok: true });
+  });
+
+  // ---------------- CREATOR ANALYTICS (VIEWS, ENGAGEMENT, POST REACH) ----------------
+  type AnalyticsEventType = 'impression' | 'post_open' | 'save_offline' | 'link_click' | 'niche_view';
+
+  interface DailyPostAnalytics {
+    impressions: number;
+    opens: number;
+    saves: number;
+    clicks: number;
+    reachVisitors: string[];
+  }
+
+  interface PostAnalyticsRecord {
+    postId: string;
+    creatorId: string;
+    niche: string;
+    title: string;
+    impressions: number;
+    opens: number;
+    saves: number;
+    clicks: number;
+    reachVisitors: string[];
+    daily: Record<string, DailyPostAnalytics>;
+    lastEventAt: string;
+  }
+
+  interface NicheAnalyticsRecord {
+    niche: string;
+    filterClicks: number;
+    reachVisitors: string[];
+    daily: Record<string, { filterClicks: number; reachVisitors: string[] }>;
+    lastEventAt: string;
+  }
+
+  interface AnalyticsActivityItem {
+    id: string;
+    eventType: AnalyticsEventType;
+    postId?: string;
+    title: string;
+    creatorId?: string;
+    creatorName: string;
+    niche: string;
+    visitorTag: string;
+    timestamp: string;
+  }
+
+  interface PersistedCreatorAnalyticsStore {
+    posts: Record<string, PostAnalyticsRecord>;
+    niches: Record<string, NicheAnalyticsRecord>;
+    recentActivity: AnalyticsActivityItem[];
+  }
+
+  const ANALYTICS_STORE_PATH = path.join(DATA_DIR, 'creator_analytics.json');
+  const MAX_REACH_IDS_PER_BUCKET = 25_000;
+  const impressionDedupeSet = new Set<string>();
+  let analyticsPersistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function loadAnalyticsStore(): PersistedCreatorAnalyticsStore {
+    try {
+      if (fs.existsSync(ANALYTICS_STORE_PATH)) {
+        const parsed = JSON.parse(fs.readFileSync(ANALYTICS_STORE_PATH, 'utf8'));
+        return {
+          posts: parsed?.posts && typeof parsed.posts === 'object' ? parsed.posts : {},
+          niches: parsed?.niches && typeof parsed.niches === 'object' ? parsed.niches : {},
+          recentActivity: Array.isArray(parsed?.recentActivity) ? parsed.recentActivity : [],
+        };
+      }
+    } catch {
+      // Fallback cleanly if file unreadable
+    }
+    return { posts: {}, niches: {}, recentActivity: [] };
+  }
+
+  const analyticsStore: PersistedCreatorAnalyticsStore = loadAnalyticsStore();
+
+  function scheduleAnalyticsPersist(): void {
+    if (analyticsPersistTimer) return;
+    analyticsPersistTimer = setTimeout(() => {
+      analyticsPersistTimer = null;
+      try {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+        const tmp = `${ANALYTICS_STORE_PATH}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(analyticsStore), { encoding: 'utf8', mode: 0o600 });
+        fs.renameSync(tmp, ANALYTICS_STORE_PATH);
+      } catch {
+        // Ignore restricted FS write error
+      }
+    }, 500);
+  }
+
+  function pushUniqueVisitor(arr: string[], visitorId: string): void {
+    if (!visitorId || arr.includes(visitorId)) return;
+    if (arr.length >= MAX_REACH_IDS_PER_BUCKET) return;
+    arr.push(visitorId);
+  }
+
+  function resolveTrackedTarget(rawPostId: unknown, rawCreatorId: unknown, rawNiche: unknown, rawTitle: unknown) {
+    const cleanPostId = typeof rawPostId === 'string' ? rawPostId.trim().slice(0, 120) : '';
+    const cleanCreatorId = typeof rawCreatorId === 'string' ? rawCreatorId.trim().slice(0, 120) : '';
+    const matchedEntry = cleanPostId
+      ? landingStore.showcaseEntries.find(e => e.id === cleanPostId)
+      : undefined;
+
+    if (matchedEntry) {
+      return {
+        postId: matchedEntry.id,
+        creatorId: matchedEntry.creatorId,
+        creatorName: matchedEntry.creatorName,
+        niche: matchedEntry.niche,
+        title: matchedEntry.title,
+      };
+    }
+
+    const defaultPersonaId = cleanPostId.startsWith('default_') ? cleanPostId.slice('default_'.length) : cleanCreatorId;
+    const matchedUser = defaultPersonaId
+      ? landingStore.showcaseUsers.find(u => u.id === defaultPersonaId)
+      : undefined;
+
+    if (matchedUser) {
+      return {
+        postId: cleanPostId || `default_${matchedUser.id}`,
+        creatorId: matchedUser.id,
+        creatorName: matchedUser.name,
+        niche: matchedUser.category,
+        title:
+          typeof rawTitle === 'string' && rawTitle.trim()
+            ? rawTitle.trim().slice(0, 140)
+            : matchedUser.sampleTitle,
+      };
+    }
+
+    const fallbackNiche =
+      typeof rawNiche === 'string' && rawNiche.trim() ? rawNiche.trim().slice(0, 80) : 'General';
+    const fallbackTitle =
+      typeof rawTitle === 'string' && rawTitle.trim() ? rawTitle.trim().slice(0, 140) : fallbackNiche;
+
+    return {
+      postId: cleanPostId || '',
+      creatorId: cleanCreatorId || '',
+      creatorName: fallbackNiche,
+      niche: fallbackNiche,
+      title: fallbackTitle,
+    };
+  }
+
+  function recordAnalyticsEvent(
+    visitorId: string,
+    rawEvent: { eventType?: unknown; postId?: unknown; creatorId?: unknown; niche?: unknown; title?: unknown }
+  ): boolean {
+    const allowedTypes: AnalyticsEventType[] = ['impression', 'post_open', 'save_offline', 'link_click', 'niche_view'];
+    const eventType = allowedTypes.includes(rawEvent.eventType as AnalyticsEventType)
+      ? (rawEvent.eventType as AnalyticsEventType)
+      : null;
+    if (!eventType) return false;
+
+    const now = new Date();
+    const dateKey = getDateKey(now);
+    const hourKey = `${dateKey}_${getHourKey(now)}`;
+    const nowIso = now.toISOString();
+    const target = resolveTrackedTarget(rawEvent.postId, rawEvent.creatorId, rawEvent.niche, rawEvent.title);
+
+    if (eventType === 'niche_view') {
+      const nicheKey = target.niche;
+      if (!nicheKey) return false;
+      const existingNiche =
+        analyticsStore.niches[nicheKey] ||
+        (analyticsStore.niches[nicheKey] = {
+          niche: nicheKey,
+          filterClicks: 0,
+          reachVisitors: [],
+          daily: {},
+          lastEventAt: nowIso,
+        });
+      existingNiche.filterClicks += 1;
+      existingNiche.lastEventAt = nowIso;
+      pushUniqueVisitor(existingNiche.reachVisitors, visitorId);
+      const dayBucket =
+        existingNiche.daily[dateKey] ||
+        (existingNiche.daily[dateKey] = { filterClicks: 0, reachVisitors: [] });
+      dayBucket.filterClicks += 1;
+      pushUniqueVisitor(dayBucket.reachVisitors, visitorId);
+
+      analyticsStore.recentActivity.unshift({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        eventType,
+        title: `${nicheKey} Category`,
+        creatorName: target.creatorName,
+        niche: nicheKey,
+        visitorTag: `Visitor #${visitorId.slice(-4).toUpperCase()}`,
+        timestamp: nowIso,
+      });
+      if (analyticsStore.recentActivity.length > 40) analyticsStore.recentActivity.length = 40;
+      return true;
+    }
+
+    if (!target.postId) return false;
+
+    if (eventType === 'impression') {
+      const dedupeKey = `${visitorId}:${target.postId}:${hourKey}`;
+      if (impressionDedupeSet.has(dedupeKey)) {
+        return false;
+      }
+      impressionDedupeSet.add(dedupeKey);
+      if (impressionDedupeSet.size > 50_000) {
+        impressionDedupeSet.clear();
+      }
+    }
+
+    const postRec =
+      analyticsStore.posts[target.postId] ||
+      (analyticsStore.posts[target.postId] = {
+        postId: target.postId,
+        creatorId: target.creatorId,
+        niche: target.niche,
+        title: target.title,
+        impressions: 0,
+        opens: 0,
+        saves: 0,
+        clicks: 0,
+        reachVisitors: [],
+        daily: {},
+        lastEventAt: nowIso,
+      });
+
+    // Keep metadata fresh if post/creator was edited
+    if (target.creatorId) postRec.creatorId = target.creatorId;
+    if (target.niche) postRec.niche = target.niche;
+    if (target.title) postRec.title = target.title;
+    postRec.lastEventAt = nowIso;
+
+    const dayRec =
+      postRec.daily[dateKey] ||
+      (postRec.daily[dateKey] = {
+        impressions: 0,
+        opens: 0,
+        saves: 0,
+        clicks: 0,
+        reachVisitors: [],
+      });
+
+    pushUniqueVisitor(postRec.reachVisitors, visitorId);
+    pushUniqueVisitor(dayRec.reachVisitors, visitorId);
+
+    if (eventType === 'impression') {
+      postRec.impressions += 1;
+      dayRec.impressions += 1;
+    } else if (eventType === 'post_open') {
+      postRec.opens += 1;
+      dayRec.opens += 1;
+    } else if (eventType === 'save_offline') {
+      postRec.saves += 1;
+      dayRec.saves += 1;
+    } else if (eventType === 'link_click') {
+      postRec.clicks += 1;
+      dayRec.clicks += 1;
+    }
+
+    if (eventType !== 'impression') {
+      analyticsStore.recentActivity.unshift({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        eventType,
+        postId: target.postId,
+        title: target.title,
+        creatorId: target.creatorId,
+        creatorName: target.creatorName,
+        niche: target.niche,
+        visitorTag: `Visitor #${visitorId.slice(-4).toUpperCase()}`,
+        timestamp: nowIso,
+      });
+      if (analyticsStore.recentActivity.length > 40) analyticsStore.recentActivity.length = 40;
+    }
+
+    return true;
+  }
+
+  app.post('/api/analytics/track', publicHeartbeatLimiter, (req: Request, res: Response) => {
+    const visitorId = sanitizeId(req.body?.visitorId, 'vis');
+    const batch = Array.isArray(req.body?.events) ? req.body.events.slice(0, 25) : [req.body];
+    let recorded = 0;
+
+    for (const item of batch) {
+      if (item && typeof item === 'object' && recordAnalyticsEvent(visitorId, item)) {
+        recorded += 1;
+      }
+    }
+
+    if (recorded > 0) {
+      scheduleAnalyticsPersist();
+      broadcastAnalyticsUpdate();
+    }
+    res.json({ ok: true, recorded });
+  });
+
+  function buildCreatorAnalyticsReport(options: { daysParam?: unknown; creatorFilter?: unknown; nicheFilter?: unknown }) {
+    const rawDays = String(options.daysParam || '7').toLowerCase();
+    const daysCount = rawDays === 'all' ? 0 : rawDays === '30' ? 30 : rawDays === '14' ? 14 : 7;
+    const creatorFilter = typeof options.creatorFilter === 'string' && options.creatorFilter !== 'ALL'
+      ? options.creatorFilter.trim()
+      : '';
+    const nicheFilter = typeof options.nicheFilter === 'string' && options.nicheFilter !== 'ALL'
+      ? options.nicheFilter.trim()
+      : '';
+
+    const allowedDateKeys: string[] = [];
+    const seriesDays = daysCount > 0 ? daysCount : 14;
+    for (let offset = seriesDays - 1; offset >= 0; offset -= 1) {
+      allowedDateKeys.push(getDateKey(new Date(Date.now() - offset * 86_400_000)));
+    }
+    const windowDateSet = daysCount > 0 ? new Set(allowedDateKeys) : null;
+
+    // Build unified catalog of active showcase posts + default creator showcase slots
+    const userMap = new Map(landingStore.showcaseUsers.map(u => [u.id, u]));
+    const catalogMap = new Map<
+      string,
+      {
+        postId: string;
+        creatorId: string;
+        creatorName: string;
+        creatorUsername: string;
+        niche: string;
+        title: string;
+        imageUrl: string;
+        createdAt: string;
+      }
+    >();
+
+    for (const entry of landingStore.showcaseEntries) {
+      catalogMap.set(entry.id, {
+        postId: entry.id,
+        creatorId: entry.creatorId,
+        creatorName: entry.creatorName,
+        creatorUsername: entry.creatorUsername,
+        niche: entry.niche,
+        title: entry.title,
+        imageUrl: entry.imageUrl,
+        createdAt: entry.createdAt,
+      });
+    }
+
+    for (const user of landingStore.showcaseUsers) {
+      const hasCustom = landingStore.showcaseEntries.some(
+        e => e.creatorId === user.id || e.niche.toLowerCase() === user.category.toLowerCase()
+      );
+      const fallbackId = `default_${user.id}`;
+      if (!hasCustom || analyticsStore.posts[fallbackId]) {
+        if (!catalogMap.has(fallbackId)) {
+          catalogMap.set(fallbackId, {
+            postId: fallbackId,
+            creatorId: user.id,
+            creatorName: user.name,
+            creatorUsername: user.username,
+            niche: user.category,
+            title: user.sampleTitle,
+            imageUrl: user.defaultCover,
+            createdAt: user.createdAt,
+          });
+        }
+      }
+    }
+
+    // Also include any previously tracked post still in analytics store
+    for (const tracked of Object.values(analyticsStore.posts)) {
+      if (!catalogMap.has(tracked.postId)) {
+        const linkedUser = userMap.get(tracked.creatorId);
+        catalogMap.set(tracked.postId, {
+          postId: tracked.postId,
+          creatorId: tracked.creatorId,
+          creatorName: linkedUser?.name || tracked.niche || 'Creator',
+          creatorUsername: linkedUser?.username || 'creator',
+          niche: tracked.niche,
+          title: tracked.title,
+          imageUrl: linkedUser?.defaultCover || DEFAULT_AVATAR_URL,
+          createdAt: tracked.lastEventAt,
+        });
+      }
+    }
+
+    const globalReachSet = new Set<string>();
+    const creatorReachSets = new Map<string, Set<string>>();
+    const nicheReachSets = new Map<string, Set<string>>();
+    const dayBuckets = new Map<
+      string,
+      { impressions: number; opens: number; saves: number; clicks: number; reachSet: Set<string> }
+    >();
+    for (const dk of allowedDateKeys) {
+      dayBuckets.set(dk, { impressions: 0, opens: 0, saves: 0, clicks: 0, reachSet: new Set<string>() });
+    }
+
+    const postsReport: Array<{
+      postId: string;
+      creatorId: string;
+      creatorName: string;
+      creatorUsername: string;
+      niche: string;
+      title: string;
+      imageUrl: string;
+      createdAt: string;
+      impressions: number;
+      opens: number;
+      saves: number;
+      clicks: number;
+      views: number;
+      uniqueReach: number;
+      engagements: number;
+      engagementRate: number;
+      lastEventAt: string | null;
+    }> = [];
+
+    const creatorAgg = new Map<
+      string,
+      {
+        creatorId: string;
+        name: string;
+        username: string;
+        avatar: string;
+        niche: string;
+        isVerified: boolean;
+        isMonetized: boolean;
+        postsCount: number;
+        impressions: number;
+        opens: number;
+        saves: number;
+        clicks: number;
+        views: number;
+        engagements: number;
+      }
+    >();
+
+    for (const u of landingStore.showcaseUsers) {
+      creatorAgg.set(u.id, {
+        creatorId: u.id,
+        name: u.name,
+        username: u.username,
+        avatar: u.avatar,
+        niche: u.category,
+        isVerified: u.isVerified,
+        isMonetized: u.isMonetized,
+        postsCount: 0,
+        impressions: 0,
+        opens: 0,
+        saves: 0,
+        clicks: 0,
+        views: 0,
+        engagements: 0,
+      });
+      creatorReachSets.set(u.id, new Set<string>());
+    }
+
+    const nicheAgg = new Map<
+      string,
+      {
+        niche: string;
+        postsCount: number;
+        impressions: number;
+        opens: number;
+        saves: number;
+        clicks: number;
+        views: number;
+        engagements: number;
+        filterClicks: number;
+      }
+    >();
+
+    let totalImpressions = 0;
+    let totalOpens = 0;
+    let totalSaves = 0;
+    let totalClicks = 0;
+
+    for (const item of catalogMap.values()) {
+      if (creatorFilter && item.creatorId !== creatorFilter) continue;
+      if (nicheFilter && item.niche !== nicheFilter) continue;
+
+      const tracked = analyticsStore.posts[item.postId];
+      let impressions = 0;
+      let opens = 0;
+      let saves = 0;
+      let clicks = 0;
+      const postReachSet = new Set<string>();
+
+      if (tracked) {
+        if (!windowDateSet) {
+          impressions = tracked.impressions;
+          opens = tracked.opens;
+          saves = tracked.saves;
+          clicks = tracked.clicks;
+          for (const vid of tracked.reachVisitors) {
+            postReachSet.add(vid);
+          }
+          for (const [dk, dRec] of Object.entries(tracked.daily || {})) {
+            const chartBucket = dayBuckets.get(dk);
+            if (chartBucket) {
+              chartBucket.impressions += dRec.impressions;
+              chartBucket.opens += dRec.opens;
+              chartBucket.saves += dRec.saves;
+              chartBucket.clicks += dRec.clicks;
+              for (const vid of dRec.reachVisitors) chartBucket.reachSet.add(vid);
+            }
+          }
+        } else {
+          for (const dk of allowedDateKeys) {
+            const dRec = tracked.daily?.[dk];
+            if (!dRec) continue;
+            impressions += dRec.impressions;
+            opens += dRec.opens;
+            saves += dRec.saves;
+            clicks += dRec.clicks;
+            for (const vid of dRec.reachVisitors) {
+              postReachSet.add(vid);
+            }
+            const chartBucket = dayBuckets.get(dk);
+            if (chartBucket) {
+              chartBucket.impressions += dRec.impressions;
+              chartBucket.opens += dRec.opens;
+              chartBucket.saves += dRec.saves;
+              chartBucket.clicks += dRec.clicks;
+              for (const vid of dRec.reachVisitors) chartBucket.reachSet.add(vid);
+            }
+          }
+        }
+      }
+
+      const views = impressions + opens;
+      const engagements = opens + saves + clicks;
+      const uniqueReach = postReachSet.size;
+      const engagementRate = views > 0 ? Number(((engagements / views) * 100).toFixed(1)) : 0;
+
+      totalImpressions += impressions;
+      totalOpens += opens;
+      totalSaves += saves;
+      totalClicks += clicks;
+      for (const vid of postReachSet) globalReachSet.add(vid);
+
+      postsReport.push({
+        ...item,
+        impressions,
+        opens,
+        saves,
+        clicks,
+        views,
+        uniqueReach,
+        engagements,
+        engagementRate,
+        lastEventAt: tracked?.lastEventAt || null,
+      });
+
+      // Aggregate per creator
+      if (item.creatorId) {
+        const cEntry =
+          creatorAgg.get(item.creatorId) ||
+          (() => {
+            const created = {
+              creatorId: item.creatorId,
+              name: item.creatorName,
+              username: item.creatorUsername,
+              avatar: DEFAULT_AVATAR_URL,
+              niche: item.niche,
+              isVerified: true,
+              isMonetized: true,
+              postsCount: 0,
+              impressions: 0,
+              opens: 0,
+              saves: 0,
+              clicks: 0,
+              views: 0,
+              engagements: 0,
+            };
+            creatorAgg.set(item.creatorId, created);
+            creatorReachSets.set(item.creatorId, new Set<string>());
+            return created;
+          })();
+        cEntry.postsCount += 1;
+        cEntry.impressions += impressions;
+        cEntry.opens += opens;
+        cEntry.saves += saves;
+        cEntry.clicks += clicks;
+        cEntry.views += views;
+        cEntry.engagements += engagements;
+        const cReach = creatorReachSets.get(item.creatorId)!;
+        for (const vid of postReachSet) cReach.add(vid);
+      }
+
+      // Aggregate per niche
+      const nEntry =
+        nicheAgg.get(item.niche) ||
+        (() => {
+          const created = {
+            niche: item.niche,
+            postsCount: 0,
+            impressions: 0,
+            opens: 0,
+            saves: 0,
+            clicks: 0,
+            views: 0,
+            engagements: 0,
+            filterClicks: 0,
+          };
+          nicheAgg.set(item.niche, created);
+          nicheReachSets.set(item.niche, new Set<string>());
+          return created;
+        })();
+      nEntry.postsCount += 1;
+      nEntry.impressions += impressions;
+      nEntry.opens += opens;
+      nEntry.saves += saves;
+      nEntry.clicks += clicks;
+      nEntry.views += views;
+      nEntry.engagements += engagements;
+      const nReach = nicheReachSets.get(item.niche)!;
+      for (const vid of postReachSet) nReach.add(vid);
+    }
+
+    // Add niche filter clicks from nicheStats
+    for (const [nicheKey, nStats] of Object.entries(analyticsStore.niches)) {
+      if (nicheFilter && nicheKey !== nicheFilter) continue;
+      const nEntry = nicheAgg.get(nicheKey);
+      if (!nEntry) continue;
+      if (!windowDateSet) {
+        nEntry.filterClicks += nStats.filterClicks;
+      } else {
+        for (const dk of allowedDateKeys) {
+          nEntry.filterClicks += nStats.daily?.[dk]?.filterClicks || 0;
+        }
+      }
+    }
+
+    const totalViews = totalImpressions + totalOpens;
+    const totalEngagements = totalOpens + totalSaves + totalClicks;
+    const totalUniqueReach = globalReachSet.size;
+    const avgEngagementRate = totalViews > 0 ? Number(((totalEngagements / totalViews) * 100).toFixed(1)) : 0;
+
+    const visitorSnap = getSnapshot();
+
+    const creatorsList = Array.from(creatorAgg.values())
+      .filter(c => (!creatorFilter || c.creatorId === creatorFilter) && (!nicheFilter || c.niche === nicheFilter))
+      .map(c => {
+        const reach = creatorReachSets.get(c.creatorId)?.size || 0;
+        return {
+          ...c,
+          uniqueReach: reach,
+          engagementRate: c.views > 0 ? Number(((c.engagements / c.views) * 100).toFixed(1)) : 0,
+        };
+      })
+      .sort((a, b) => b.views - a.views || b.engagements - a.engagements || a.name.localeCompare(b.name));
+
+    const nichesList = Array.from(nicheAgg.values())
+      .map(n => {
+        const reach = nicheReachSets.get(n.niche)?.size || 0;
+        return {
+          ...n,
+          uniqueReach: reach,
+          engagementRate: n.views > 0 ? Number(((n.engagements / n.views) * 100).toFixed(1)) : 0,
+        };
+      })
+      .sort((a, b) => b.views - a.views || b.filterClicks - a.filterClicks);
+
+    const timeSeries = allowedDateKeys.map((dk, idx) => {
+      const b = dayBuckets.get(dk)!;
+      const views = b.impressions + b.opens;
+      const engagements = b.opens + b.saves + b.clicks;
+      return {
+        date: dk,
+        label: idx === allowedDateKeys.length - 1 ? 'Today' : formatDayLabel(dk),
+        views,
+        impressions: b.impressions,
+        reach: b.reachSet.size,
+        engagements,
+        opens: b.opens,
+        saves: b.saves,
+      };
+    });
+
+    postsReport.sort((a, b) => b.views - a.views || b.engagements - a.engagements);
+
+    const filteredActivity = analyticsStore.recentActivity
+      .filter(act => (!creatorFilter || act.creatorId === creatorFilter) && (!nicheFilter || act.niche === nicheFilter))
+      .slice(0, 25);
+
+    return {
+      windowDays: daysCount,
+      summary: {
+        totalViews,
+        totalImpressions,
+        uniqueReach: totalUniqueReach,
+        totalEngagements,
+        posterOpens: totalOpens,
+        offlineSaves: totalSaves,
+        linkClicks: totalClicks,
+        engagementRate: avgEngagementRate,
+        activeCreatorsCount: creatorsList.length,
+        trackedPostsCount: postsReport.length,
+        liveOnline: visitorSnap.liveOnline,
+        totalVisits: visitorSnap.totalVisits,
+        avgVisitDurationSeconds: visitorSnap.avgVisitDurationSeconds,
+      },
+      timeSeries,
+      creators: creatorsList,
+      posts: postsReport,
+      niches: nichesList,
+      recentActivity: filteredActivity,
+    };
+  }
+
+  app.get('/api/analytics/creators', requireOwner, (req: Request, res: Response) => {
+    const report = buildCreatorAnalyticsReport({
+      daysParam: req.query.days,
+      creatorFilter: req.query.creatorId,
+      nicheFilter: req.query.niche,
+    });
+    res.json(report);
+  });
+
+  app.get('/api/analytics/creators/export', requireOwner, (req: Request, res: Response) => {
+    const report = buildCreatorAnalyticsReport({
+      daysParam: req.query.days,
+      creatorFilter: req.query.creatorId,
+      nicheFilter: req.query.niche,
+    });
+    const lines = [
+      'post_title,creator_name,username,niche,views,impressions,unique_reach,poster_opens,offline_saves,link_clicks,engagements,engagement_rate_pct',
+    ];
+    for (const p of report.posts) {
+      lines.push(
+        [
+          csvCell(p.title),
+          csvCell(p.creatorName),
+          csvCell(`@${p.creatorUsername}`),
+          csvCell(p.niche),
+          csvCell(p.views),
+          csvCell(p.impressions),
+          csvCell(p.uniqueReach),
+          csvCell(p.opens),
+          csvCell(p.saves),
+          csvCell(p.clicks),
+          csvCell(p.engagements),
+          csvCell(p.engagementRate),
+        ].join(',')
+      );
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="momicore-creator-analytics.csv"');
+    res.send(lines.join('\n'));
+  });
+
+  // ---------------- PUBLIC /shorts REELS, AUTO-ROUTING UPLOAD & PROFILES ----------------
+  interface ShortsProfileRecord {
+    id: string;
+    userId: string;
+    username: string;
+    name: string;
+    avatar: string;
+    coverUrl: string;
+    category: string;
+    bio: string;
+    isVerified: boolean;
+    updatedAt: string;
+  }
+
+  interface ShortPostRecord {
+    id: string;
+    userId: string;
+    profileId: string;
+    mediaType: 'video' | 'image';
+    mediaUrl: string;
+    thumbnailUrl?: string;
+    caption: string;
+    category: string;
+    durationSeconds: number;
+    likesCount: number;
+    likedBy: string[];
+    createdAt: string;
+  }
+
+  interface LongVideoRecord {
+    id: string;
+    userId: string;
+    profileId: string;
+    title: string;
+    caption: string;
+    category: string;
+    videoUrl: string;
+    thumbnailUrl: string;
+    durationSeconds: number;
+    likesCount: number;
+    createdAt: string;
+  }
+
+  interface PersistedShortsStore {
+    profiles: Record<string, ShortsProfileRecord>;
+    shorts: ShortPostRecord[];
+    longVideos: LongVideoRecord[];
+  }
+
+  const SHORTS_STORE_PATH = path.join(DATA_DIR, 'shorts_store.json');
+  const SHORTS_MEDIA_DIR = path.join(DATA_DIR, 'shorts_media');
+  fs.mkdirSync(SHORTS_MEDIA_DIR, { recursive: true });
+  app.use('/shorts-media', express.static(SHORTS_MEDIA_DIR, { maxAge: '7d', acceptRanges: true }));
+
+  function createSeededShortsStore(): PersistedShortsStore {
+    const profiles: Record<string, ShortsProfileRecord> = {};
+    for (const u of landingStore.showcaseUsers) {
+      profiles[u.id] = {
+        id: u.id,
+        userId: u.id,
+        username: u.username,
+        name: u.name,
+        avatar: u.avatar,
+        coverUrl: u.defaultCover || '/media/posters/poster_cinema_horizon.jpg',
+        category: u.category,
+        bio: u.bio,
+        isVerified: u.isVerified,
+        updatedAt: u.createdAt || new Date().toISOString(),
+      };
+    }
+
+    const seededShorts: ShortPostRecord[] = [
+      {
+        id: 'short_seed_atelier',
+        userId: 'persona_chloe',
+        profileId: 'persona_chloe',
+        mediaType: 'video',
+        mediaUrl: '/media/video/atelier_editorial_reel.mp4',
+        thumbnailUrl: '/media/posters/poster_fashion_atelier.jpg',
+        caption: 'Velvet Noir evening silhouette walkthrough from our Milan atelier.',
+        category: 'Fashion & Atelier',
+        durationSeconds: 18,
+        likesCount: 42,
+        likedBy: [],
+        createdAt: '2026-12-10T18:00:00.000Z',
+      },
+      {
+        id: 'short_seed_cinema',
+        userId: 'persona_amir',
+        profileId: 'persona_amir',
+        mediaType: 'video',
+        mediaUrl: '/media/video/golden_horizon_broll.mp4',
+        thumbnailUrl: '/media/posters/poster_cinema_horizon.jpg',
+        caption: 'Anamorphic golden hour test reel for The Emerald Horizon.',
+        category: 'Movies & Cinema',
+        durationSeconds: 22,
+        likesCount: 68,
+        likedBy: [],
+        createdAt: '2026-12-10T17:30:00.000Z',
+      },
+      {
+        id: 'short_seed_drama',
+        userId: 'persona_sarah',
+        profileId: 'persona_sarah',
+        mediaType: 'video',
+        mediaUrl: '/media/video/crimson_ember_waves.mp4',
+        thumbnailUrl: '/media/posters/poster_drama_courtyard.jpg',
+        caption: 'Opening mood sequence from Episode 1 of Crimson Courtyard.',
+        category: 'Drama Series',
+        durationSeconds: 16,
+        likesCount: 53,
+        likedBy: [],
+        createdAt: '2026-12-10T17:00:00.000Z',
+      },
+      {
+        id: 'short_seed_music',
+        userId: 'persona_bilal',
+        profileId: 'persona_bilal',
+        mediaType: 'video',
+        mediaUrl: '/media/video/amber_spectrum_motion.mp4',
+        thumbnailUrl: '/media/posters/poster_music_nocturne.jpg',
+        caption: 'Nocturne in Emerald — live harmonic mastering session.',
+        category: 'Music & Audio',
+        durationSeconds: 20,
+        likesCount: 39,
+        likedBy: [],
+        createdAt: '2026-12-10T16:30:00.000Z',
+      },
+      {
+        id: 'short_seed_tech',
+        userId: 'persona_aurelia',
+        profileId: 'persona_aurelia',
+        mediaType: 'video',
+        mediaUrl: '/media/video/noir_product_showcase.mp4',
+        thumbnailUrl: '/media/posters/poster_tech_horizon.svg',
+        caption: 'Studio optical calibration & lens flare showcase.',
+        category: 'Tech & Engineering',
+        durationSeconds: 15,
+        likesCount: 31,
+        likedBy: [],
+        createdAt: '2026-12-10T16:00:00.000Z',
+      },
+      {
+        id: 'short_seed_culinary',
+        userId: 'persona_arslan',
+        profileId: 'persona_arslan',
+        mediaType: 'image',
+        mediaUrl: '/media/posters/poster_culinary_alchemy.jpg',
+        thumbnailUrl: '/media/posters/poster_culinary_alchemy.jpg',
+        caption: 'Saffron & Copper heritage reduction plated fresh in studio.',
+        category: 'Culinary Arts',
+        durationSeconds: 0,
+        likesCount: 27,
+        likedBy: [],
+        createdAt: '2026-12-10T15:30:00.000Z',
+      },
+    ];
+
+    return {
+      profiles,
+      shorts: seededShorts,
+      longVideos: [],
+    };
+  }
+
+  function loadShortsStore(): PersistedShortsStore {
+    try {
+      if (fs.existsSync(SHORTS_STORE_PATH)) {
+        const parsed = JSON.parse(fs.readFileSync(SHORTS_STORE_PATH, 'utf8'));
+        const seeded = createSeededShortsStore();
+        return {
+          profiles: {
+            ...seeded.profiles,
+            ...(parsed?.profiles && typeof parsed.profiles === 'object' ? parsed.profiles : {}),
+          },
+          shorts: Array.isArray(parsed?.shorts) && parsed.shorts.length > 0 ? parsed.shorts : seeded.shorts,
+          longVideos: Array.isArray(parsed?.longVideos) ? parsed.longVideos : [],
+        };
+      }
+    } catch {
+      // Fallback to seeded store
+    }
+    const fresh = createSeededShortsStore();
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(SHORTS_STORE_PATH, JSON.stringify(fresh, null, 2), { encoding: 'utf8', mode: 0o600 });
+    } catch {
+      // Ignore write error in restricted FS
+    }
+    return fresh;
+  }
+
+  const shortsStore: PersistedShortsStore = loadShortsStore();
+
+  function persistShortsStore(): void {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = `${SHORTS_STORE_PATH}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(shortsStore, null, 2), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmp, SHORTS_STORE_PATH);
+    } catch {
+      // Ignore write error in restricted FS
+    }
+  }
+
+  function resolveShortsProfile(profileId: string): ShortsProfileRecord | null {
+    if (shortsStore.profiles[profileId]) return shortsStore.profiles[profileId];
+    const byMatch = Object.values(shortsStore.profiles).find(
+      p => p.userId === profileId || p.username.toLowerCase() === profileId.toLowerCase()
+    );
+    if (byMatch) return byMatch;
+    const showcase = landingStore.showcaseUsers.find(
+      u => u.id === profileId || u.username.toLowerCase() === profileId.toLowerCase()
+    );
+    if (showcase) {
+      const created: ShortsProfileRecord = {
+        id: showcase.id,
+        userId: showcase.id,
+        username: showcase.username,
+        name: showcase.name,
+        avatar: showcase.avatar,
+        coverUrl: showcase.defaultCover || '/media/posters/poster_cinema_horizon.jpg',
+        category: showcase.category,
+        bio: showcase.bio,
+        isVerified: showcase.isVerified,
+        updatedAt: showcase.createdAt || new Date().toISOString(),
+      };
+      shortsStore.profiles[created.id] = created;
+      return created;
+    }
+    return null;
+  }
+
+  function hydrateShort(s: ShortPostRecord, viewerKey: string) {
+    const profile = resolveShortsProfile(s.profileId) || resolveShortsProfile(s.userId);
+    const likedBy = Array.isArray(s.likedBy) ? s.likedBy : [];
+    return {
+      ...s,
+      isLiked: viewerKey ? likedBy.includes(viewerKey) : false,
+      likesCount: Math.max(s.likesCount || 0, likedBy.length),
+      author: profile
+        ? {
+            id: profile.id,
+            userId: profile.userId,
+            username: profile.username,
+            name: profile.name,
+            avatar: profile.avatar,
+            coverUrl: profile.coverUrl,
+            category: profile.category,
+            bio: profile.bio,
+            isVerified: profile.isVerified,
+          }
+        : {
+            id: s.profileId,
+            userId: s.userId,
+            username: 'creator',
+            name: 'MomiCore Creator',
+            avatar: DEFAULT_AVATAR_URL,
+            coverUrl: '/media/posters/poster_cinema_horizon.jpg',
+            category: s.category,
+            bio: 'MomiCore Creator',
+            isVerified: false,
+          },
+    };
+  }
+
+  function hydrateLongVideo(v: LongVideoRecord) {
+    const profile = resolveShortsProfile(v.profileId) || resolveShortsProfile(v.userId);
+    return {
+      ...v,
+      author: profile
+        ? {
+            id: profile.id,
+            userId: profile.userId,
+            username: profile.username,
+            name: profile.name,
+            avatar: profile.avatar,
+            coverUrl: profile.coverUrl,
+            category: profile.category,
+            bio: profile.bio,
+            isVerified: profile.isVerified,
+          }
+        : {
+            id: v.profileId,
+            userId: v.userId,
+            username: 'creator',
+            name: 'MomiCore Creator',
+            avatar: DEFAULT_AVATAR_URL,
+            coverUrl: '/media/posters/poster_cinema_horizon.jpg',
+            category: v.category,
+            bio: 'MomiCore Creator',
+            isVerified: false,
+          },
+    };
+  }
+
+  const MAX_MEDIA_UPLOAD_BYTES = 75 * 1024 * 1024;
+  const ALLOWED_UPLOAD_MIME_EXT: Record<string, { ext: string; mediaType: 'image' | 'video' }> = {
+    'image/jpeg': { ext: 'jpg', mediaType: 'image' },
+    'image/jpg': { ext: 'jpg', mediaType: 'image' },
+    'image/png': { ext: 'png', mediaType: 'image' },
+    'image/webp': { ext: 'webp', mediaType: 'image' },
+    'image/gif': { ext: 'gif', mediaType: 'image' },
+    'video/mp4': { ext: 'mp4', mediaType: 'video' },
+    'video/webm': { ext: 'webm', mediaType: 'video' },
+    'video/quicktime': { ext: 'mov', mediaType: 'video' },
+    'video/x-m4v': { ext: 'm4v', mediaType: 'video' },
+    'video/3gpp': { ext: '3gp', mediaType: 'video' },
+  };
+
+  // Public Shorts Feed (no login required)
+  app.get('/api/shorts', (req: Request, res: Response) => {
+    const viewerKey = typeof req.query.viewerId === 'string' ? req.query.viewerId.trim().slice(0, 80) : '';
+    const shorts = shortsStore.shorts.map(s => hydrateShort(s, viewerKey));
+    const longVideos = shortsStore.longVideos.map(v => hydrateLongVideo(v));
+    res.json({
+      shorts,
+      longVideos,
+      profiles: Object.values(shortsStore.profiles),
+    });
+  });
+
+  // Public Like Toggle on Short
+  app.post('/api/shorts/:id/like', publicFormLimiter, (req: Request, res: Response) => {
+    const target = shortsStore.shorts.find(s => s.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Short not found.' });
+      return;
+    }
+    const rawActor = req.body?.visitorId || req.ip || 'anon';
+    const actorKey = sanitizeId(rawActor, 'vis');
+    if (!Array.isArray(target.likedBy)) target.likedBy = [];
+
+    const idx = target.likedBy.indexOf(actorKey);
+    let isLiked: boolean;
+    if (idx >= 0) {
+      target.likedBy.splice(idx, 1);
+      target.likesCount = Math.max(0, (target.likesCount || 1) - 1);
+      isLiked = false;
+    } else {
+      target.likedBy.push(actorKey);
+      target.likesCount = (target.likesCount || 0) + 1;
+      isLiked = true;
+    }
+    persistShortsStore();
+    res.json({ id: target.id, likesCount: target.likesCount, isLiked });
+  });
+
+  // Public Profile Lookup (for tapping DP)
+  app.get('/api/shorts/profiles/:profileId', (req: Request, res: Response) => {
+    const viewerKey = typeof req.query.viewerId === 'string' ? req.query.viewerId.trim().slice(0, 80) : '';
+    const profile = resolveShortsProfile(req.params.profileId);
+    if (!profile) {
+      res.status(404).json({ error: 'Creator profile not found.' });
+      return;
+    }
+    const shorts = shortsStore.shorts
+      .filter(s => s.profileId === profile.id || s.userId === profile.userId)
+      .map(s => hydrateShort(s, viewerKey));
+    const longVideos = shortsStore.longVideos
+      .filter(v => v.profileId === profile.id || v.userId === profile.userId)
+      .map(v => hydrateLongVideo(v));
+    res.json({ profile, shorts, longVideos });
+  });
+
+  // Binary Media Upload for Authenticated Users (supports large mobile phone videos without base64 bloat)
+  app.post(
+    '/api/shorts/upload-media',
+    requireAuthenticatedUser,
+    express.raw({ type: '*/*', limit: '76mb' }),
+    (req: Request, res: Response) => {
+      const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      const spec = ALLOWED_UPLOAD_MIME_EXT[contentType];
+      if (!spec) {
+        res.status(400).json({ error: 'Unsupported media format. Please choose an MP4/WebM/MOV video or JPG/PNG/WEBP image.' });
+        return;
+      }
+      const buf = req.body;
+      if (!Buffer.isBuffer(buf) || buf.length === 0) {
+        res.status(400).json({ error: 'Uploaded file was empty.' });
+        return;
+      }
+      if (buf.length > MAX_MEDIA_UPLOAD_BYTES) {
+        res.status(413).json({ error: 'File exceeds the 75MB mobile upload limit.' });
+        return;
+      }
+
+      const fileId = `media_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${spec.ext}`;
+      const diskPath = path.join(SHORTS_MEDIA_DIR, fileId);
+      fs.writeFileSync(diskPath, buf, { mode: 0o644 });
+      res.status(201).json({
+        mediaUrl: `/shorts-media/${fileId}`,
+        mediaType: spec.mediaType,
+        bytes: buf.length,
+      });
+    }
+  );
+
+  // Create Post (Auto Rule: Image -> Shorts, Video < 120s -> Shorts, Video >= 120s -> Long Videos)
+  app.post('/api/shorts', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const mediaType: 'image' | 'video' = req.body?.mediaType === 'video' ? 'video' : 'image';
+    const mediaUrl = sanitizeSafeMediaUrl(req.body?.mediaUrl, '');
+    const thumbnailUrl = sanitizeSafeMediaUrl(req.body?.thumbnailUrl, mediaType === 'image' ? mediaUrl : '/media/posters/poster_cinema_horizon.jpg');
+    const rawDuration = Number(req.body?.durationSeconds ?? 0);
+    const durationSeconds = mediaType === 'image' ? 0 : Math.max(1, Math.round(Number.isFinite(rawDuration) ? rawDuration : 0));
+    const caption = typeof req.body?.caption === 'string' ? req.body.caption.trim().slice(0, 500) : '';
+    const title = typeof req.body?.title === 'string' && req.body.title.trim()
+      ? req.body.title.trim().slice(0, 140)
+      : caption.split('\n')[0].slice(0, 80) || 'MomiCore Original';
+    const category = typeof req.body?.category === 'string' && req.body.category.trim()
+      ? req.body.category.trim().slice(0, 60)
+      : 'General';
+
+    if (!mediaUrl) {
+      res.status(400).json({ error: 'Valid image or video file is required.' });
+      return;
+    }
+
+    // Ensure creator profile exists and stays synced
+    let profile = resolveShortsProfile(authUser.id);
+    if (!profile) {
+      profile = {
+        id: authUser.id,
+        userId: authUser.id,
+        username: authUser.username,
+        name: (typeof req.body?.authorName === 'string' && req.body.authorName.trim().slice(0, 80)) || authUser.name,
+        avatar: sanitizeSafeMediaUrl(req.body?.authorAvatar || authUser.avatar, DEFAULT_AVATAR_URL),
+        coverUrl: sanitizeSafeMediaUrl(req.body?.authorCover, '/media/posters/poster_cinema_horizon.jpg'),
+        category,
+        bio: (typeof req.body?.authorBio === 'string' && req.body.authorBio.trim().slice(0, 300)) || 'MomiCore Creator',
+        isVerified: authUser.email === OWNER_EMAIL,
+        updatedAt: new Date().toISOString(),
+      };
+      shortsStore.profiles[profile.id] = profile;
+    } else if (!profile.category || profile.category === 'General') {
+      profile.category = category;
+    }
+
+    const goesToLongVideos = mediaType === 'video' && durationSeconds >= 120;
+
+    if (goesToLongVideos) {
+      const longItem: LongVideoRecord = {
+        id: `lv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        userId: authUser.id,
+        profileId: profile.id,
+        title,
+        caption: caption || title,
+        category,
+        videoUrl: mediaUrl,
+        thumbnailUrl,
+        durationSeconds,
+        likesCount: 0,
+        createdAt: new Date().toISOString(),
+      };
+      shortsStore.longVideos.unshift(longItem);
+      persistShortsStore();
+      res.status(201).json({
+        destination: 'long_video',
+        item: hydrateLongVideo(longItem),
+        profile,
+      });
+      return;
+    }
+
+    const shortItem: ShortPostRecord = {
+      id: `sh_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      userId: authUser.id,
+      profileId: profile.id,
+      mediaType,
+      mediaUrl,
+      thumbnailUrl: mediaType === 'image' ? mediaUrl : thumbnailUrl,
+      caption: caption || title,
+      category,
+      durationSeconds,
+      likesCount: 0,
+      likedBy: [],
+      createdAt: new Date().toISOString(),
+    };
+    shortsStore.shorts.unshift(shortItem);
+    persistShortsStore();
+    res.status(201).json({
+      destination: 'short',
+      item: hydrateShort(shortItem, authUser.id),
+      profile,
+    });
+  });
+
+  // Owner or Self Profile Edit (DP, Cover Image, Name, Category, Bio)
+  app.patch('/api/shorts/profiles/:profileId', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const profileId = req.params.profileId;
+    let target = resolveShortsProfile(profileId);
+    const isPlatformOwner = authUser.email === OWNER_EMAIL;
+
+    if (!target) {
+      if (authUser.id !== profileId && !isPlatformOwner) {
+        res.status(403).json({ error: 'Only the profile owner or MomiCore founder can edit this profile.' });
+        return;
+      }
+      target = {
+        id: profileId,
+        userId: profileId,
+        username: authUser.username,
+        name: authUser.name,
+        avatar: authUser.avatar || DEFAULT_AVATAR_URL,
+        coverUrl: '/media/posters/poster_cinema_horizon.jpg',
+        category: 'General',
+        bio: 'MomiCore Creator',
+        isVerified: isPlatformOwner,
+        updatedAt: new Date().toISOString(),
+      };
+      shortsStore.profiles[target.id] = target;
+    }
+
+    if (target.userId !== authUser.id && target.id !== authUser.id && !isPlatformOwner) {
+      res.status(403).json({ error: 'Only the profile owner can edit these details.' });
+      return;
+    }
+
+    if (typeof req.body?.name === 'string' && req.body.name.trim()) {
+      target.name = req.body.name.trim().slice(0, 80);
+    }
+    if (typeof req.body?.category === 'string' && req.body.category.trim()) {
+      target.category = req.body.category.trim().slice(0, 60);
+    }
+    if (typeof req.body?.bio === 'string') {
+      target.bio = req.body.bio.trim().slice(0, 300);
+    }
+    if (typeof req.body?.avatar === 'string' && req.body.avatar.trim()) {
+      target.avatar = sanitizeSafeMediaUrl(req.body.avatar, target.avatar);
+    }
+    if (typeof req.body?.coverUrl === 'string' && req.body.coverUrl.trim()) {
+      target.coverUrl = sanitizeSafeMediaUrl(req.body.coverUrl, target.coverUrl);
+    }
+    target.updatedAt = new Date().toISOString();
+
+    // Sync edits back to landing showcase user if matching showcase persona
+    const showcaseTarget = landingStore.showcaseUsers.find(u => u.id === target!.id || u.id === target!.userId);
+    if (showcaseTarget && isPlatformOwner) {
+      showcaseTarget.name = target.name;
+      showcaseTarget.category = target.category;
+      showcaseTarget.bio = target.bio;
+      showcaseTarget.avatar = target.avatar;
+      showcaseTarget.defaultCover = target.coverUrl;
+      persistLandingStore();
+      broadcastLandingUpdate();
+    }
+
+    persistShortsStore();
+    res.json({ profile: target });
   });
 
   const isProd = process.env.NODE_ENV === 'production';

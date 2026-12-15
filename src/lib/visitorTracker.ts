@@ -42,7 +42,7 @@ function randomId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function getOrCreateVisitorId(): string {
+export function getOrCreateVisitorId(): string {
   if (typeof window === 'undefined') return randomId('vis');
   try {
     const existing = window.localStorage.getItem(VISITOR_KEY);
@@ -188,6 +188,8 @@ class RealtimeVisitorClient {
             this.notify();
           } else if (msg?.type === 'landing:update' && typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('momicore-landing-data-updated'));
+          } else if (msg?.type === 'analytics:update' && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('momicore-analytics-updated'));
           }
         } catch {
           // Ignore invalid socket frames

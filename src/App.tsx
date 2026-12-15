@@ -6,6 +6,12 @@ import { useRealtimeVisitors } from './lib/visitorTracker';
 import { supabaseService, isOwnerEmail } from './services/supabaseService';
 import { LandingPageView } from './components/LandingPageView';
 import { OwnerDashboardView } from './components/OwnerDashboardView';
+import { ShortsView } from './components/ShortsView';
+import { BottomNavBar } from './components/BottomNavBar';
+import { SignupPage } from './components/auth/SignupPage';
+import { VerifyPage } from './components/auth/VerifyPage';
+import { LoginPage } from './components/auth/LoginPage';
+import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { AuthModal } from './components/AuthModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { Download, X as CloseIcon } from 'lucide-react';
@@ -23,14 +29,47 @@ function checkIsOwner(user: User | null): boolean {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => supabaseService.getLocallyStoredUser());
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/'
+  );
   const [ownerMode, setOwnerMode] = useState<'dashboard' | 'visitor_preview' | 'legacy_studio'>('dashboard');
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<AppUpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [openUploadNonce, setOpenUploadNonce] = useState(0);
+  const [openProfileNonce, setOpenProfileNonce] = useState(0);
+  const [closeProfileNonce, setCloseProfileNonce] = useState(0);
+  const [shortsProfileOpen, setShortsProfileOpen] = useState(false);
 
   const isOwner = checkIsOwner(currentUser);
-  useRealtimeVisitors(isOwner ? 'admin' : 'home');
+  const isShortsRoute = pathname === '/shorts' || pathname.startsWith('/shorts/');
+  const isSignupRoute = pathname === '/signup' || pathname.startsWith('/signup/');
+  const isVerifyRoute = pathname === '/verify' || pathname.startsWith('/verify/');
+  const isLoginRoute = pathname === '/login' || pathname.startsWith('/login/');
+  const isForgotRoute = pathname === '/forgot-password' || pathname.startsWith('/forgot-password/');
+  const isAuthRoute = isSignupRoute || isVerifyRoute || isLoginRoute || isForgotRoute;
+  useRealtimeVisitors(isShortsRoute ? 'shorts' : isAuthRoute ? 'auth' : isOwner ? 'admin' : 'home');
+
+  const navigateTo = useCallback(
+    (nextPath: '/' | '/shorts' | '/signup' | '/verify' | '/login' | '/forgot-password') => {
+      if (typeof window === 'undefined') return;
+      if (window.location.pathname !== nextPath) {
+        window.history.pushState({}, '', nextPath);
+      }
+      setPathname(nextPath);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    []
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPathname(window.location.pathname || '/');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'crimson_jade');
@@ -84,13 +123,13 @@ export default function App() {
       .catch(() => {});
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') {
+      if (event === 'PASSWORD_RECOVERY' && !window.location.pathname.startsWith('/verify')) {
         setIsResetPasswordOpen(true);
       }
       if (event === 'SIGNED_OUT') {
         supabaseService.clearLocallyStoredUser();
         setCurrentUser(null);
-      } else if (session?.user) {
+      } else if (session?.user && !window.location.pathname.startsWith('/verify')) {
         void handleRefreshProfile();
       }
     });
@@ -154,13 +193,45 @@ export default function App() {
         </div>
       )}
 
-      {/* Owner vs Visitor Strict Routing */}
-      {isOwner ? (
+      {/* Auth Routes OR Public /shorts Screen OR Owner / Countdown Landing Routing */}
+      {isSignupRoute ? (
+        <SignupPage onNavigate={navigateTo} />
+      ) : isVerifyRoute ? (
+        <VerifyPage onNavigate={navigateTo} />
+      ) : isLoginRoute ? (
+        <LoginPage
+          onNavigate={navigateTo}
+          onLoginSuccess={user => {
+            setCurrentUser(user);
+            if (checkIsOwner(user)) {
+              setOwnerMode('dashboard');
+            }
+            void handleRefreshProfile();
+          }}
+        />
+      ) : isForgotRoute ? (
+        <ForgotPasswordPage onNavigate={navigateTo} />
+      ) : isShortsRoute ? (
+        <ShortsView
+          currentUser={currentUser}
+          onRequireAuth={() => navigateTo('/login')}
+          onBackToLanding={() => {
+            setShortsProfileOpen(false);
+            navigateTo('/');
+          }}
+          onUpdateUser={updated => setCurrentUser(updated)}
+          openUploadNonce={openUploadNonce}
+          openProfileNonce={openProfileNonce}
+          closeProfileNonce={closeProfileNonce}
+          onProfileVisibilityChange={setShortsProfileOpen}
+        />
+      ) : isOwner ? (
         ownerMode === 'visitor_preview' ? (
           <LandingPageView
             currentUser={currentUser}
             onOpenAuth={() => setIsAuthOpen(true)}
             onLogout={handleLogout}
+            onOpenShorts={() => navigateTo('/shorts')}
             isOwnerPreview={true}
             onExitOwnerPreview={() => setOwnerMode('dashboard')}
           />
@@ -199,6 +270,46 @@ export default function App() {
           currentUser={currentUser}
           onOpenAuth={() => setIsAuthOpen(true)}
           onLogout={handleLogout}
+          onOpenShorts={() => navigateTo('/shorts')}
+        />
+      )}
+
+      {/* Bottom 4-Icon Navigation Bar on Home & Shorts */}
+      {(isShortsRoute || (!isAuthRoute && (!isOwner || ownerMode === 'visitor_preview'))) && (
+        <BottomNavBar
+          activeTab={
+            isShortsRoute
+              ? shortsProfileOpen
+                ? 'profile'
+                : 'shorts'
+              : 'home'
+          }
+          currentUser={currentUser}
+          onGoHome={() => {
+            setShortsProfileOpen(false);
+            navigateTo('/');
+          }}
+          onGoShorts={() => {
+            setShortsProfileOpen(false);
+            setCloseProfileNonce(n => n + 1);
+            navigateTo('/shorts');
+          }}
+          onUpload={() => {
+            if (!currentUser) {
+              navigateTo('/login');
+              return;
+            }
+            navigateTo('/shorts');
+            setOpenUploadNonce(n => n + 1);
+          }}
+          onOpenProfile={() => {
+            if (!currentUser) {
+              navigateTo('/login');
+              return;
+            }
+            navigateTo('/shorts');
+            setOpenProfileNonce(n => n + 1);
+          }}
         />
       )}
 
@@ -206,6 +317,7 @@ export default function App() {
       <AuthModal
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
+        allowPublicCreatorAuth={isShortsRoute}
         onLoginSuccess={user => {
           setCurrentUser(user);
           if (checkIsOwner(user)) {

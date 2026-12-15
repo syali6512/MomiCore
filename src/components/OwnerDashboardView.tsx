@@ -3,6 +3,7 @@ import { User, AppCountdown } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { ShowcaseEntryItem, ShowcaseUserItem } from './LandingPageView';
 import { LiveVisitorsWidget } from './LiveVisitorsWidget';
+import { CreatorAnalyticsPanel } from './CreatorAnalyticsPanel';
 import { applyMomiCoreWatermarkToImageFile } from '../utils/watermark';
 import { ownerFetch } from '../lib/ownerAuth';
 import { sanitizeCsvCell, sanitizeHttpUrl, sanitizeMediaSrc } from '../utils/safeUrl';
@@ -29,6 +30,7 @@ import {
   UserPlus,
   X,
   Check,
+  BarChart3,
 } from 'lucide-react';
 
 interface WaitlistRow {
@@ -84,7 +86,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   onLogout,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'upload' | 'users' | 'directory' | 'submissions' | 'waitlist' | 'countdown' | 'visitors'
+    'upload' | 'users' | 'directory' | 'submissions' | 'waitlist' | 'countdown' | 'visitors' | 'analytics'
   >('upload');
 
   const [showcaseUsers, setShowcaseUsers] = useState<ShowcaseUserItem[]>([]);
@@ -965,6 +967,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-white/10">
           {[
             { id: 'upload', label: `Showcase Posts (${showcaseEntries.length})`, icon: UploadCloud },
+            { id: 'analytics', label: 'Creator Analytics', icon: BarChart3 },
             { id: 'users', label: `Showcase Users (${showcaseUsers.length})`, icon: UserPlus },
             { id: 'directory', label: `Verify & Monetized (${directoryEntries.length})`, icon: ShieldCheck },
             { id: 'submissions', label: `Submitted Videos (${submissions.length})`, icon: Video },
@@ -2114,6 +2117,9 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                 <LiveVisitorsWidget variant="panel" />
               </div>
             )}
+
+            {/* TAB 8: CREATOR ANALYTICS */}
+            {activeTab === 'analytics' && <CreatorAnalyticsPanel />}
           </>
         )}
       </main>

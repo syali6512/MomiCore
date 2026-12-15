@@ -261,3 +261,80 @@
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.shorts-feed-snap {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+@keyframes momi-heart-pop {
+  0% {
+    transform: scale(1);
+  }
+  32% {
+    transform: scale(1.36);
+  }
+  68% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes momi-heart-ring {
+  0% {
+    opacity: 0.75;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes momi-float-heart {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.45) rotate(-10deg);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -58%) scale(1.18) rotate(4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -120%) scale(1.45) rotate(0deg);
+  }
+}
+
+.animate-heart-pop {
+  animation: momi-heart-pop 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-heart-ring {
+  animation: momi-heart-ring 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-float-heart {
+  animation: momi-float-heart 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-heart-pop,
+  .animate-heart-ring,
+  .animate-float-heart {
+    animation: none;
+  }
+}
+

@@ -1,7 +1,6 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { Note, Product, User } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { getStarterShowcaseNotes } from '../data/showcaseProfiles';
 import { FEATURES } from '../config/features';
 import { AdsterraNativeBanner } from './AdsterraNativeBanner';
 import { CountdownBanner } from './CountdownBanner';
@@ -74,12 +73,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({
 
   const searchQuery = externalSearchQuery.trim().toLowerCase();
 
-  const starterShowcaseNotes = useMemo(
-    () => getStarterShowcaseNotes().filter(n => !locallyHiddenIds.includes(n.id)),
-    [locallyHiddenIds]
-  );
-  const rawNotes = notes && notes.length > 0 ? notes : starterShowcaseNotes;
-  const activeNotes = rawNotes.filter(n => !locallyHiddenIds.includes(n.id));
+  const activeNotes = (notes || []).filter(n => !locallyHiddenIds.includes(n.id));
 
   const productCategories = ['All', ...Array.from(new Set(products.map(p => p.category)))];
 

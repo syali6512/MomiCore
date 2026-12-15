@@ -102,22 +102,87 @@ function formatDurationMMSS(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+async function normalizeImageFileForUpload(
+  file: File,
+  maxDimension = 1600
+): Promise<{ blob: Blob; mimeType: string; previewUrl: string }> {
+  const rawPreviewUrl = URL.createObjectURL(file);
+  if (file.type === 'image/gif') {
+    return { blob: file, mimeType: 'image/gif', previewUrl: rawPreviewUrl };
+  }
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image decode unavailable'));
+      el.src = rawPreviewUrl;
+    });
+
+    const origW = img.naturalWidth || img.width || 800;
+    const origH = img.naturalHeight || img.height || 800;
+    let w = origW;
+    let h = origH;
+    if (w > maxDimension || h > maxDimension) {
+      const ratio = Math.min(maxDimension / w, maxDimension / h);
+      w = Math.max(1, Math.round(w * ratio));
+      h = Math.max(1, Math.round(h * ratio));
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(img, 0, 0, w, h);
+      const jpegBlob = await new Promise<Blob | null>(resolve =>
+        canvas.toBlob(b => resolve(b), 'image/jpeg', 0.9)
+      );
+      if (jpegBlob) {
+        URL.revokeObjectURL(rawPreviewUrl);
+        return {
+          blob: jpegBlob,
+          mimeType: 'image/jpeg',
+          previewUrl: URL.createObjectURL(jpegBlob),
+        };
+      }
+    }
+  } catch {
+    // Fall back to original file when browser canvas re-encode isn't needed
+  }
+
+  return {
+    blob: file,
+    mimeType: file.type || 'image/jpeg',
+    previewUrl: rawPreviewUrl,
+  };
+}
+
 async function inspectMobileMediaFile(file: File): Promise<{
   mediaType: 'image' | 'video';
   durationSeconds: number;
   thumbnailBlob: Blob | null;
   previewUrl: string;
+  normalizedFile?: File;
 }> {
-  const previewUrl = URL.createObjectURL(file);
-
   if (file.type.startsWith('image/')) {
+    const normalized = await normalizeImageFileForUpload(file, 1600);
+    const outFile =
+      normalized.blob instanceof File
+        ? normalized.blob
+        : new File([normalized.blob], `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, {
+            type: normalized.mimeType,
+          });
     return {
       mediaType: 'image',
       durationSeconds: 0,
       thumbnailBlob: null,
-      previewUrl,
+      previewUrl: normalized.previewUrl,
+      normalizedFile: outFile,
     };
   }
+
+  const previewUrl = URL.createObjectURL(file);
 
   return await new Promise((resolve, reject) => {
     const video = document.createElement('video');
@@ -234,6 +299,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const [pausedIds, setPausedIds] = useState<Record<string, boolean>>({});
+  const [likeAnimKeys, setLikeAnimKeys] = useState<Record<string, number>>({});
+  const [heartBursts, setHeartBursts] = useState<Array<{ key: number; shortId: string; x: number; y: number }>>([]);
   const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
 
   // Upload state
@@ -274,6 +341,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const tapTimerRef = useRef<number | null>(null);
+  const lastTapRef = useRef<{ shortId: string; time: number } | null>(null);
   const visitorIdRef = useRef<string>(getOrCreateVisitorId());
 
   const showToast = useCallback((type: 'success' | 'info' | 'error', text: string) => {
@@ -361,17 +430,23 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
     const observer = new IntersectionObserver(
       entries => {
+        let bestIdx = -1;
+        let bestRatio = 0;
         for (const entry of entries) {
-          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.5 && entry.intersectionRatio >= bestRatio) {
             const idxAttr = entry.target.getAttribute('data-index');
             const idx = idxAttr !== null ? Number(idxAttr) : -1;
             if (idx >= 0 && idx < shorts.length) {
-              setActiveIndex(idx);
+              bestIdx = idx;
+              bestRatio = entry.intersectionRatio;
             }
           }
         }
+        if (bestIdx >= 0) {
+          setActiveIndex(bestIdx);
+        }
       },
-      { root, threshold: [0.6, 0.85] }
+      { root, threshold: [0.5, 0.75, 0.95] }
     );
 
     shorts.forEach((_, idx) => {
@@ -398,24 +473,75 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     });
   }, [activeIndex, shorts, isMuted, pausedIds, isUploadOpen, activeProfile]);
 
-  const scrollToSlide = (targetIndex: number) => {
-    const clamped = Math.max(0, Math.min(shorts.length - 1, targetIndex));
-    const el = slideRefs.current[clamped];
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
+  const scrollToSlide = useCallback(
+    (targetIndex: number) => {
+      const clamped = Math.max(0, Math.min(shorts.length - 1, targetIndex));
+      const el = slideRefs.current[clamped];
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    },
+    [shorts.length]
+  );
+
+  // Desktop ArrowUp/ArrowDown keyboard navigation
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isUploadOpen || activeProfile || isEditProfileOpen || playingLongVideo) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        scrollToSlide(activeIndex + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        scrollToSlide(activeIndex - 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeIndex, isUploadOpen, activeProfile, isEditProfileOpen, playingLongVideo, scrollToSlide]);
+
+  useEffect(() => {
+    return () => {
+      if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    };
+  }, []);
 
   const handleTogglePlay = (shortId: string) => {
     setPausedIds(prev => ({ ...prev, [shortId]: !prev[shortId] }));
   };
 
-  const handleToggleLike = async (shortId: string) => {
-    // Optimistic UI update
+  const triggerHeartPopAnimation = useCallback((shortId: string) => {
+    setLikeAnimKeys(prev => ({ ...prev, [shortId]: (prev[shortId] || 0) + 1 }));
+  }, []);
+
+  const spawnFloatingHeartBurst = useCallback((shortId: string, x: number, y: number) => {
+    const key = Date.now() + Math.random();
+    setHeartBursts(prev => [...prev.slice(-5), { key, shortId, x, y }]);
+    window.setTimeout(() => {
+      setHeartBursts(prev => prev.filter(b => b.key !== key));
+    }, 650);
+  }, []);
+
+  const handleToggleLike = async (shortId: string, forceLikeOnly = false) => {
+    const current = shorts.find(s => s.id === shortId);
+    if (!current) return;
+
+    if (forceLikeOnly && current.isLiked) {
+      triggerHeartPopAnimation(shortId);
+      return;
+    }
+
+    const nextLiked = forceLikeOnly ? true : !current.isLiked;
+    if (nextLiked) {
+      triggerHeartPopAnimation(shortId);
+    }
+
+    // Optimistic UI update at 0ms
     setShorts(prev =>
       prev.map(s => {
         if (s.id !== shortId) return s;
-        const nextLiked = !s.isLiked;
         return {
           ...s,
           isLiked: nextLiked,
@@ -439,6 +565,34 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       }
     } catch {
       // Keep optimistic toggle
+    }
+  };
+
+  const handleMediaTap = (e: React.MouseEvent<HTMLDivElement>, item: ShortItem) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const now = Date.now();
+    const last = lastTapRef.current;
+
+    if (last && last.shortId === item.id && now - last.time < 240) {
+      if (tapTimerRef.current) {
+        window.clearTimeout(tapTimerRef.current);
+        tapTimerRef.current = null;
+      }
+      lastTapRef.current = null;
+      spawnFloatingHeartBurst(item.id, x, y);
+      void handleToggleLike(item.id, true);
+      return;
+    }
+
+    lastTapRef.current = { shortId: item.id, time: now };
+    if (item.mediaType === 'video') {
+      if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = window.setTimeout(() => {
+        tapTimerRef.current = null;
+        handleTogglePlay(item.id);
+      }, 220);
     }
   };
 
@@ -477,7 +631,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     }
     try {
       const info = await inspectMobileMediaFile(file);
-      setSelectedFile(file);
+      setSelectedFile(info.normalizedFile || file);
       setDetectedMediaType(info.mediaType);
       setDetectedDuration(info.durationSeconds);
       setThumbnailBlob(info.thumbnailBlob);
@@ -489,6 +643,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       setUploadError(err?.message || 'Unable to inspect selected file.');
     } finally {
       setInspectingFile(false);
+      e.target.value = '';
     }
   };
 
@@ -641,7 +796,23 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       );
       if (res.ok) {
         const data = await res.json();
-        setActiveProfile(data.profile);
+        const serverProfile: ShortsProfile = data.profile;
+        if (currentUser && (currentUser.id === profileId || currentUser.id === serverProfile.userId)) {
+          const isDefaultAvatar =
+            !serverProfile.avatar || serverProfile.avatar === '/assets/aistudio/momiroot_custom_logo.jpg';
+          const isDefaultCover =
+            !serverProfile.coverUrl || serverProfile.coverUrl === '/media/posters/poster_cinema_horizon.jpg';
+          setActiveProfile({
+            ...serverProfile,
+            avatar: isDefaultAvatar && currentUser.avatar ? currentUser.avatar : serverProfile.avatar,
+            coverUrl:
+              isDefaultCover && currentUser.bannerUrl
+                ? currentUser.bannerUrl
+                : serverProfile.coverUrl,
+          });
+        } else {
+          setActiveProfile(serverProfile);
+        }
         setProfileShorts(Array.isArray(data.shorts) ? data.shorts : []);
         setProfileLongVideos(Array.isArray(data.longVideos) ? data.longVideos : []);
       } else if (currentUser && (currentUser.id === profileId || currentUser.username === profileId)) {
@@ -686,6 +857,34 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     setEditCoverFile(null);
     setEditError('');
     setIsEditProfileOpen(true);
+  };
+
+  const handleEditImageSelect = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    kind: 'avatar' | 'cover'
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setEditError('');
+    try {
+      const normalized = await normalizeImageFileForUpload(file, kind === 'avatar' ? 720 : 1600);
+      const cleanFile =
+        normalized.blob instanceof File
+          ? normalized.blob
+          : new File([normalized.blob], `${kind}_${Date.now()}.jpg`, { type: normalized.mimeType });
+      if (kind === 'avatar') {
+        if (editAvatarPreview.startsWith('blob:')) URL.revokeObjectURL(editAvatarPreview);
+        setEditAvatarFile(cleanFile);
+        setEditAvatarPreview(normalized.previewUrl);
+      } else {
+        if (editCoverPreview.startsWith('blob:')) URL.revokeObjectURL(editCoverPreview);
+        setEditCoverFile(cleanFile);
+        setEditCoverPreview(normalized.previewUrl);
+      }
+    } catch (err: any) {
+      setEditError(err?.message || 'Could not load the selected photo.');
+    }
   };
 
   const handleSaveProfileEdit = async (e: React.FormEvent) => {
@@ -745,12 +944,41 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
       const updated: ShortsProfile = payload.profile;
       setActiveProfile(updated);
+      setProfileShorts(prev =>
+        prev.map(s =>
+          s.profileId === updated.id || s.userId === updated.userId ? { ...s, author: updated } : s
+        )
+      );
+      setProfileLongVideos(prev =>
+        prev.map(v =>
+          v.profileId === updated.id || v.userId === updated.userId ? { ...v, author: updated } : v
+        )
+      );
+      setShorts(prev =>
+        prev.map(s =>
+          s.profileId === updated.id || s.userId === updated.userId ? { ...s, author: updated } : s
+        )
+      );
+      if (editAvatarPreview.startsWith('blob:')) URL.revokeObjectURL(editAvatarPreview);
+      if (editCoverPreview.startsWith('blob:')) URL.revokeObjectURL(editCoverPreview);
+      setEditAvatarFile(null);
+      setEditCoverFile(null);
       setIsEditProfileOpen(false);
-      showToast('success', 'Profile updated!');
+      showToast('success', 'Profile DP & Cover updated!');
       void loadShortsFeed();
 
-      // Sync back to Supabase User profile when editing own account
+      // Immediately update local & Supabase User profile when editing own account
       if (currentUser.id === updated.userId || currentUser.id === updated.id) {
+        const immediateUser: User = {
+          ...currentUser,
+          name: updated.name,
+          bio: updated.bio,
+          avatar: updated.avatar,
+          bannerUrl: updated.coverUrl,
+        };
+        supabaseService.saveLocallyStoredUser(immediateUser);
+        onUpdateUser?.(immediateUser);
+
         try {
           const synced = await supabaseService.updateProfile(currentUser.id, {
             name: updated.name,
@@ -758,9 +986,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             avatar: updated.avatar,
             bannerUrl: updated.coverUrl,
           });
-          onUpdateUser?.(synced);
+          onUpdateUser?.({
+            ...synced,
+            avatar: updated.avatar || synced.avatar,
+            bannerUrl: updated.coverUrl || synced.bannerUrl,
+          });
         } catch {
-          // Non-fatal
+          // Primary Shorts profile store & local session already updated
         }
       }
     } catch (err: any) {
@@ -852,7 +1084,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       {/* Full-Screen TikTok-Style Vertical Feed */}
       <div
         ref={feedContainerRef}
-        className="h-[calc(100dvh-3.5rem)] w-full overflow-y-scroll snap-y snap-mandatory scroll-smooth no-scrollbar"
+        className="h-[calc(100dvh-3.5rem)] w-full overflow-y-scroll snap-y snap-mandatory shorts-feed-snap no-scrollbar"
       >
         {loadingFeed ? (
           <div className="h-[calc(100dvh-3.5rem)] w-full flex flex-col items-center justify-center gap-3 text-[#f0cf7b]">
@@ -875,6 +1107,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         ) : (
           shorts.map((item, idx) => {
             const isManuallyPaused = Boolean(pausedIds[item.id]);
+            const animKey = likeAnimKeys[item.id] || 0;
+            const slideBursts = heartBursts.filter(b => b.shortId === item.id);
             const mediaSrc = sanitizeMediaSrc(item.mediaUrl, '');
             const thumbSrc = sanitizeMediaSrc(
               item.thumbnailUrl || '/media/posters/poster_cinema_horizon.jpg',
@@ -892,9 +1126,12 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                   slideRefs.current[idx] = el;
                 }}
                 data-index={idx}
-                className="h-[calc(100dvh-3.5rem)] w-full snap-start snap-always relative flex items-center justify-center bg-[#060408]"
+                className="h-[calc(100dvh-3.5rem)] w-full snap-start snap-always relative flex items-center justify-center bg-[#060408] will-change-transform"
               >
-                <div className="relative w-full max-w-[460px] h-full bg-black overflow-hidden md:border-x md:border-[#d99b52]/20">
+                <div
+                  onClick={e => handleMediaTap(e, item)}
+                  className="relative w-full max-w-[460px] h-full bg-black overflow-hidden md:border-x md:border-[#d99b52]/20 cursor-pointer"
+                >
                   {item.mediaType === 'video' ? (
                     <>
                       <video
@@ -907,11 +1144,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         loop
                         muted={isMuted}
                         preload={Math.abs(idx - activeIndex) <= 1 ? 'auto' : 'metadata'}
-                        onClick={() => handleTogglePlay(item.id)}
-                        className="w-full h-full object-cover cursor-pointer"
+                        className="w-full h-full object-cover"
                       />
                       {isManuallyPaused && (
-                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 transition-opacity duration-150">
                           <div className="w-16 h-16 rounded-full bg-black/65 border border-white/25 backdrop-blur-md flex items-center justify-center">
                             <Play className="w-7 h-7 text-white fill-white ml-0.5" />
                           </div>
@@ -922,12 +1158,26 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                     <img
                       src={mediaSrc || thumbSrc}
                       alt={item.caption}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover select-none"
                     />
                   )}
 
+                  {/* Double-tap floating heart burst overlay */}
+                  {slideBursts.map(burst => (
+                    <div
+                      key={burst.key}
+                      style={{ left: burst.x, top: burst.y }}
+                      className="pointer-events-none absolute z-30 animate-float-heart"
+                    >
+                      <Heart className="w-20 h-20 text-rose-500 fill-rose-500 drop-shadow-[0_6px_22px_rgba(244,63,94,0.65)]" />
+                    </div>
+                  ))}
+
                   {/* Bottom Info Overlay: DP + Name + Category + Caption */}
-                  <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/95 via-black/55 to-transparent pt-28 pb-6 pl-4 pr-20 pointer-events-none">
+                  <div
+                    onClick={e => e.stopPropagation()}
+                    className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/95 via-black/55 to-transparent pt-28 pb-6 pl-4 pr-20 pointer-events-none"
+                  >
                     <div className="pointer-events-auto flex flex-col gap-2">
                       <button
                         type="button"
@@ -961,24 +1211,37 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Right Thumb-Zone Rail: Like + Mute */}
-                  <div className="absolute right-3 bottom-6 z-20 flex flex-col items-center gap-4">
+                  {/* Right Thumb-Zone Rail: Instantaneous Like + Mute */}
+                  <div
+                    onClick={e => e.stopPropagation()}
+                    className="absolute right-3 bottom-6 z-20 flex flex-col items-center gap-4"
+                  >
                     <button
                       type="button"
                       onClick={() => void handleToggleLike(item.id)}
                       aria-label={item.isLiked ? 'Unlike' : 'Like'}
-                      className="flex flex-col items-center gap-1 group"
+                      className="flex flex-col items-center gap-1 group active:scale-90 transition-transform duration-100"
                     >
-                      <span
-                        className={`w-12 h-12 rounded-full flex items-center justify-center backdrop-blur-md border transition ${
-                          item.isLiked
-                            ? 'bg-rose-600/90 border-rose-300/60 text-white scale-105'
-                            : 'bg-black/55 border-white/20 text-white hover:bg-black/75'
-                        }`}
-                      >
-                        <Heart className={`w-6 h-6 ${item.isLiked ? 'fill-white' : ''}`} />
+                      <span className="relative w-12 h-12 flex items-center justify-center">
+                        {animKey > 0 && item.isLiked && (
+                          <span
+                            key={`ring_${animKey}`}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 rounded-full border-2 border-rose-400 animate-heart-ring"
+                          />
+                        )}
+                        <span
+                          key={`btn_${animKey}`}
+                          className={`w-12 h-12 rounded-full flex items-center justify-center backdrop-blur-md border transition-colors duration-150 ${
+                            item.isLiked
+                              ? 'bg-rose-600/95 border-rose-300/70 text-white shadow-[0_0_18px_rgba(244,63,94,0.45)]'
+                              : 'bg-black/55 border-white/20 text-white hover:bg-black/75'
+                          } ${animKey > 0 && item.isLiked ? 'animate-heart-pop' : ''}`}
+                        >
+                          <Heart className={`w-6 h-6 transition-transform duration-150 ${item.isLiked ? 'fill-white scale-105' : ''}`} />
+                        </span>
                       </span>
-                      <span className="text-[11px] font-bold text-white drop-shadow">
+                      <span className="text-[11px] font-bold font-mono-tabular text-white drop-shadow">
                         {item.likesCount}
                       </span>
                     </button>
@@ -987,9 +1250,9 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                       type="button"
                       onClick={() => setIsMuted(prev => !prev)}
                       aria-label={isMuted ? 'Unmute video' : 'Mute video'}
-                      className="flex flex-col items-center gap-1"
+                      className="flex flex-col items-center gap-1 active:scale-90 transition-transform duration-100"
                     >
-                      <span className="w-12 h-12 rounded-full bg-black/55 hover:bg-black/75 border border-white/20 backdrop-blur-md flex items-center justify-center text-white transition">
+                      <span className="w-12 h-12 rounded-full bg-black/55 hover:bg-black/75 border border-white/20 backdrop-blur-md flex items-center justify-center text-white transition-colors duration-150">
                         {isMuted ? <VolumeX className="w-5 h-5 text-[#f0cf7b]" /> : <Volume2 className="w-5 h-5" />}
                       </span>
                       <span className="text-[11px] font-semibold text-white/90 drop-shadow">
@@ -1456,12 +1719,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                     type="file"
                     accept="image/*"
                     className="hidden"
-                    onChange={e => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      setEditCoverFile(f);
-                      setEditCoverPreview(URL.createObjectURL(f));
-                    }}
+                    onChange={e => void handleEditImageSelect(e, 'cover')}
                   />
                 </label>
               </div>
@@ -1481,12 +1739,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                     type="file"
                     accept="image/*"
                     className="hidden"
-                    onChange={e => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      setEditAvatarFile(f);
-                      setEditAvatarPreview(URL.createObjectURL(f));
-                    }}
+                    onChange={e => void handleEditImageSelect(e, 'avatar')}
                   />
                 </label>
                 <div className="text-xs text-[#cbbba2]">

@@ -6,6 +6,7 @@ import { VerifiedBadge } from './VerifiedBadge';
 import { MomiWatermarkOverlay } from './WatermarkedMedia';
 import { LiveVisitorsWidget } from './LiveVisitorsWidget';
 import { applyMomiCoreWatermarkToImageFile } from '../utils/watermark';
+import { sanitizeMediaSrc } from '../utils/safeUrl';
 import {
   Heart,
   CheckCircle2,
@@ -269,7 +270,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <section className="momi-hero rounded-2xl overflow-hidden border momi-border">
         <div className="relative h-28 sm:h-40 w-full bg-black overflow-hidden">
           <img
-            src={currentUser.bannerUrl || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg'}
+            src={sanitizeMediaSrc(currentUser.bannerUrl, '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg')}
             alt={`${currentUser.name} Channel Art`}
             className="w-full h-full object-cover"
             referrerPolicy="no-referrer"
@@ -296,7 +297,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="flex items-end gap-3.5 min-w-0">
             <div className="relative shrink-0">
               <img
-                src={currentUser.avatar}
+                src={sanitizeMediaSrc(currentUser.avatar, '/assets/aistudio/momiroot_custom_logo.jpg')}
                 alt={currentUser.name}
                 className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover ring-4 ring-[#09090d] border momi-border-strong shadow-xl bg-black"
               />

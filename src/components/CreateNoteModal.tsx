@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { SHOWCASE_PROFILES, ShowcasePersona } from '../data/showcaseProfiles';
 import { BUILTIN_ROYALTY_FREE_MEDIA } from '../lib/royaltyFreeCatalog';
 import { applyMomiCoreWatermarkToImageFile, extractWatermarkedVideoPoster } from '../utils/watermark';
 import { MomiWatermarkOverlay } from './WatermarkedMedia';
@@ -14,8 +13,6 @@ import {
   ImagePlus,
   Video as VideoIcon,
   Globe,
-  ChevronDown,
-  ChevronUp,
   Film,
   Hash,
 } from 'lucide-react';
@@ -49,8 +46,6 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
   initialContent,
 }) => {
   const [tab, setTab] = useState<'note' | 'long_video' | 'drafts'>(initialTab || 'note');
-  const [selectedPersona, setSelectedPersona] = useState<ShowcasePersona | null>(null);
-  const [showAuthorPicker, setShowAuthorPicker] = useState(false);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('#MomiCore #Aesthetic');
@@ -68,18 +63,16 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
     setVideoUrl(initialVideoUrl || '/media/video/atelier_editorial_reel.mp4');
     setTitle(initialTitle || '');
     setContent(initialContent || '');
-    setSelectedPersona(null);
-    setShowAuthorPicker(false);
     setErrorMsg('');
     setSuccessMsg('');
   }, [isOpen, initialTab, initialVideoUrl, initialTitle, initialContent]);
 
   if (!isOpen || !currentUser) return null;
 
-  const currentAuthorName = selectedPersona ? selectedPersona.name : currentUser.name;
-  const currentAuthorUsername = selectedPersona ? selectedPersona.username : currentUser.username;
-  const currentAuthorAvatar = selectedPersona ? selectedPersona.avatar : currentUser.avatar;
-  const currentAuthorId = selectedPersona ? `showcase_${selectedPersona.id}` : currentUser.id;
+  const currentAuthorName = currentUser.name;
+  const currentAuthorUsername = currentUser.username;
+  const currentAuthorAvatar = currentUser.avatar;
+  const currentAuthorId = currentUser.id;
   const stockVideos = BUILTIN_ROYALTY_FREE_MEDIA.filter(m => m.mediaType === 'video');
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -246,86 +239,20 @@ export const CreateNoteModal: React.FC<CreateNoteModalProps> = ({
 
         {/* Scrollable Composer Body */}
         <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-4">
-          {/* Compact Author Bar with Collapsible Profile Switcher */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <img
-                  src={currentAuthorAvatar}
-                  alt={currentAuthorName}
-                  className="w-10 h-10 rounded-full object-cover border momi-border shrink-0 bg-black"
-                />
-                <div className="min-w-0">
-                  <p className="text-sm font-bold momi-text truncate">{currentAuthorName}</p>
-                  <div className="flex items-center gap-1.5 text-[11px] momi-muted">
-                    <Globe className="w-3 h-3 shrink-0" />
-                    <span>Public · @{currentAuthorUsername}</span>
-                  </div>
-                </div>
+          {/* Compact Author Bar */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={currentAuthorAvatar}
+              alt={currentAuthorName}
+              className="w-10 h-10 rounded-full object-cover border momi-border shrink-0 bg-black"
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-bold momi-text truncate">{currentAuthorName}</p>
+              <div className="flex items-center gap-1.5 text-[11px] momi-muted">
+                <Globe className="w-3 h-3 shrink-0" />
+                <span>Public · @{currentAuthorUsername}</span>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setShowAuthorPicker(prev => !prev)}
-                className="min-h-[34px] px-3 py-1 momi-btn-secondary rounded-full text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
-              >
-                <span>{selectedPersona ? 'Switch' : 'Profile'}</span>
-                {showAuthorPicker ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                )}
-              </button>
             </div>
-
-            {showAuthorPicker && (
-              <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedPersona(null);
-                    setShowAuthorPicker(false);
-                  }}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-full border transition-all shrink-0 ${
-                    selectedPersona === null
-                      ? 'bg-amber-500/20 border-amber-500/70 text-amber-300'
-                      : 'momi-surface-elevated momi-border momi-muted hover:text-white'
-                  }`}
-                >
-                  <img src={currentUser.avatar} alt={currentUser.name} className="w-5 h-5 rounded-full object-cover shrink-0" />
-                  <span className="text-[11px] font-semibold">You (@{currentUser.username})</span>
-                </button>
-
-                {SHOWCASE_PROFILES.map(persona => {
-                  const isSelected = selectedPersona?.id === persona.id;
-                  return (
-                    <button
-                      key={persona.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedPersona(persona);
-                        setTitle(persona.sampleTitle);
-                        setContent(persona.sampleContent);
-                        setSelectedCover(persona.defaultCover);
-                        setTags(persona.defaultTags.join(' '));
-                        if (persona.sampleVideoUrl) {
-                          setVideoUrl(persona.sampleVideoUrl);
-                        }
-                        setShowAuthorPicker(false);
-                      }}
-                      className={`flex items-center gap-2 px-3 py-1.5 rounded-full border transition-all shrink-0 ${
-                        isSelected
-                          ? 'bg-amber-500/20 border-amber-500/70 text-amber-300'
-                          : 'momi-surface-elevated momi-border momi-muted hover:text-white'
-                      }`}
-                    >
-                      <img src={persona.avatar} alt={persona.name} className="w-5 h-5 rounded-full object-cover shrink-0" />
-                      <span className="text-[11px] font-semibold truncate max-w-[110px]">{persona.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           {errorMsg && (

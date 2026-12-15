@@ -15,6 +15,8 @@ export function sanitizeHttpUrl(raw?: string | null): string | undefined {
   return undefined;
 }
 
+const SAFE_BLOB_URL_RE = /^blob:https?:\/\/[^\s<>"'`\\]+$/i;
+
 export function sanitizeMediaSrc(raw?: string | null, fallback = ''): string {
   if (!raw || typeof raw !== 'string') return fallback;
   const trimmed = raw.trim();
@@ -24,6 +26,7 @@ export function sanitizeMediaSrc(raw?: string | null, fallback = ''): string {
   if (
     (trimmed.startsWith('/assets/') ||
       trimmed.startsWith('/media/') ||
+      trimmed.startsWith('/shorts-media/') ||
       trimmed.startsWith('/src/assets/')) &&
     !trimmed.includes('..') &&
     !/[\s<>"'`\\]/.test(trimmed)
@@ -33,6 +36,11 @@ export function sanitizeMediaSrc(raw?: string | null, fallback = ''): string {
 
   // Allow raster image data URLs (explicitly excludes SVG/HTML data URLs)
   if (SAFE_IMAGE_DATA_URL_RE.test(trimmed)) {
+    return trimmed;
+  }
+
+  // Allow browser-generated blob: preview URLs (origin-bound http/https only)
+  if (SAFE_BLOB_URL_RE.test(trimmed)) {
     return trimmed;
   }
 

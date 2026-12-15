@@ -93,6 +93,32 @@ function saveLocalProfileBanner(userId: string, bannerUrl?: string): void {
   }
 }
 
+const DEFAULT_MC_AVATAR = '/assets/aistudio/momiroot_custom_logo.jpg';
+
+function getLocalProfileAvatar(userId?: string): string | undefined {
+  if (!userId || typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem('momicore_profile_avatars');
+    if (!raw) return undefined;
+    const map = JSON.parse(raw);
+    return map[userId] || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveLocalProfileAvatar(userId: string, avatarUrl?: string): void {
+  if (!userId || !avatarUrl || typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem('momicore_profile_avatars');
+    const map = raw ? JSON.parse(raw) : {};
+    map[userId] = avatarUrl;
+    window.localStorage.setItem('momicore_profile_avatars', JSON.stringify(map));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
 function mapProfile(row: any, emailOrIndex?: string | number): User {
   const email = typeof emailOrIndex === 'string' ? emailOrIndex : undefined;
   const isOwner =
@@ -112,12 +138,19 @@ function mapProfile(row: any, emailOrIndex?: string | number): User {
     row.badge_title ||
     (isOwner ? 'Platform Master' : isAdmin ? 'Administrator' : isVerified ? 'Verified Creator' : 'Momi Creator');
 
+  const rowAvatar = typeof row.avatar === 'string' ? row.avatar.trim() : '';
+  const localAvatar = getLocalProfileAvatar(row.id);
+  const resolvedAvatar =
+    rowAvatar && rowAvatar !== DEFAULT_MC_AVATAR
+      ? rowAvatar
+      : localAvatar || rowAvatar || DEFAULT_MC_AVATAR;
+
   return {
     id: row.id,
     email: email || row.email,
     username: row.username,
     name: row.name,
-    avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+    avatar: resolvedAvatar,
     bannerUrl:
       row.banner_url ||
       getLocalProfileBanner(row.id) ||
@@ -541,81 +574,6 @@ export const supabaseService = {
     }
   },
 
-  async seedShowcaseNote(persona: {
-    id: string;
-    username: string;
-    name: string;
-    avatar: string;
-    sampleTitle: string;
-    sampleContent: string;
-    defaultCover: string;
-    defaultTags: string[];
-    sampleVideoUrl?: string;
-  }): Promise<Note> {
-    return await this.createNote({
-      userId: `showcase_${persona.id}`,
-      author: {
-        name: persona.name,
-        username: persona.username,
-        avatar: persona.avatar,
-      },
-      title: persona.sampleTitle,
-      content: persona.sampleContent,
-      images: [persona.defaultCover],
-      videoUrl: persona.sampleVideoUrl,
-      tags: persona.defaultTags,
-    });
-  },
-
-  async bulkInsertCuratedProfiles(personas: Array<{
-    id: string;
-    username: string;
-    name: string;
-    avatar: string;
-    bio: string;
-    role: string;
-    category: string;
-  }>): Promise<number> {
-    if (!isSupabaseConfigured) {
-      throw new Error('Supabase is not configured yet.');
-    }
-    let insertedCount = 0;
-    for (const p of personas) {
-      // Generate a valid deterministic UUID based on persona id string for upsert
-      const uuidNamespace = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
-      // simple deterministic uuid generation from string
-      let hash = 0;
-      for (let i = 0; i < p.id.length; i++) {
-        hash = (hash << 5) - hash + p.id.charCodeAt(i);
-        hash |= 0;
-      }
-      const hex = Math.abs(hash).toString(16).padStart(8, '0');
-      const deterministicUuid = `00000000-0000-4000-a000-${hex.padEnd(12, '0')}`;
-
-      const { error } = await supabase.from('profiles').upsert(
-        {
-          id: deterministicUuid,
-          username: p.username,
-          name: p.name,
-          avatar: p.avatar,
-          bio: `${p.role} · ${p.bio}`,
-          is_admin: false,
-          is_verified: true,
-          coins: 2500,
-          followersCount: 1450,
-          followingCount: 120,
-          likesCount: 5200,
-        },
-        { onConflict: 'username' }
-      );
-
-      if (!error) {
-        insertedCount++;
-      }
-    }
-    return insertedCount;
-  },
-
   async sendEmailOtp(
     email: string,
     metadata?: { username?: string; name?: string }
@@ -903,63 +861,125 @@ export const supabaseService = {
     userId: string,
     updates: { name: string; bio: string; avatar: string; bannerUrl?: string }
   ): Promise<User> {
-    if (updates.bannerUrl) {
-      saveLocalProfileBanner(userId, updates.bannerUrl.trim());
+    const cleanAvatar = updates.avatar.trim();
+    const cleanBanner = updates.bannerUrl?.trim();
+    if (cleanAvatar) {
+      saveLocalProfileAvatar(userId, cleanAvatar);
+    }
+    if (cleanBanner) {
+      saveLocalProfileBanner(userId, cleanBanner);
     }
 
     const basePayload = {
       name: updates.name.trim(),
       bio: updates.bio.trim(),
-      avatar: updates.avatar.trim(),
+      avatar: cleanAvatar,
     };
 
-    const fullPayload = updates.bannerUrl
-      ? { ...basePayload, banner_url: updates.bannerUrl.trim() }
+    const fullPayload = cleanBanner
+      ? { ...basePayload, banner_url: cleanBanner }
       : basePayload;
 
-    let { data, error } = await supabase
-      .from('profiles')
-      .update(fullPayload)
-      .eq('id', userId)
-      .select()
-      .single();
+    let data: any = null;
+    let error: any = null;
 
-    if (error && updates.bannerUrl && String(error.message || '').toLowerCase().includes('banner_url')) {
-      const retry = await supabase
+    if (isSupabaseConfigured) {
+      const updateRes = await supabase
         .from('profiles')
-        .update(basePayload)
+        .update(fullPayload)
         .eq('id', userId)
         .select()
-        .single();
-      data = retry.data;
-      error = retry.error;
+        .maybeSingle();
+
+      data = updateRes.data;
+      error = updateRes.error;
+
+      if (error && cleanBanner && String(error.message || '').toLowerCase().includes('banner_url')) {
+        const retry = await supabase
+          .from('profiles')
+          .update(basePayload)
+          .eq('id', userId)
+          .select()
+          .maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
+
+      // If no profile row existed yet, upsert cleanly
+      if (!data && (!error || error.code === 'PGRST116')) {
+        const cached = this.getLocallyStoredUser();
+        const fallbackUsername =
+          cached?.username || `user_${String(userId).replace(/[^a-z0-9]/gi, '').slice(0, 8) || Date.now()}`;
+        const upsertRes = await supabase
+          .from('profiles')
+          .upsert(
+            {
+              id: userId,
+              username: fallbackUsername,
+              ...fullPayload,
+            },
+            { onConflict: 'id' }
+          )
+          .select()
+          .maybeSingle();
+        if (upsertRes.data) {
+          data = upsertRes.data;
+          error = null;
+        }
+      }
+
+      // Keep auth user metadata synchronized when updating own profile
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        if (authData?.user?.id === userId) {
+          const authMetaPayload: Record<string, string> = { name: basePayload.name };
+          if (cleanAvatar && !cleanAvatar.startsWith('data:')) {
+            authMetaPayload.avatar = cleanAvatar;
+          }
+          await supabase.auth.updateUser({ data: authMetaPayload });
+        }
+      } catch {
+        // Non-fatal metadata sync
+      }
     }
 
-    if (error) {
+    if (!data) {
       const cached = this.getLocallyStoredUser();
       if (cached && cached.id === userId) {
-        const merged = {
+        const merged: User = {
           ...cached,
           name: basePayload.name,
           bio: basePayload.bio,
-          avatar: basePayload.avatar,
-          bannerUrl: updates.bannerUrl?.trim() || cached.bannerUrl,
+          avatar: cleanAvatar || cached.avatar,
+          bannerUrl: cleanBanner || cached.bannerUrl,
         };
         this.saveLocallyStoredUser(merged);
         return merged;
       }
-      throw error;
+      if (error) throw error;
+      throw new Error('Could not find user profile to update.');
     }
 
     const profile = mapProfile(data);
-    if (updates.bannerUrl && !profile.bannerUrl) {
-      profile.bannerUrl = updates.bannerUrl.trim();
-    }
+    if (cleanAvatar) profile.avatar = cleanAvatar;
+    if (cleanBanner) profile.bannerUrl = cleanBanner;
+
     const cached = this.getLocallyStoredUser();
     if (cached && cached.id === userId) {
       this.saveLocallyStoredUser({ ...cached, ...profile });
     }
     return profile;
+  },
+
+  async deleteUserAdmin(userId: string): Promise<void> {
+    if (!isSupabaseConfigured || missingSchemaResources.has('profiles')) return;
+    const { error } = await supabase.from('profiles').delete().eq('id', userId);
+    if (error) {
+      noteMissingResource('profiles', error);
+      if (!isSchemaMissingError(error)) {
+        throw new Error(error.message || 'Could not remove user from Supabase profiles.');
+      }
+    }
   },
 
   async getAllUsersAdmin(): Promise<User[]> {

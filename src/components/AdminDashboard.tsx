@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { User, LongVideo, Transaction, EasypaisaDeposit, Note } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { FEATURES } from '../config/features';
-import { SHOWCASE_PROFILES, ShowcasePersona } from '../data/showcaseProfiles';
+import { ownerFetch } from '../lib/ownerAuth';
+import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { VerifiedBadge } from './VerifiedBadge';
 import { CountdownBanner } from './CountdownBanner';
 import { LiveVisitorsWidget } from './LiveVisitorsWidget';
@@ -15,21 +16,19 @@ import {
   Sparkles,
   History,
   ArrowDownLeft,
-  Trophy,
   Coins,
   Search,
-  Clock,
   ShoppingBag,
   AlertCircle,
   Loader2,
-  Send,
   Users,
-  Pencil,
+  UserPlus,
   X,
   BadgeCheck,
   Lock,
   Trash2,
   Timer,
+  Clock,
   FileText,
   BarChart3,
 } from 'lucide-react';
@@ -40,9 +39,7 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onRefresh }) => {
-  const [adminTab, setAdminTab] = useState<'audit_log' | 'visitors' | 'analytics' | 'deposits' | 'credits' | 'videos' | 'notes' | 'countdown' | 'users' | 'showcase'>('audit_log');
-  const [seedingAll, setSeedingAll] = useState(false);
-  const [bulkInserting, setBulkInserting] = useState(false);
+  const [adminTab, setAdminTab] = useState<'audit_log' | 'visitors' | 'analytics' | 'deposits' | 'credits' | 'videos' | 'notes' | 'countdown' | 'users'>('audit_log');
   const [longVideos, setLongVideos] = useState<LongVideo[]>([]);
   const [allNotes, setAllNotes] = useState<Note[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -53,6 +50,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
   const [deletingVideoId, setDeletingVideoId] = useState<string | null>(null);
   const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
   const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
+
+  // Add / Remove User states
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserUsername, setNewUserUsername] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserVerified, setNewUserVerified] = useState(true);
+  const [addingUser, setAddingUser] = useState(false);
+  const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
+  const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
 
   // Transaction filter & search
   const [auditFilter, setAuditFilter] = useState<'all' | 'deposit' | 'admin_grant' | 'market_purchase'>('all');
@@ -68,28 +75,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
   const [userSearch, setUserSearch] = useState('');
   const [userFilter, setUserFilter] = useState<'all' | 'verified' | 'unverified'>('all');
 
-  const [personas, setPersonas] = useState<ShowcasePersona[]>(() => {
-    try {
-      const saved = localStorage.getItem('momicore_showcase_overrides');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return SHOWCASE_PROFILES;
-  });
-  const [editingPersona, setEditingPersona] = useState<ShowcasePersona | null>(null);
-
-  const handleSavePersona = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingPersona) return;
-    const updated = personas.map(p => p.id === editingPersona.id ? editingPersona : p);
-    setPersonas(updated);
-    try {
-      localStorage.setItem('momicore_showcase_overrides', JSON.stringify(updated));
-    } catch {}
-    setEditingPersona(null);
-    setSuccessMsg(`Successfully updated persona @${editingPersona.username}`);
-    setTimeout(() => setSuccessMsg(''), 3000);
-  };
-
   const refreshAll = async () => {
     if (!currentUser?.isAdmin) {
       setLoading(false);
@@ -97,15 +82,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
     }
     setLoading(true);
     try {
-      const [vids, allUsers, deps, txs, notesList] = await Promise.all([
+      const [vids, allUsers, deps, txs, notesList, ownerUsersRes] = await Promise.all([
         supabaseService.getLongVideos(),
         supabaseService.getAllUsersAdmin(),
         supabaseService.getDeposits(),
         supabaseService.getTransactions(),
         supabaseService.getNotes(),
+        ownerFetch('/api/owner/users').catch(() => null),
       ]);
+      const mergedMap = new Map<string, User>();
+      for (const u of allUsers) {
+        mergedMap.set(u.id, u);
+      }
+      if (ownerUsersRes && ownerUsersRes.ok) {
+        const payload = await ownerUsersRes.json().catch(() => null);
+        const ownerUsers = Array.isArray(payload?.users) ? payload.users : [];
+        for (const ou of ownerUsers) {
+          if (!ou?.id || mergedMap.has(ou.id)) continue;
+          mergedMap.set(ou.id, {
+            id: ou.id,
+            username: ou.username,
+            name: ou.name,
+            email: ou.email,
+            avatar: ou.avatar,
+            bannerUrl: ou.coverUrl,
+            bio: ou.bio,
+            coins: 0,
+            followersCount: 0,
+            followingCount: 0,
+            likesCount: 0,
+            isAdmin: Boolean(ou.isAdmin),
+            isVerified: Boolean(ou.isVerified),
+            isBanned: Boolean(ou.isBanned),
+          });
+        }
+      }
       setLongVideos(vids);
-      setUsers(allUsers);
+      setUsers(Array.from(mergedMap.values()));
       setDeposits(deps);
       setTransactions(txs);
       setAllNotes(notesList);
@@ -244,52 +257,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
     }
   };
 
-  const handleTogglePersonaVerified = (personaId: string) => {
-    const updated = personas.map(p =>
-      p.id === personaId ? { ...p, isVerified: !(p.isVerified ?? true) } : p
-    );
-    setPersonas(updated);
+  const handleAddUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUserName.trim()) {
+      setErrorMsg('User name is required.');
+      return;
+    }
+    setAddingUser(true);
+    setErrorMsg('');
     try {
-      localStorage.setItem('momicore_showcase_overrides', JSON.stringify(updated));
-    } catch {}
-    showSuccess('Updated showcase persona Verified Badge status.');
-  };
-
-  const handleSeedSingle = async (persona: ShowcasePersona) => {
-    try {
-      await supabaseService.seedShowcaseNote(persona);
+      const res = await ownerFetch('/api/owner/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newUserName.trim(),
+          username: newUserUsername.trim() || undefined,
+          email: newUserEmail.trim() || undefined,
+          password: newUserPassword || undefined,
+          isVerified: newUserVerified,
+          isMonetized: newUserVerified,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Could not add user.');
+      setNewUserName('');
+      setNewUserUsername('');
+      setNewUserEmail('');
+      setNewUserPassword('');
       await refreshAll();
-      showSuccess(`Published showcase dispatch as @${persona.username} to feed!`);
+      showSuccess(`Added user "${data.user?.name || newUserName}" successfully.`);
     } catch (err: any) {
-      setErrorMsg(err?.message || `Failed to seed note for @${persona.username}.`);
+      setErrorMsg(err?.message || 'Failed to add user.');
+    } finally {
+      setAddingUser(false);
     }
   };
 
-  const handleSeedAll = async () => {
-    setSeedingAll(true);
+  const handleDeleteUser = async (userId: string) => {
+    setDeletingUserId(userId);
+    setErrorMsg('');
     try {
-      for (const p of personas) {
-        await supabaseService.seedShowcaseNote(p);
-      }
+      const res = await ownerFetch(`/api/owner/users/${encodeURIComponent(userId)}?cascadePosts=true`, {
+        method: 'DELETE',
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Could not remove user.');
+      await supabaseService.deleteUserAdmin(userId).catch(() => null);
+      setConfirmDeleteUserId(null);
       await refreshAll();
-      showSuccess(`Successfully published all ${personas.length} showcase creator dispatches to the feed!`);
+      showSuccess('User and their posts removed permanently.');
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed while seeding showcase profiles.');
+      setErrorMsg(err?.message || 'Failed to remove user.');
     } finally {
-      setSeedingAll(false);
-    }
-  };
-
-  const handleBulkInsertProfiles = async () => {
-    setBulkInserting(true);
-    try {
-      const count = await supabaseService.bulkInsertCuratedProfiles(personas);
-      await refreshAll();
-      showSuccess(`Successfully inserted ${count} curated creator profiles into Supabase database!`);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to bulk insert profiles.');
-    } finally {
-      setBulkInserting(false);
+      setDeletingUserId(null);
     }
   };
 
@@ -370,20 +390,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            disabled={bulkInserting}
-            onClick={handleBulkInsertProfiles}
-            className="min-h-[42px] px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
-          >
-            {bulkInserting ? (
-              <Loader2 className="w-4 h-4 animate-spin text-zinc-950" />
-            ) : (
-              <Users className="w-4 h-4 text-zinc-950" />
-            )}
-            <span>Bulk Insert 10 Profiles</span>
-          </button>
-
-          <button
-            type="button"
             onClick={async () => {
               try {
                 await supabaseService.grantOwnerUnlimitedCredits(currentUser.username || 'syali6512');
@@ -424,7 +430,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
           { id: 'countdown', label: 'Countdown', icon: Timer },
           { id: 'notes', label: `Posts (${allNotes.length})`, icon: FileText },
           { id: 'videos', label: `Videos (${longVideos.length})` },
-          { id: 'showcase', label: `Showcase (${personas.length})`, icon: Users },
           { id: 'deposits', label: `Deposits (${deposits.filter(d => d.status === 'pending').length})` },
           { id: 'credits', label: 'Grant Credits' },
           { id: 'users', label: `Accounts (${users.length})` },
@@ -879,6 +884,65 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
 
           {adminTab === 'users' && (
             <div className="space-y-5">
+              {/* Add New User Form */}
+              <form onSubmit={handleAddUser} className="momi-card rounded-2xl p-4 sm:p-5 border momi-border space-y-3">
+                <div className="flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-amber-400" />
+                  <h3 className="font-display text-sm font-bold momi-text">Add New User</h3>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={newUserName}
+                    onChange={e => setNewUserName(e.target.value)}
+                    placeholder="Full Name *"
+                    className="momi-input rounded-xl px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={newUserUsername}
+                    onChange={e => setNewUserUsername(e.target.value)}
+                    placeholder="@username (optional)"
+                    className="momi-input rounded-xl px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="email"
+                    value={newUserEmail}
+                    onChange={e => setNewUserEmail(e.target.value)}
+                    placeholder="Email (optional)"
+                    className="momi-input rounded-xl px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="password"
+                    minLength={newUserPassword ? 8 : undefined}
+                    value={newUserPassword}
+                    onChange={e => setNewUserPassword(e.target.value)}
+                    placeholder="Password (optional, 8+ chars)"
+                    className="momi-input rounded-xl px-3 py-2 text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs momi-muted cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newUserVerified}
+                      onChange={e => setNewUserVerified(e.target.checked)}
+                      className="accent-amber-400"
+                    />
+                    <span>Grant Verified Creator Badge</span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={addingUser}
+                    className="min-h-[38px] px-4 py-2 momi-btn-primary text-xs font-bold rounded-xl flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {addingUser ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
+                    <span>Add User</span>
+                  </button>
+                </div>
+              </form>
+
               {/* Verification Control Summary */}
               <div className="momi-hero rounded-2xl p-4 sm:p-5 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -961,10 +1025,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                   })
                   .map(u => {
                     const isVer = Boolean(u.isVerified || u.isAdmin);
+                    const isConfirmingDel = confirmDeleteUserId === u.id;
+                    const isDeleting = deletingUserId === u.id;
+                    const isOwnerAcct = u.id === currentUser.id || u.username.toLowerCase() === 'syali6512';
                     return (
                       <div key={u.id} className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-4 momi-card rounded-2xl min-w-0">
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <img src={u.avatar} alt={u.name} className="w-11 h-11 rounded-full object-cover shrink-0 border momi-border-strong" />
+                          <img src={sanitizeMediaSrc(u.avatar, '/assets/aistudio/momiroot_custom_logo.jpg')} alt={u.name} className="w-11 h-11 rounded-full object-cover shrink-0 border momi-border-strong" />
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <h4 className="font-semibold text-xs sm:text-sm momi-text break-words">
@@ -985,7 +1052,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {u.id !== currentUser.id && (
+                          {!isOwnerAcct && (
                             <>
                               <button
                                 type="button"
@@ -1023,290 +1090,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                               >
                                 {u.isBanned ? 'Restore' : 'Suspend'}
                               </button>
+
+                              {isConfirmingDel ? (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isDeleting}
+                                    onClick={() => void handleDeleteUser(u.id)}
+                                    className="min-h-[38px] px-3 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl flex items-center gap-1 disabled:opacity-50"
+                                  >
+                                    {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                    <span>Confirm Remove</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteUserId(null)}
+                                    className="min-h-[38px] px-2.5 py-2 momi-btn-secondary text-xs rounded-xl"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteUserId(u.id)}
+                                  className="min-h-[38px] px-3 py-2 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-400 text-xs font-semibold rounded-xl flex items-center gap-1.5"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Remove</span>
+                                </button>
+                              )}
                             </>
                           )}
                         </div>
                       </div>
                     );
                   })}
-              </div>
-            </div>
-          )}
-
-          {adminTab === 'showcase' && (
-            <div className="space-y-5">
-              {/* Showcase Master Seeding Banner */}
-              <div className="momi-hero rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 border border-amber-500/40">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[10px] uppercase font-bold tracking-[0.2em] bg-amber-400/20 text-amber-300 border border-amber-400/30 px-2 py-0.5 rounded-md">
-                      Starter Creator Suite
-                    </span>
-                    <span className="text-xs momi-muted font-mono-tabular">8 Handcrafted Personas</span>
-                  </div>
-                  <h3 className="font-display text-lg font-bold momi-text">
-                    Control &amp; Post From Starter Showcase Profiles
-                  </h3>
-                  <p className="text-xs momi-muted mt-1 max-w-xl">
-                    These 8 curated creator identities span luxury fashion, desk setups, culinary arts, quiet luxury, and cinema broadcasting. Seed them into the live feed with 1 click or use them anytime in the Compose modal.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={bulkInserting}
-                    onClick={handleBulkInsertProfiles}
-                    className="min-h-[44px] px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50"
-                  >
-                    {bulkInserting ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-zinc-950" />
-                    ) : (
-                      <Users className="w-4 h-4 text-zinc-950" />
-                    )}
-                    <span>Bulk Insert 10 Profiles</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={seedingAll}
-                    onClick={handleSeedAll}
-                    className="min-h-[44px] px-4 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-zinc-950 font-bold text-xs rounded-xl shadow-lg flex items-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50"
-                  >
-                    {seedingAll ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-zinc-950" />
-                    ) : (
-                      <Send className="w-4 h-4 text-zinc-950" />
-                    )}
-                    <span>Seed All Personas to Feed</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Grid of Showcase Profiles */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {personas.map(persona => (
-                  <div
-                    key={persona.id}
-                    className="momi-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between border momi-border hover:border-amber-500/40 transition-colors"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-3 mb-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img
-                            src={persona.avatar}
-                            alt={persona.name}
-                            className="w-12 h-12 rounded-xl object-cover border momi-border-strong shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <h4 className="font-bold text-sm momi-text truncate">{persona.name}</h4>
-                              <VerifiedBadge isVerified={persona.isVerified ?? true} badgeTitle={persona.badgeTitle} mode="icon" />
-                            </div>
-                            <p className="text-xs momi-gold font-mono-tabular truncate">@{persona.username}</p>
-                            <p className="text-[10px] momi-muted truncate">{persona.role}</p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleTogglePersonaVerified(persona.id)}
-                            className={`w-8 h-8 rounded-xl momi-btn-secondary flex items-center justify-center transition-transform hover:scale-105 ${
-                              (persona.isVerified ?? true) ? 'text-amber-400 border-amber-500/40' : 'momi-muted'
-                            }`}
-                            title={(persona.isVerified ?? true) ? 'Revoke Verified Badge' : 'Grant Verified Badge'}
-                          >
-                            <BadgeCheck className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingPersona({ ...persona })}
-                            className="w-8 h-8 rounded-xl momi-btn-secondary flex items-center justify-center text-amber-400 hover:scale-105 transition-transform"
-                            title="Edit Persona"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="text-[10px] uppercase tracking-wider bg-white/5 border momi-border px-2.5 py-1 rounded-lg momi-muted whitespace-nowrap">
-                            {persona.category}
-                          </span>
-                        </div>
-                      </div>
-
-                      <p className="text-xs momi-muted mb-3 leading-relaxed">{persona.bio}</p>
-
-                      <div className="p-3 momi-surface-elevated rounded-xl mb-4 border momi-border">
-                        <div className="flex items-center gap-2 mb-1.5">
-                          <img
-                            src={persona.defaultCover}
-                            alt="Cover"
-                            className="w-9 h-9 rounded-lg object-cover shrink-0"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold momi-text truncate">{persona.sampleTitle}</p>
-                            <p className="text-[10px] momi-gold truncate font-mono-tabular">
-                              {persona.defaultTags.join(' ')}
-                            </p>
-                          </div>
-                        </div>
-                        <p className="text-[11px] momi-muted line-clamp-2 leading-tight">
-                          {persona.sampleContent}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="pt-3 border-t momi-border flex items-center justify-between gap-2">
-                      <span className="text-[10px] momi-muted font-medium">Ready to post</span>
-                      <button
-                        type="button"
-                        onClick={() => handleSeedSingle(persona)}
-                        className="min-h-[38px] px-3.5 py-1.5 momi-btn-primary text-xs font-semibold rounded-xl flex items-center gap-1.5 shadow-sm"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>Publish Note to Feed</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Edit Showcase Persona Modal */}
-          {editingPersona && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
-              <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-display text-base font-bold momi-text">Edit Showcase Persona</h3>
-                  <button
-                    onClick={() => setEditingPersona(null)}
-                    className="w-8 h-8 rounded-xl momi-btn-secondary flex items-center justify-center"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <form onSubmit={handleSavePersona} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs momi-muted mb-1">Display Name</label>
-                      <input
-                        type="text"
-                        required
-                        value={editingPersona.name}
-                        onChange={e => setEditingPersona({ ...editingPersona, name: e.target.value })}
-                        className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs momi-muted mb-1">Username (@)</label>
-                      <input
-                        type="text"
-                        required
-                        value={editingPersona.username}
-                        onChange={e => setEditingPersona({ ...editingPersona, username: e.target.value })}
-                        className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs momi-muted mb-1">Role / Title</label>
-                      <input
-                        type="text"
-                        required
-                        value={editingPersona.role}
-                        onChange={e => setEditingPersona({ ...editingPersona, role: e.target.value })}
-                        className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs momi-muted mb-1">Category</label>
-                      <input
-                        type="text"
-                        required
-                        value={editingPersona.category}
-                        onChange={e => setEditingPersona({ ...editingPersona, category: e.target.value })}
-                        className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs momi-muted mb-1">Avatar Image URL</label>
-                    <input
-                      type="url"
-                      required
-                      value={editingPersona.avatar}
-                      onChange={e => setEditingPersona({ ...editingPersona, avatar: e.target.value })}
-                      className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs momi-muted mb-1">Bio</label>
-                    <textarea
-                      rows={2}
-                      value={editingPersona.bio}
-                      onChange={e => setEditingPersona({ ...editingPersona, bio: e.target.value })}
-                      className="w-full momi-input rounded-xl px-4 py-2.5 text-xs resize-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs momi-muted mb-1">Sample Note Title</label>
-                    <input
-                      type="text"
-                      required
-                      value={editingPersona.sampleTitle}
-                      onChange={e => setEditingPersona({ ...editingPersona, sampleTitle: e.target.value })}
-                      className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs momi-muted mb-1">Sample Note Content</label>
-                    <textarea
-                      rows={3}
-                      value={editingPersona.sampleContent}
-                      onChange={e => setEditingPersona({ ...editingPersona, sampleContent: e.target.value })}
-                      className="w-full momi-input rounded-xl px-4 py-2.5 text-xs resize-none"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 momi-surface-elevated rounded-xl border momi-border">
-                    <div className="flex items-center gap-2">
-                      <BadgeCheck className="w-4 h-4 text-amber-400" />
-                      <div>
-                        <p className="text-xs font-semibold momi-text">Verified Creator Badge</p>
-                        <p className="text-[10px] momi-muted">Display official verified seal on this creator&apos;s notes</p>
-                      </div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={editingPersona.isVerified ?? true}
-                      onChange={e => setEditingPersona({ ...editingPersona, isVerified: e.target.checked })}
-                      className="w-4 h-4 accent-amber-400 cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingPersona(null)}
-                      className="min-h-[40px] px-4 py-2 momi-btn-secondary text-xs rounded-xl"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="min-h-[40px] px-5 py-2 momi-btn-primary text-xs font-semibold rounded-xl"
-                    >
-                      Save Persona Changes
-                    </button>
-                  </div>
-                </form>
               </div>
             </div>
           )}

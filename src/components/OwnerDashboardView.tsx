@@ -58,6 +58,27 @@ interface CreatorDirectoryItem {
   createdAt: string;
 }
 
+interface ManagedUserItem {
+  id: string;
+  username: string;
+  name: string;
+  email?: string;
+  category: string;
+  role: string;
+  bio: string;
+  avatar: string;
+  coverUrl: string;
+  defaultCover?: string;
+  isVerified: boolean;
+  isMonetized: boolean;
+  isAdmin?: boolean;
+  isOwner?: boolean;
+  isBanned?: boolean;
+  postsCount?: number;
+  source?: string;
+  createdAt: string;
+}
+
 interface OwnerDashboardViewProps {
   currentUser: User;
   onPreviewVisitorPage: () => void;
@@ -87,18 +108,18 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<
     'upload' | 'users' | 'directory' | 'submissions' | 'waitlist' | 'countdown' | 'visitors' | 'analytics'
-  >('upload');
+  >('users');
 
-  const [showcaseUsers, setShowcaseUsers] = useState<ShowcaseUserItem[]>([]);
+  const [platformUsers, setPlatformUsers] = useState<ManagedUserItem[]>([]);
   const [showcaseEntries, setShowcaseEntries] = useState<ShowcaseEntryItem[]>([]);
   const [directoryEntries, setDirectoryEntries] = useState<CreatorDirectoryItem[]>([]);
   const [waitlist, setWaitlist] = useState<WaitlistRow[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Showcase Posts Create / Edit form
+  // Posts Create / Edit form
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
-  const [selectedCreatorId, setSelectedCreatorId] = useState('persona_amir');
+  const [selectedCreatorId, setSelectedCreatorId] = useState('');
   const [entryTitle, setEntryTitle] = useState('');
   const [entryDescription, setEntryDescription] = useState('');
   const [entryImageUrl, setEntryImageUrl] = useState('');
@@ -106,23 +127,26 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [publishing, setPublishing] = useState(false);
 
-  // Showcase Users Create / Edit form
+  // Users Create / Edit form (DP + Cover Image + Email + Password)
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [userName, setUserName] = useState('');
   const [userHandle, setUserHandle] = useState('');
-  const [userCategory, setUserCategory] = useState('');
-  const [userRole, setUserRole] = useState('Original Creator');
+  const [userEmail, setUserEmail] = useState('');
+  const [userPassword, setUserPassword] = useState('');
+  const [userCategory, setUserCategory] = useState('General');
+  const [userRole, setUserRole] = useState('Creator');
   const [userBio, setUserBio] = useState('');
   const [userAvatar, setUserAvatar] = useState('');
   const [userCover, setUserCover] = useState('');
   const [userVerified, setUserVerified] = useState(true);
   const [userMonetized, setUserMonetized] = useState(true);
-  const [userSyncToDir, setUserSyncToDir] = useState(true);
+  const [userSyncToDir, setUserSyncToDir] = useState(false);
   const [userInitPostTitle, setUserInitPostTitle] = useState('');
   const [userInitPostImage, setUserInitPostImage] = useState('');
   const [userInitPostDesc, setUserInitPostDesc] = useState('');
   const [userSaving, setUserSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
 
   // Owner-only: Add / Edit Verify & Monetized Directory
@@ -177,7 +201,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     setLoading(true);
     try {
       const [usersRes, scRes, dirRes, wlRes, subRes, countdownData] = await Promise.all([
-        fetch('/api/landing/showcase-users'),
+        ownerFetch('/api/owner/users'),
         fetch('/api/landing/showcase'),
         ownerFetch('/api/landing/creator-directory'),
         ownerFetch('/api/landing/waitlist'),
@@ -185,11 +209,12 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         supabaseService.getCountdown().catch(() => null as AppCountdown | null),
       ]);
 
-      const usersData = usersRes.ok ? await parseJsonSafe(usersRes) : [];
+      const usersPayload = usersRes.ok ? await parseJsonSafe(usersRes) : { users: [] };
       const scData = scRes.ok ? await parseJsonSafe(scRes) : [];
 
-      if (!dirRes.ok || !wlRes.ok || !subRes.ok) {
+      if (!usersRes.ok || !dirRes.ok || !wlRes.ok || !subRes.ok) {
         const errPayload =
+          (!usersRes.ok && (await parseJsonSafe(usersRes))) ||
           (!wlRes.ok && (await parseJsonSafe(wlRes))) ||
           (!subRes.ok && (await parseJsonSafe(subRes))) ||
           (!dirRes.ok && (await parseJsonSafe(dirRes)));
@@ -202,10 +227,16 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       const wlData = wlRes.ok ? await parseJsonSafe(wlRes) : [];
       const subData = subRes.ok ? await parseJsonSafe(subRes) : [];
 
-      const safeUsers = Array.isArray(usersData) ? usersData : [];
-      setShowcaseUsers(safeUsers);
-      if (safeUsers.length > 0 && !safeUsers.some((u: ShowcaseUserItem) => u.id === selectedCreatorId)) {
+      const safeUsers: ManagedUserItem[] = Array.isArray(usersPayload?.users)
+        ? usersPayload.users
+        : Array.isArray(usersPayload)
+          ? usersPayload
+          : [];
+      setPlatformUsers(safeUsers);
+      if (safeUsers.length > 0 && !safeUsers.some(u => u.id === selectedCreatorId)) {
         setSelectedCreatorId(safeUsers[0].id);
+      } else if (safeUsers.length === 0) {
+        setSelectedCreatorId('');
       }
       setShowcaseEntries(Array.isArray(scData) ? scData : []);
       setDirectoryEntries(Array.isArray(dirData) ? dirData : []);
@@ -226,9 +257,9 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     void loadAll();
   }, [loadAll]);
 
-  const selectedPersona = showcaseUsers.find(p => p.id === selectedCreatorId) || showcaseUsers[0];
+  const selectedPersona = platformUsers.find(p => p.id === selectedCreatorId) || platformUsers[0];
 
-  // ---------------- SHOWCASE POSTS CRUD ----------------
+  // ---------------- POSTS CRUD ----------------
   const resetPostForm = () => {
     setEditingPostId(null);
     setEntryTitle('');
@@ -239,7 +270,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
   const startEditPost = (item: ShowcaseEntryItem) => {
     setEditingPostId(item.id);
-    if (showcaseUsers.some(u => u.id === item.creatorId)) {
+    if (platformUsers.some(u => u.id === item.creatorId)) {
       setSelectedCreatorId(item.creatorId);
     }
     setEntryTitle(item.title);
@@ -255,9 +286,54 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     setBusy: (b: boolean) => void
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setBusy(true);
     try {
+      let blob: Blob = file;
+      let contentType = file.type || 'image/jpeg';
+      if (!/image\/gif/i.test(contentType) && typeof document !== 'undefined') {
+        const previewUrl = URL.createObjectURL(file);
+        try {
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Could not decode selected image'));
+            el.src = previewUrl;
+          });
+          const maxDim = 1600;
+          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round((img.naturalWidth || 800) * scale));
+          canvas.height = Math.max(1, Math.round((img.naturalHeight || 800) * scale));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const out = await new Promise<Blob | null>(res => canvas.toBlob(res, 'image/jpeg', 0.9));
+            if (out) {
+              blob = out;
+              contentType = 'image/jpeg';
+            }
+          }
+        } catch {
+          // Keep original file if canvas decode skipped
+        } finally {
+          URL.revokeObjectURL(previewUrl);
+        }
+      }
+
+      const uploadRes = await ownerFetch('/api/shorts/upload-media', {
+        method: 'POST',
+        headers: { 'Content-Type': contentType },
+        body: blob,
+      });
+      const data = await parseJsonSafe(uploadRes);
+      if (uploadRes.ok && data?.mediaUrl) {
+        setter(String(data.mediaUrl));
+        notify('success', 'Image uploaded and ready.');
+        return;
+      }
+
       const cleanDataUrl = await applyMomiCoreWatermarkToImageFile(file, 'media');
       setter(cleanDataUrl);
       notify('success', 'Image prepared for upload.');
@@ -271,7 +347,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   const handlePublishOrUpdatePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPersona) {
-      notify('error', 'Create a Showcase User first before publishing a post.');
+      notify('error', 'Add a user first before publishing a post.');
       return;
     }
     if (!entryTitle.trim() || !entryImageUrl.trim()) {
@@ -343,33 +419,37 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     }
   };
 
-  // ---------------- SHOWCASE USERS CRUD ----------------
+  // ---------------- PLATFORM USERS CRUD ----------------
   const resetUserForm = () => {
     setEditingUserId(null);
     setUserName('');
     setUserHandle('');
-    setUserCategory('');
-    setUserRole('Original Creator');
+    setUserEmail('');
+    setUserPassword('');
+    setUserCategory('General');
+    setUserRole('Creator');
     setUserBio('');
     setUserAvatar('');
     setUserCover('');
     setUserVerified(true);
     setUserMonetized(true);
-    setUserSyncToDir(true);
+    setUserSyncToDir(false);
     setUserInitPostTitle('');
     setUserInitPostImage('');
     setUserInitPostDesc('');
   };
 
-  const startEditUser = (u: ShowcaseUserItem) => {
+  const startEditUser = (u: ManagedUserItem) => {
     setEditingUserId(u.id);
     setUserName(u.name);
     setUserHandle(u.username);
-    setUserCategory(u.category);
-    setUserRole(u.role);
+    setUserEmail(u.email || '');
+    setUserPassword('');
+    setUserCategory(u.category || 'General');
+    setUserRole(u.role || 'Creator');
     setUserBio(u.bio || '');
     setUserAvatar(u.avatar || '');
-    setUserCover(u.defaultCover || '');
+    setUserCover(u.coverUrl || u.defaultCover || '');
     setUserVerified(u.isVerified);
     setUserMonetized(u.isMonetized);
     setActiveTab('users');
@@ -377,32 +457,33 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userName.trim() || !userCategory.trim()) {
-      notify('error', 'Creator Name and Niche Category are required.');
+    if (!userName.trim()) {
+      notify('error', 'User Name is required.');
       return;
     }
 
     setUserSaving(true);
     try {
       if (editingUserId) {
-        const res = await ownerFetch(`/api/landing/showcase-users/${encodeURIComponent(editingUserId)}`, {
+        const res = await ownerFetch(`/api/owner/users/${encodeURIComponent(editingUserId)}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name: userName.trim(),
             username: userHandle.trim(),
-            category: userCategory.trim(),
-            role: userRole.trim(),
+            category: userCategory.trim() || 'General',
+            role: userRole.trim() || 'Creator',
             bio: userBio.trim(),
             avatar: userAvatar.trim() || undefined,
-            defaultCover: userCover.trim() || undefined,
+            coverUrl: userCover.trim() || undefined,
             isVerified: userVerified,
             isMonetized: userMonetized,
           }),
         });
-        const updated = await res.json();
-        if (!res.ok) throw new Error(updated?.error || 'Could not update creator.');
-        setShowcaseUsers(prev => prev.map(u => (u.id === editingUserId ? updated : u)));
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || 'Could not update user.');
+        const updated: ManagedUserItem = data.user || data;
+        setPlatformUsers(prev => prev.map(u => (u.id === editingUserId ? updated : u)));
         setShowcaseEntries(prev =>
           prev.map(entry =>
             entry.creatorId === editingUserId
@@ -418,19 +499,21 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         );
         resetUserForm();
         broadcastSync();
-        notify('success', `Updated creator "${updated.name}" across profile and posts.`);
+        notify('success', `Updated user "${updated.name}" (DP, Cover & profile synced).`);
       } else {
-        const res = await ownerFetch('/api/landing/showcase-users', {
+        const res = await ownerFetch('/api/owner/users', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name: userName.trim(),
             username: userHandle.trim(),
-            category: userCategory.trim(),
-            role: userRole.trim(),
+            email: userEmail.trim() || undefined,
+            password: userPassword || undefined,
+            category: userCategory.trim() || 'General',
+            role: userRole.trim() || 'Creator',
             bio: userBio.trim(),
             avatar: userAvatar.trim() || undefined,
-            defaultCover: userCover.trim() || undefined,
+            coverUrl: userCover.trim() || undefined,
             isVerified: userVerified,
             isMonetized: userMonetized,
             syncToDirectory: userSyncToDir,
@@ -440,9 +523,9 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
           }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data?.error || 'Could not create creator.');
-        const newUser: ShowcaseUserItem = data.user;
-        setShowcaseUsers(prev => [...prev, newUser]);
+        if (!res.ok) throw new Error(data?.error || 'Could not add user.');
+        const newUser: ManagedUserItem = data.user;
+        setPlatformUsers(prev => [newUser, ...prev]);
         if (data.post) {
           setShowcaseEntries(prev => [data.post, ...prev]);
         }
@@ -453,52 +536,53 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         notify(
           'success',
           data.post
-            ? `Created creator "${newUser.name}" and published initial post "${data.post.title}"!`
-            : `Created creator "${newUser.name}" in niche "${newUser.category}".`
+            ? `Added user "${newUser.name}" and published initial post!`
+            : `Added user "${newUser.name}" successfully.`
         );
       }
     } catch (err: any) {
-      notify('error', err?.message || 'Failed to save showcase user.');
+      notify('error', err?.message || 'Failed to save user.');
     } finally {
       setUserSaving(false);
     }
   };
 
   const handleQuickToggleUser = async (
-    u: ShowcaseUserItem,
+    u: ManagedUserItem,
     patch: { isVerified?: boolean; isMonetized?: boolean }
   ) => {
     try {
-      const res = await ownerFetch(`/api/landing/showcase-users/${encodeURIComponent(u.id)}`, {
+      const res = await ownerFetch(`/api/owner/users/${encodeURIComponent(u.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      const updated = await res.json();
-      if (!res.ok) throw new Error(updated?.error || 'Update failed');
-      setShowcaseUsers(prev => prev.map(row => (row.id === u.id ? updated : row)));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Update failed');
+      const updated: ManagedUserItem = data.user || data;
+      setPlatformUsers(prev => prev.map(row => (row.id === u.id ? updated : row)));
       broadcastSync();
       notify('success', `Updated status for ${updated.name}.`);
     } catch (err: any) {
-      notify('error', err?.message || 'Could not update creator status.');
+      notify('error', err?.message || 'Could not update user status.');
     }
   };
 
   const handleDeleteUser = async (id: string) => {
     try {
-      const res = await ownerFetch(`/api/landing/showcase-users/${encodeURIComponent(id)}?cascadePosts=true`, {
+      const res = await ownerFetch(`/api/owner/users/${encodeURIComponent(id)}?cascadePosts=true`, {
         method: 'DELETE',
       });
       const data = await parseJsonSafe(res);
       if (!res.ok) throw new Error(data?.error || 'Delete failed');
-      setShowcaseUsers(prev => prev.filter(u => u.id !== id));
+      setPlatformUsers(prev => prev.filter(u => u.id !== id));
       setShowcaseEntries(prev => prev.filter(e => e.creatorId !== id));
       setConfirmDeleteUserId(null);
       if (editingUserId === id) resetUserForm();
       broadcastSync();
-      notify('success', 'Creator and their showcase posts deleted.');
+      notify('success', 'User and their posts removed.');
     } catch (err: any) {
-      notify('error', err?.message || 'Could not delete creator.');
+      notify('error', err?.message || 'Could not remove user.');
     }
   };
 
@@ -556,11 +640,12 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
   const handlePromoteSubmissionToShowcase = async (sub: SubmissionRow) => {
     try {
-      const res = await ownerFetch('/api/landing/showcase-users', {
+      const res = await ownerFetch('/api/owner/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: sub.name,
+          email: sub.email,
           category: sub.niche && sub.niche !== 'General' ? sub.niche : 'Creator Originals',
           role: 'Approved Partner Creator',
           bio: `Approved creator channel from MomiCore launch review.`,
@@ -575,7 +660,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       await handleUpdateSubmissionStatus(sub.id, 'approved');
       await loadAll();
       broadcastSync();
-      notify('success', `Promoted ${sub.name} to Showcase Users & Verified/Monetized directory!`);
+      notify('success', `Promoted ${sub.name} to Users & Verified/Monetized directory!`);
     } catch (err: any) {
       notify('error', err?.message || 'Could not promote creator.');
     }
@@ -936,10 +1021,10 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         {/* Quick Stats */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="rounded-2xl border border-[#d99b52]/30 bg-black/35 p-4">
-            <span className="text-[11px] uppercase tracking-wider text-[#cbbba2] block">Showcase Posts</span>
-            <p className="font-mono-tabular text-2xl font-bold text-[#f0cf7b] mt-1">{showcaseEntries.length}</p>
+            <span className="text-[11px] uppercase tracking-wider text-[#cbbba2] block">Platform Users</span>
+            <p className="font-mono-tabular text-2xl font-bold text-[#f0cf7b] mt-1">{platformUsers.length}</p>
             <span className="text-[11px] text-emerald-300">
-              Across {showcaseUsers.length} separate niches
+              {showcaseEntries.length} published posts
             </span>
           </div>
           <div className="rounded-2xl border border-[#d99b52]/30 bg-black/35 p-4">
@@ -966,9 +1051,9 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         {/* Navigation Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-white/10">
           {[
-            { id: 'upload', label: `Showcase Posts (${showcaseEntries.length})`, icon: UploadCloud },
+            { id: 'users', label: `Users (${platformUsers.length})`, icon: UserPlus },
+            { id: 'upload', label: `Posts (${showcaseEntries.length})`, icon: UploadCloud },
             { id: 'analytics', label: 'Creator Analytics', icon: BarChart3 },
-            { id: 'users', label: `Showcase Users (${showcaseUsers.length})`, icon: UserPlus },
             { id: 'directory', label: `Verify & Monetized (${directoryEntries.length})`, icon: ShieldCheck },
             { id: 'submissions', label: `Submitted Videos (${submissions.length})`, icon: Video },
             { id: 'waitlist', label: `Waitlist (${waitlist.length})`, icon: Mail },
@@ -1002,7 +1087,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
           </div>
         ) : (
           <>
-            {/* TAB 1: UPLOAD / EDIT SHOWCASE POSTS */}
+            {/* TAB 1: UPLOAD / EDIT POSTS */}
             {activeTab === 'upload' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <form
@@ -1017,12 +1102,12 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                         ) : (
                           <Plus className="w-4 h-4 text-[#e5c158]" />
                         )}
-                        <span>{editingPostId ? 'Edit / Reassign Showcase Post' : 'Upload New Niche Entry'}</span>
+                        <span>{editingPostId ? 'Edit Post' : 'Publish New Post'}</span>
                       </h2>
                       <p className="text-xs text-[#cbbba2]">
                         {editingPostId
-                          ? 'Update details or move this post to another Showcase User & Niche.'
-                          : 'Assign a post to any Showcase User. Each niche stays separate on the landing page.'}
+                          ? 'Update post details or reassign to another creator.'
+                          : 'Publish an entry under any registered creator.'}
                       </p>
                     </div>
                     {editingPostId && (
@@ -1039,27 +1124,33 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="block text-xs font-semibold text-[#dfd2bc]">
-                        Showcase Creator &amp; Niche
+                        Creator
                       </label>
                       <button
                         type="button"
                         onClick={() => setActiveTab('users')}
                         className="text-[11px] font-semibold text-emerald-300 hover:underline"
                       >
-                        + Add / Edit Users
+                        + Add / Manage Users
                       </button>
                     </div>
-                    <select
-                      value={selectedCreatorId}
-                      onChange={e => setSelectedCreatorId(e.target.value)}
-                      className="w-full rounded-xl bg-black/50 border border-[#d99b52]/35 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#e5c158]"
-                    >
-                      {showcaseUsers.map((p, idx) => (
-                        <option key={p.id} value={p.id} className="bg-[#19090f] text-white">
-                          #{idx + 1} · {p.category} ({p.name})
-                        </option>
-                      ))}
-                    </select>
+                    {platformUsers.length === 0 ? (
+                      <p className="rounded-xl bg-black/40 border border-[#d99b52]/30 px-3.5 py-2.5 text-xs text-[#cbbba2]">
+                        No users found yet. Add a user in the Users tab first.
+                      </p>
+                    ) : (
+                      <select
+                        value={selectedCreatorId}
+                        onChange={e => setSelectedCreatorId(e.target.value)}
+                        className="w-full rounded-xl bg-black/50 border border-[#d99b52]/35 px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#e5c158]"
+                      >
+                        {platformUsers.map((p, idx) => (
+                          <option key={p.id} value={p.id} className="bg-[#19090f] text-white">
+                            #{idx + 1} · {p.name} (@{p.username}) · {p.category}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
 
                   <div>
@@ -1242,7 +1333,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
               </div>
             )}
 
-            {/* TAB 2: FULL SHOWCASE USERS CRUD (USERS <-> POSTS BIDIRECTIONAL) */}
+            {/* TAB 2: UNIFIED USERS CRUD (ADD, EDIT DP/COVER, VERIFY, REMOVE) */}
             {activeTab === 'users' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <form
@@ -1257,12 +1348,12 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                         ) : (
                           <UserPlus className="w-4 h-4 text-[#e5c158]" />
                         )}
-                        <span>{editingUserId ? 'Edit Showcase Creator' : 'Add New Showcase Creator'}</span>
+                        <span>{editingUserId ? 'Edit User Profile' : 'Add New User'}</span>
                       </h2>
                       <p className="text-xs text-[#cbbba2]">
                         {editingUserId
-                          ? 'Changes cascade immediately to all showcase posts owned by this creator.'
-                          : 'Create a creator & niche section on the landing page, optionally syncing to Verify & Monetized and publishing an initial post.'}
+                          ? 'Update name, DP, cover image, verification, or bio.'
+                          : 'Add a user to MomiCore with DP, cover image, and optional login email/password.'}
                       </p>
                     </div>
                     {editingUserId && (
@@ -1278,7 +1369,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">Creator Name</label>
+                      <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">Full Name</label>
                       <input
                         type="text"
                         required
@@ -1300,25 +1391,54 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                     </div>
                   </div>
 
+                  {!editingUserId && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">
+                          Email <span className="text-[#9c8f7b]">(optional)</span>
+                        </label>
+                        <input
+                          type="email"
+                          value={userEmail}
+                          onChange={e => setUserEmail(e.target.value)}
+                          placeholder="user@example.com"
+                          className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">
+                          Password <span className="text-[#9c8f7b]">(optional, 8+ chars)</span>
+                        </label>
+                        <input
+                          type="password"
+                          minLength={userPassword ? 8 : undefined}
+                          value={userPassword}
+                          onChange={e => setUserPassword(e.target.value)}
+                          placeholder="Min 8 characters"
+                          className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">Niche / Category</label>
+                      <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">Category</label>
                       <input
                         type="text"
-                        required
                         value={userCategory}
                         onChange={e => setUserCategory(e.target.value)}
-                        placeholder="e.g. Wildlife Cinema"
+                        placeholder="General"
                         className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">Creator Role</label>
+                      <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">Role</label>
                       <input
                         type="text"
                         value={userRole}
                         onChange={e => setUserRole(e.target.value)}
-                        placeholder="e.g. Film Director"
+                        placeholder="Creator"
                         className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
                       />
                     </div>
@@ -1330,21 +1450,29 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                       rows={2}
                       value={userBio}
                       onChange={e => setUserBio(e.target.value)}
-                      placeholder="Brief creator niche summary..."
+                      placeholder="Brief creator bio..."
                       className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158] resize-none"
                     />
                   </div>
 
+                  {/* DP (Avatar) Upload + Live Preview */}
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-semibold text-[#dfd2bc]">Avatar Image</label>
+                    <label className="block text-xs font-semibold text-[#dfd2bc]">DP (Profile Picture)</label>
                     <div className="flex items-center gap-2">
+                      {userAvatar && (
+                        <img
+                          src={sanitizeMediaSrc(userAvatar, MC_LOGO_SRC)}
+                          alt="DP preview"
+                          className="w-9 h-9 rounded-full object-cover border border-[#e5c158]/60 shrink-0"
+                        />
+                      )}
                       <label className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-800/75 hover:bg-emerald-700 border border-emerald-400/40 text-xs font-semibold text-white cursor-pointer flex items-center gap-1.5 shrink-0">
                         {uploadingAvatar ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
                           <ImageIcon className="w-3.5 h-3.5" />
                         )}
-                        <span>Upload</span>
+                        <span>Upload DP</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -1356,10 +1484,45 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                         type="text"
                         value={userAvatar}
                         onChange={e => setUserAvatar(e.target.value)}
-                        placeholder="Optional avatar URL"
+                        placeholder="DP URL or upload"
                         className="flex-1 rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
                       />
                     </div>
+                  </div>
+
+                  {/* Cover Image Upload + Live Preview */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#dfd2bc]">Cover Image</label>
+                    <div className="flex items-center gap-2">
+                      <label className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-800/75 hover:bg-emerald-700 border border-emerald-400/40 text-xs font-semibold text-white cursor-pointer flex items-center gap-1.5 shrink-0">
+                        {uploadingCover ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <ImageIcon className="w-3.5 h-3.5" />
+                        )}
+                        <span>Upload Cover</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={e => void handleImageFileChange(e, setUserCover, setUploadingCover)}
+                          className="hidden"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={userCover}
+                        onChange={e => setUserCover(e.target.value)}
+                        placeholder="Cover URL or upload"
+                        className="flex-1 rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                      />
+                    </div>
+                    {userCover && (
+                      <img
+                        src={sanitizeMediaSrc(userCover, '/media/posters/poster_cinema_horizon.jpg')}
+                        alt="Cover preview"
+                        className="w-full h-24 rounded-xl object-cover border border-[#d99b52]/40"
+                      />
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-4 pt-1">
@@ -1394,65 +1557,36 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                     )}
                   </div>
 
-                  {!editingUserId && (
-                    <div className="rounded-2xl border border-white/10 bg-black/25 p-3.5 space-y-2.5">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#f0cf7b]">
-                        Optional: Publish Initial Post With This User
-                      </p>
-                      <input
-                        type="text"
-                        value={userInitPostTitle}
-                        onChange={e => setUserInitPostTitle(e.target.value)}
-                        placeholder="Initial post title (optional)"
-                        className="w-full rounded-xl bg-black/40 border border-[#d99b52]/30 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
-                      />
-                      <input
-                        type="text"
-                        value={userInitPostImage}
-                        onChange={e => setUserInitPostImage(e.target.value)}
-                        placeholder="Initial post poster URL (/media/posters/... or https://...)"
-                        className="w-full rounded-xl bg-black/40 border border-[#d99b52]/30 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
-                      />
-                      <input
-                        type="text"
-                        value={userInitPostDesc}
-                        onChange={e => setUserInitPostDesc(e.target.value)}
-                        placeholder="Short post description (optional)"
-                        className="w-full rounded-xl bg-black/40 border border-[#d99b52]/30 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
-                      />
-                    </div>
-                  )}
-
                   <button
                     type="submit"
-                    disabled={userSaving || uploadingAvatar}
+                    disabled={userSaving || uploadingAvatar || uploadingCover}
                     className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
                   >
                     {userSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-                    <span>{editingUserId ? 'Save Creator Profile' : 'Create Showcase Creator'}</span>
+                    <span>{editingUserId ? 'Save User Changes' : 'Add User'}</span>
                   </button>
                 </form>
 
-                {/* Active Showcase Users List */}
+                {/* Active Platform Users List */}
                 <div className="lg:col-span-7 rounded-3xl border border-[#d99b52]/30 bg-black/30 p-5 sm:p-6 space-y-4">
                   <div>
                     <h3 className="font-display text-base font-bold text-[#f7e7c4]">
-                      Active Showcase Creators ({showcaseUsers.length})
+                      Registered Users ({platformUsers.length})
                     </h3>
                     <p className="text-xs text-[#cbbba2]">
-                      Add, edit, verify, monetize, publish posts for any user, or delete users along with their posts.
+                      Add users, edit DP &amp; cover images, verify, monetize, or remove any non-owner account.
                     </p>
                   </div>
 
-                  {showcaseUsers.length === 0 ? (
+                  {platformUsers.length === 0 ? (
                     <p className="text-xs text-[#cbbba2] py-10 text-center">
-                      No showcase creators configured yet. Add one using the form.
+                      No users registered yet. Use the form on the left to add a user.
                     </p>
                   ) : (
                     <div className="space-y-3">
-                      {showcaseUsers.map(u => {
-                        const postCount = showcaseEntries.filter(p => p.creatorId === u.id).length;
+                      {platformUsers.map(u => {
                         const safeAvatar = sanitizeMediaSrc(u.avatar, MC_LOGO_SRC);
+                        const safeCover = sanitizeMediaSrc(u.coverUrl || u.defaultCover, '/media/posters/poster_cinema_horizon.jpg');
                         return (
                           <div
                             key={u.id}
@@ -1463,12 +1597,23 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                 src={safeAvatar}
                                 alt={u.name}
                                 referrerPolicy="no-referrer"
-                                className="w-12 h-12 rounded-xl object-cover border border-[#d99b52]/40 shrink-0"
+                                className="w-12 h-12 rounded-full object-cover border border-[#d99b52]/40 shrink-0"
+                              />
+                              <img
+                                src={safeCover}
+                                alt={`${u.name} cover`}
+                                referrerPolicy="no-referrer"
+                                className="w-16 h-12 rounded-lg object-cover border border-white/15 shrink-0 hidden sm:block"
                               />
                               <div className="min-w-0 space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="font-semibold text-sm text-[#f7e7c4] truncate">{u.name}</span>
                                   <span className="text-[11px] text-[#cbbba2] font-mono-tabular">@{u.username}</span>
+                                  {u.isOwner && (
+                                    <span className="px-2 py-0.5 rounded-full bg-[#e5c158]/20 border border-[#e5c158]/50 text-[10px] font-bold text-[#f0cf7b]">
+                                      Owner
+                                    </span>
+                                  )}
                                   <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-[#f0cf7b] font-semibold">
                                     {u.category}
                                   </span>
@@ -1490,9 +1635,9 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                         : 'bg-white/5 border-white/15 text-[#cbbba2]'
                                     }`}
                                   >
-                                    {u.isMonetized ? 'Monetized' : 'Not Monetized'}
+                                    {u.isMonetized ? 'Monetized' : 'Standard'}
                                   </span>
-                                  <span className="text-[#cbbba2] pl-1">{postCount} posts</span>
+                                  <span className="text-[#cbbba2] pl-1">{u.postsCount ?? 0} posts</span>
                                 </div>
                               </div>
                             </div>
@@ -1514,7 +1659,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                 onClick={() => startEditUser(u)}
                                 className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[#f0cf7b] text-[11px] font-semibold"
                               >
-                                Edit
+                                Edit DP / Cover
                               </button>
                               <button
                                 type="button"
@@ -1523,38 +1668,33 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                               >
                                 {u.isVerified ? 'Unverify' : 'Verify'}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleQuickToggleUser(u, { isMonetized: !u.isMonetized })}
-                                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] text-[#dcd0bc]"
-                              >
-                                {u.isMonetized ? 'Pause Pay' : 'Monetize'}
-                              </button>
-                              {confirmDeleteUserId === u.id ? (
-                                <div className="flex items-center gap-1">
+                              {!u.isOwner && (
+                                confirmDeleteUserId === u.id ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteUser(u.id)}
+                                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                                    >
+                                      Confirm Remove
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteUserId(null)}
+                                      className="min-h-[32px] px-2 py-1 rounded-lg bg-white/10 text-xs"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                ) : (
                                   <button
                                     type="button"
-                                    onClick={() => void handleDeleteUser(u.id)}
-                                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                                    onClick={() => setConfirmDeleteUserId(u.id)}
+                                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-300 text-[11px] font-semibold"
                                   >
-                                    Confirm Delete
+                                    Remove
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteUserId(null)}
-                                    className="min-h-[32px] px-2 py-1 rounded-lg bg-white/10 text-xs"
-                                  >
-                                    <X className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteUserId(u.id)}
-                                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-300 text-[11px] font-semibold"
-                                >
-                                  Delete
-                                </button>
+                                )
                               )}
                             </div>
                           </div>

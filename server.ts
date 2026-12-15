@@ -465,6 +465,7 @@ async function startServer(): Promise<void> {
     process.env.SUPABASE_ANON_KEY ||
     ''
   ).trim();
+  const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   interface VerifiedSupabaseUser {
     id: string;
     email: string;
@@ -730,281 +731,42 @@ async function startServer(): Promise<void> {
     return sanitizeSafeHttpUrl(trimmed) || fallback;
   }
 
-  const DEFAULT_SHOWCASE_USERS: ShowcaseUserRecord[] = [
-    {
-      id: 'persona_amir',
-      username: 'amir_cinema',
-      name: 'Amir Khan',
-      avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=400&q=80',
-      role: 'Independent Film Director',
-      category: 'Movies & Cinema',
-      bio: 'Original independent films, director cuts, and theatrical visual storytelling.',
-      defaultCover: '/media/posters/poster_cinema_horizon.jpg',
-      sampleTitle: 'The Emerald Horizon — Original Feature Film',
-      sampleContent: 'Independent cinema showcase crafted for free streaming with full creator protection.',
-      isVerified: true,
-      isMonetized: true,
-      createdAt: '2026-12-01T10:00:00.000Z',
-    },
-    {
-      id: 'persona_sarah',
-      username: 'sarah_dramas',
-      name: 'Sarah Malik',
-      avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400&q=80',
-      role: 'Drama Series Showrunner',
-      category: 'Drama Series',
-      bio: 'Original episodic dramas, scripted family sagas, and ensemble productions.',
-      defaultCover: '/media/posters/poster_drama_courtyard.jpg',
-      sampleTitle: 'Crimson Courtyard — Original Drama Series',
-      sampleContent: 'Original ensemble family drama protected under MomiCore Creator Rights.',
-      isVerified: true,
-      isMonetized: true,
-      createdAt: '2026-12-02T10:00:00.000Z',
-    },
-    {
-      id: 'persona_zayn',
-      username: 'zayn_academy',
-      name: 'Zayn Tariq',
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80',
-      role: 'Curriculum & Course Lead',
-      category: 'Learning Courses',
-      bio: 'Structured filmmaking, design, and digital career courses free for every student.',
-      defaultCover: '/media/posters/poster_academy_studio.jpg',
-      sampleTitle: 'Cinema Production & Color Masterclass',
-      sampleContent: 'Free visual course curriculum covering editing, storytelling, and publishing.',
-      isVerified: true,
-      isMonetized: true,
-      createdAt: '2026-12-03T10:00:00.000Z',
-    },
-    {
-      id: 'persona_bilal',
-      username: 'bilal_sound',
-      name: 'Bilal Sound',
-      avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&q=80',
-      role: 'Acoustic & Music Producer',
-      category: 'Music & Audio',
-      bio: 'Original acoustic sessions, orchestral scores, and studio mastering logs.',
-      defaultCover: '/media/posters/poster_music_nocturne.jpg',
-      sampleTitle: 'Nocturne in Emerald — Concert & Score',
-      sampleContent: 'Original acoustic instrumentation and orchestral scores owned by the artist.',
-      isVerified: true,
-      isMonetized: true,
-      createdAt: '2026-12-04T10:00:00.000Z',
-    },
-    {
-      id: 'persona_chloe',
-      username: 'chloe_atelier',
-      name: 'Chloe Chen',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
-      role: 'Haute Couture Designer',
-      category: 'Fashion & Atelier',
-      bio: 'Handcrafted tailoring, runway capsule collections, and artisanal textiles.',
-      defaultCover: '/media/posters/poster_fashion_atelier.jpg',
-      sampleTitle: 'Velvet Noir — Evening Atelier Showcase',
-      sampleContent: 'Original couture silhouettes documented from pattern drafting to showcase.',
-      isVerified: true,
-      isMonetized: true,
-      createdAt: '2026-12-05T10:00:00.000Z',
-    },
-    {
-      id: 'persona_arslan',
-      username: 'chef_arslan',
-      name: 'Arslan Chaudhry',
-      avatar: 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?w=400&q=80',
-      role: 'Executive Culinary Artist',
-      category: 'Culinary Arts',
-      bio: 'Heritage regional recipes, artisan spice blends, and slow-fire gastronomy.',
-      defaultCover: '/media/posters/poster_culinary_alchemy.jpg',
-      sampleTitle: 'Saffron & Copper — Culinary Documentary',
-      sampleContent: 'Authentic regional recipes documented with chef plating notes.',
-      isVerified: true,
-      isMonetized: true,
-      createdAt: '2026-12-06T10:00:00.000Z',
-    },
-    {
-      id: 'persona_kiran',
-      username: 'kiran_spaces',
-      name: 'Kiran Studio',
-      avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=400&q=80',
-      role: 'Interior Architect',
-      category: 'Architecture & Design',
-      bio: 'Warm brutalism, travertine craftsmanship, and architectural lighting concepts.',
-      defaultCover: '/media/posters/poster_architecture_courtyard.svg',
-      sampleTitle: 'Sunlit Travertine Sanctuary — Design Special',
-      sampleContent: 'Architectural studies balancing sandstone arches, warm brass light, and emerald stone.',
-      isVerified: true,
-      isMonetized: true,
-      createdAt: '2026-12-07T10:00:00.000Z',
-    },
-    {
-      id: 'persona_aurelia',
-      username: 'aurelia_tech',
-      name: 'Aurelia Vance',
-      avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80',
-      role: 'Hardware & Tech Reviewer',
-      category: 'Tech & Engineering',
-      bio: 'Camera rigs, workstation engineering, and independent product breakdowns.',
-      defaultCover: '/media/posters/poster_tech_horizon.svg',
-      sampleTitle: 'Anamorphic Color Pipeline — Studio Edition',
-      sampleContent: 'Independent workstation engineering and calibration guides for creators.',
-      isVerified: true,
-      isMonetized: true,
-      createdAt: '2026-12-08T10:00:00.000Z',
-    },
-    {
-      id: 'persona_elena',
-      username: 'elena_documentary',
-      name: 'Elena Vance',
-      avatar: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=400&q=80',
-      role: 'Travel & Culture Documentarian',
-      category: 'Travel & Documentaries',
-      bio: 'Cross-border cultural stories, mountain expeditions, and artisan portraits.',
-      defaultCover: '/media/posters/poster_travel_expedition.jpg',
-      sampleTitle: 'Peaks of Emerald — Karakoram Expedition',
-      sampleContent: 'Photo documentary dispatches spotlighting craftspeople across mountain passes.',
-      isVerified: true,
-      isMonetized: true,
-      createdAt: '2026-12-09T10:00:00.000Z',
-    },
-    {
-      id: 'persona_official',
-      username: 'momicore_originals',
-      name: 'MomiCore Originals',
-      avatar: DEFAULT_AVATAR_URL,
-      role: 'Partner Program Showcase',
-      category: 'Creator Monetization',
-      bio: 'Official creator spotlight, copyright protection updates, and partner program milestones.',
-      defaultCover: '/assets/landing/partner_banner.jpg',
-      sampleTitle: 'Partner Program — Protect & Monetize',
-      sampleContent: 'Official creator rights, copyright registration, and subscriber revenue sharing.',
-      isVerified: true,
-      isMonetized: true,
-      createdAt: '2026-12-10T10:00:00.000Z',
-    },
-  ];
+  const DEMO_PERSONA_IDS = new Set([
+    'persona_amir',
+    'persona_sarah',
+    'persona_zayn',
+    'persona_bilal',
+    'persona_chloe',
+    'persona_arslan',
+    'persona_kiran',
+    'persona_aurelia',
+    'persona_elena',
+    'persona_official',
+  ]);
+  const DEMO_ENTRY_IDS = new Set([
+    'sc_entry_amir',
+    'sc_entry_sarah',
+    'sc_entry_zayn',
+    'sc_entry_bilal',
+    'sc_entry_chloe',
+    'sc_entry_arslan',
+    'sc_entry_kiran',
+    'sc_entry_aurelia',
+    'sc_entry_elena',
+    'sc_entry_official',
+  ]);
+  const DEMO_SHORT_IDS = new Set([
+    'short_seed_atelier',
+    'short_seed_cinema',
+    'short_seed_drama',
+    'short_seed_music',
+    'short_seed_tech',
+    'short_seed_culinary',
+  ]);
 
-  const DEFAULT_SHOWCASE_ENTRIES: ShowcaseEntryRecord[] = [
-    {
-      id: 'sc_entry_amir',
-      creatorId: 'persona_amir',
-      creatorName: 'Amir Khan',
-      creatorUsername: 'amir_cinema',
-      creatorAvatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=400&q=80',
-      niche: 'Movies & Cinema',
-      title: 'The Emerald Horizon — Original Feature Film',
-      description: 'Independent cinema showcase crafted for free streaming with full creator protection.',
-      imageUrl: '/media/posters/poster_cinema_horizon.jpg',
-      createdAt: '2026-12-01T10:00:00.000Z',
-    },
-    {
-      id: 'sc_entry_sarah',
-      creatorId: 'persona_sarah',
-      creatorName: 'Sarah Malik',
-      creatorUsername: 'sarah_dramas',
-      creatorAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400&q=80',
-      niche: 'Drama Series',
-      title: 'Crimson Courtyard — Original Drama Series',
-      description: 'Original ensemble family drama protected under MomiCore Creator Rights.',
-      imageUrl: '/media/posters/poster_drama_courtyard.jpg',
-      createdAt: '2026-12-02T10:00:00.000Z',
-    },
-    {
-      id: 'sc_entry_zayn',
-      creatorId: 'persona_zayn',
-      creatorName: 'Zayn Tariq',
-      creatorUsername: 'zayn_academy',
-      creatorAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&q=80',
-      niche: 'Learning Courses',
-      title: 'Cinema Production & Color Masterclass',
-      description: 'Free visual course curriculum covering editing, storytelling, and publishing.',
-      imageUrl: '/media/posters/poster_academy_studio.jpg',
-      createdAt: '2026-12-03T10:00:00.000Z',
-    },
-    {
-      id: 'sc_entry_bilal',
-      creatorId: 'persona_bilal',
-      creatorName: 'Bilal Sound',
-      creatorUsername: 'bilal_sound',
-      creatorAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&q=80',
-      niche: 'Music & Audio',
-      title: 'Nocturne in Emerald — Concert & Score',
-      description: 'Original acoustic instrumentation and orchestral scores owned by the artist.',
-      imageUrl: '/media/posters/poster_music_nocturne.jpg',
-      createdAt: '2026-12-04T10:00:00.000Z',
-    },
-    {
-      id: 'sc_entry_chloe',
-      creatorId: 'persona_chloe',
-      creatorName: 'Chloe Chen',
-      creatorUsername: 'chloe_atelier',
-      creatorAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80',
-      niche: 'Fashion & Atelier',
-      title: 'Velvet Noir — Evening Atelier Showcase',
-      description: 'Original couture silhouettes documented from pattern drafting to showcase.',
-      imageUrl: '/media/posters/poster_fashion_atelier.jpg',
-      createdAt: '2026-12-05T10:00:00.000Z',
-    },
-    {
-      id: 'sc_entry_arslan',
-      creatorId: 'persona_arslan',
-      creatorName: 'Arslan Chaudhry',
-      creatorUsername: 'chef_arslan',
-      creatorAvatar: 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?w=400&q=80',
-      niche: 'Culinary Arts',
-      title: 'Saffron & Copper — Culinary Documentary',
-      description: 'Authentic regional recipes documented with chef plating notes.',
-      imageUrl: '/media/posters/poster_culinary_alchemy.jpg',
-      createdAt: '2026-12-06T10:00:00.000Z',
-    },
-    {
-      id: 'sc_entry_kiran',
-      creatorId: 'persona_kiran',
-      creatorName: 'Kiran Studio',
-      creatorUsername: 'kiran_spaces',
-      creatorAvatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=400&q=80',
-      niche: 'Architecture & Design',
-      title: 'Sunlit Travertine Sanctuary — Design Special',
-      description: 'Architectural studies balancing sandstone arches, warm brass light, and emerald stone.',
-      imageUrl: '/media/posters/poster_architecture_courtyard.svg',
-      createdAt: '2026-12-07T10:00:00.000Z',
-    },
-    {
-      id: 'sc_entry_aurelia',
-      creatorId: 'persona_aurelia',
-      creatorName: 'Aurelia Vance',
-      creatorUsername: 'aurelia_tech',
-      creatorAvatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80',
-      niche: 'Tech & Engineering',
-      title: 'Anamorphic Color Pipeline — Studio Edition',
-      description: 'Independent workstation engineering and calibration guides for creators.',
-      imageUrl: '/media/posters/poster_tech_horizon.svg',
-      createdAt: '2026-12-08T10:00:00.000Z',
-    },
-    {
-      id: 'sc_entry_elena',
-      creatorId: 'persona_elena',
-      creatorName: 'Elena Vance',
-      creatorUsername: 'elena_documentary',
-      creatorAvatar: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=400&q=80',
-      niche: 'Travel & Documentaries',
-      title: 'Peaks of Emerald — Karakoram Expedition',
-      description: 'Photo documentary dispatches spotlighting craftspeople across mountain passes.',
-      imageUrl: '/media/posters/poster_travel_expedition.jpg',
-      createdAt: '2026-12-09T10:00:00.000Z',
-    },
-    {
-      id: 'sc_entry_official',
-      creatorId: 'persona_official',
-      creatorName: 'MomiCore Originals',
-      creatorUsername: 'momicore_originals',
-      creatorAvatar: DEFAULT_AVATAR_URL,
-      niche: 'Creator Monetization',
-      title: 'Partner Program — Protect & Monetize',
-      description: 'Official creator rights, copyright registration, and subscriber revenue sharing.',
-      imageUrl: '/assets/landing/partner_banner.jpg',
-      createdAt: '2026-12-10T10:00:00.000Z',
-    },
-  ];
+  const DEFAULT_SHOWCASE_USERS: ShowcaseUserRecord[] = [];
+
+  const DEFAULT_SHOWCASE_ENTRIES: ShowcaseEntryRecord[] = [];
 
   function csvCell(value: unknown): string {
     let raw = String(value ?? '');
@@ -1056,35 +818,23 @@ async function startServer(): Promise<void> {
           migrated = true;
         }
 
-        const hasSavedUsers = Array.isArray(parsed?.showcaseUsers);
-        const loadedShowcaseUsers: ShowcaseUserRecord[] = hasSavedUsers
+        const rawUsers: ShowcaseUserRecord[] = Array.isArray(parsed?.showcaseUsers)
           ? parsed.showcaseUsers
-          : DEFAULT_SHOWCASE_USERS;
-        if (!hasSavedUsers) {
+          : [];
+        const loadedShowcaseUsers = rawUsers.filter(u => u && !DEMO_PERSONA_IDS.has(u.id));
+        if (loadedShowcaseUsers.length !== rawUsers.length || !Array.isArray(parsed?.showcaseUsers)) {
           migrated = true;
         }
 
-        const defaultMap = new Map(DEFAULT_SHOWCASE_ENTRIES.map(d => [d.id, d]));
-        let loadedShowcase: ShowcaseEntryRecord[] = Array.isArray(parsed?.showcaseEntries)
+        const rawShowcase: ShowcaseEntryRecord[] = Array.isArray(parsed?.showcaseEntries)
           ? parsed.showcaseEntries
-          : DEFAULT_SHOWCASE_ENTRIES;
-
-        loadedShowcase = loadedShowcase.map(entry => {
-          const freshDefault = defaultMap.get(entry.id);
-          if (
-            freshDefault &&
-            (entry.imageUrl.startsWith('/media/thumbs/') || entry.imageUrl.startsWith('/src/assets/'))
-          ) {
-            migrated = true;
-            return {
-              ...entry,
-              title: freshDefault.title,
-              description: freshDefault.description,
-              imageUrl: freshDefault.imageUrl,
-            };
-          }
-          return entry;
-        });
+          : [];
+        const loadedShowcase = rawShowcase.filter(
+          entry => entry && !DEMO_ENTRY_IDS.has(entry.id) && !DEMO_PERSONA_IDS.has(entry.creatorId)
+        );
+        if (loadedShowcase.length !== rawShowcase.length || !Array.isArray(parsed?.showcaseEntries)) {
+          migrated = true;
+        }
 
         return {
           store: {
@@ -1687,7 +1437,17 @@ async function startServer(): Promise<void> {
   app.post('/api/landing/showcase', requireOwner, (req: Request, res: Response) => {
     const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 140) : '';
     const creatorId = typeof req.body?.creatorId === 'string' ? req.body.creatorId.trim() : '';
-    const linkedUser = landingStore.showcaseUsers.find(u => u.id === creatorId);
+    const linkedShowcaseUser = landingStore.showcaseUsers.find(u => u.id === creatorId);
+    const linkedShortsProfile = !linkedShowcaseUser && creatorId ? shortsStore.profiles[creatorId] : undefined;
+    const linkedUser = linkedShowcaseUser || (linkedShortsProfile
+      ? {
+          id: linkedShortsProfile.id,
+          name: linkedShortsProfile.name,
+          username: linkedShortsProfile.username,
+          avatar: linkedShortsProfile.avatar,
+          category: linkedShortsProfile.category || 'General',
+        }
+      : undefined);
 
     const niche =
       linkedUser?.category ||
@@ -1735,13 +1495,21 @@ async function startServer(): Promise<void> {
     }
 
     if (typeof req.body?.creatorId === 'string' && req.body.creatorId.trim()) {
-      const reassignedUser = landingStore.showcaseUsers.find(u => u.id === req.body.creatorId.trim());
-      if (reassignedUser) {
-        target.creatorId = reassignedUser.id;
-        target.creatorName = reassignedUser.name;
-        target.creatorUsername = reassignedUser.username;
-        target.creatorAvatar = reassignedUser.avatar;
-        target.niche = reassignedUser.category;
+      const requestedCreatorId = req.body.creatorId.trim();
+      const reassignedShowcase = landingStore.showcaseUsers.find(u => u.id === requestedCreatorId);
+      const reassignedShorts = !reassignedShowcase ? shortsStore.profiles[requestedCreatorId] : undefined;
+      if (reassignedShowcase) {
+        target.creatorId = reassignedShowcase.id;
+        target.creatorName = reassignedShowcase.name;
+        target.creatorUsername = reassignedShowcase.username;
+        target.creatorAvatar = reassignedShowcase.avatar;
+        target.niche = reassignedShowcase.category;
+      } else if (reassignedShorts) {
+        target.creatorId = reassignedShorts.id;
+        target.creatorName = reassignedShorts.name;
+        target.creatorUsername = reassignedShorts.username;
+        target.creatorAvatar = reassignedShorts.avatar;
+        target.niche = reassignedShorts.category || 'General';
       }
     }
     if (typeof req.body?.title === 'string' && req.body.title.trim()) {
@@ -1835,10 +1603,20 @@ async function startServer(): Promise<void> {
     try {
       if (fs.existsSync(ANALYTICS_STORE_PATH)) {
         const parsed = JSON.parse(fs.readFileSync(ANALYTICS_STORE_PATH, 'utf8'));
+        const rawPosts = parsed?.posts && typeof parsed.posts === 'object' ? parsed.posts : {};
+        const cleanPosts: Record<string, PostAnalyticsRecord> = {};
+        for (const [k, v] of Object.entries(rawPosts)) {
+          const rec = v as PostAnalyticsRecord;
+          if (!DEMO_ENTRY_IDS.has(k) && !DEMO_PERSONA_IDS.has(rec?.creatorId)) {
+            cleanPosts[k] = rec;
+          }
+        }
         return {
-          posts: parsed?.posts && typeof parsed.posts === 'object' ? parsed.posts : {},
+          posts: cleanPosts,
           niches: parsed?.niches && typeof parsed.niches === 'object' ? parsed.niches : {},
-          recentActivity: Array.isArray(parsed?.recentActivity) ? parsed.recentActivity : [],
+          recentActivity: Array.isArray(parsed?.recentActivity)
+            ? parsed.recentActivity.filter((a: AnalyticsActivityItem) => !DEMO_ENTRY_IDS.has(a?.postId || '') && !DEMO_PERSONA_IDS.has(a?.creatorId || ''))
+            : [],
         };
       }
     } catch {
@@ -2572,112 +2350,9 @@ async function startServer(): Promise<void> {
   app.use('/shorts-media', express.static(SHORTS_MEDIA_DIR, { maxAge: '7d', acceptRanges: true }));
 
   function createSeededShortsStore(): PersistedShortsStore {
-    const profiles: Record<string, ShortsProfileRecord> = {};
-    for (const u of landingStore.showcaseUsers) {
-      profiles[u.id] = {
-        id: u.id,
-        userId: u.id,
-        username: u.username,
-        name: u.name,
-        avatar: u.avatar,
-        coverUrl: u.defaultCover || '/media/posters/poster_cinema_horizon.jpg',
-        category: u.category,
-        bio: u.bio,
-        isVerified: u.isVerified,
-        updatedAt: u.createdAt || new Date().toISOString(),
-      };
-    }
-
-    const seededShorts: ShortPostRecord[] = [
-      {
-        id: 'short_seed_atelier',
-        userId: 'persona_chloe',
-        profileId: 'persona_chloe',
-        mediaType: 'video',
-        mediaUrl: '/media/video/atelier_editorial_reel.mp4',
-        thumbnailUrl: '/media/posters/poster_fashion_atelier.jpg',
-        caption: 'Velvet Noir evening silhouette walkthrough from our Milan atelier.',
-        category: 'Fashion & Atelier',
-        durationSeconds: 18,
-        likesCount: 42,
-        likedBy: [],
-        createdAt: '2026-12-10T18:00:00.000Z',
-      },
-      {
-        id: 'short_seed_cinema',
-        userId: 'persona_amir',
-        profileId: 'persona_amir',
-        mediaType: 'video',
-        mediaUrl: '/media/video/golden_horizon_broll.mp4',
-        thumbnailUrl: '/media/posters/poster_cinema_horizon.jpg',
-        caption: 'Anamorphic golden hour test reel for The Emerald Horizon.',
-        category: 'Movies & Cinema',
-        durationSeconds: 22,
-        likesCount: 68,
-        likedBy: [],
-        createdAt: '2026-12-10T17:30:00.000Z',
-      },
-      {
-        id: 'short_seed_drama',
-        userId: 'persona_sarah',
-        profileId: 'persona_sarah',
-        mediaType: 'video',
-        mediaUrl: '/media/video/crimson_ember_waves.mp4',
-        thumbnailUrl: '/media/posters/poster_drama_courtyard.jpg',
-        caption: 'Opening mood sequence from Episode 1 of Crimson Courtyard.',
-        category: 'Drama Series',
-        durationSeconds: 16,
-        likesCount: 53,
-        likedBy: [],
-        createdAt: '2026-12-10T17:00:00.000Z',
-      },
-      {
-        id: 'short_seed_music',
-        userId: 'persona_bilal',
-        profileId: 'persona_bilal',
-        mediaType: 'video',
-        mediaUrl: '/media/video/amber_spectrum_motion.mp4',
-        thumbnailUrl: '/media/posters/poster_music_nocturne.jpg',
-        caption: 'Nocturne in Emerald — live harmonic mastering session.',
-        category: 'Music & Audio',
-        durationSeconds: 20,
-        likesCount: 39,
-        likedBy: [],
-        createdAt: '2026-12-10T16:30:00.000Z',
-      },
-      {
-        id: 'short_seed_tech',
-        userId: 'persona_aurelia',
-        profileId: 'persona_aurelia',
-        mediaType: 'video',
-        mediaUrl: '/media/video/noir_product_showcase.mp4',
-        thumbnailUrl: '/media/posters/poster_tech_horizon.svg',
-        caption: 'Studio optical calibration & lens flare showcase.',
-        category: 'Tech & Engineering',
-        durationSeconds: 15,
-        likesCount: 31,
-        likedBy: [],
-        createdAt: '2026-12-10T16:00:00.000Z',
-      },
-      {
-        id: 'short_seed_culinary',
-        userId: 'persona_arslan',
-        profileId: 'persona_arslan',
-        mediaType: 'image',
-        mediaUrl: '/media/posters/poster_culinary_alchemy.jpg',
-        thumbnailUrl: '/media/posters/poster_culinary_alchemy.jpg',
-        caption: 'Saffron & Copper heritage reduction plated fresh in studio.',
-        category: 'Culinary Arts',
-        durationSeconds: 0,
-        likesCount: 27,
-        likedBy: [],
-        createdAt: '2026-12-10T15:30:00.000Z',
-      },
-    ];
-
     return {
-      profiles,
-      shorts: seededShorts,
+      profiles: {},
+      shorts: [],
       longVideos: [],
     };
   }
@@ -2686,18 +2361,40 @@ async function startServer(): Promise<void> {
     try {
       if (fs.existsSync(SHORTS_STORE_PATH)) {
         const parsed = JSON.parse(fs.readFileSync(SHORTS_STORE_PATH, 'utf8'));
-        const seeded = createSeededShortsStore();
-        return {
-          profiles: {
-            ...seeded.profiles,
-            ...(parsed?.profiles && typeof parsed.profiles === 'object' ? parsed.profiles : {}),
-          },
-          shorts: Array.isArray(parsed?.shorts) && parsed.shorts.length > 0 ? parsed.shorts : seeded.shorts,
-          longVideos: Array.isArray(parsed?.longVideos) ? parsed.longVideos : [],
+        const rawProfiles = parsed?.profiles && typeof parsed.profiles === 'object' ? parsed.profiles : {};
+        const cleanProfiles: Record<string, ShortsProfileRecord> = {};
+        let stripped = false;
+        for (const [pid, prof] of Object.entries(rawProfiles)) {
+          if (DEMO_PERSONA_IDS.has(pid)) {
+            stripped = true;
+            continue;
+          }
+          cleanProfiles[pid] = prof as ShortsProfileRecord;
+        }
+        const rawShorts: ShortPostRecord[] = Array.isArray(parsed?.shorts) ? parsed.shorts : [];
+        const cleanShorts = rawShorts.filter(s => {
+          const isDemo = s && (DEMO_SHORT_IDS.has(s.id) || DEMO_PERSONA_IDS.has(s.userId) || DEMO_PERSONA_IDS.has(s.profileId));
+          if (isDemo) stripped = true;
+          return s && !isDemo;
+        });
+        const cleanLongVideos: LongVideoRecord[] = Array.isArray(parsed?.longVideos)
+          ? parsed.longVideos.filter((v: LongVideoRecord) => v && !DEMO_PERSONA_IDS.has(v.userId) && !DEMO_PERSONA_IDS.has(v.profileId))
+          : [];
+        const store = {
+          profiles: cleanProfiles,
+          shorts: cleanShorts,
+          longVideos: cleanLongVideos,
         };
+        if (stripped) {
+          try {
+            fs.mkdirSync(DATA_DIR, { recursive: true });
+            fs.writeFileSync(SHORTS_STORE_PATH, JSON.stringify(store, null, 2), { encoding: 'utf8', mode: 0o600 });
+          } catch {}
+        }
+        return store;
       }
     } catch {
-      // Fallback to seeded store
+      // Fallback to empty store
     }
     const fresh = createSeededShortsStore();
     try {
@@ -3049,25 +2746,613 @@ async function startServer(): Promise<void> {
     if (typeof req.body?.avatar === 'string' && req.body.avatar.trim()) {
       target.avatar = sanitizeSafeMediaUrl(req.body.avatar, target.avatar);
     }
-    if (typeof req.body?.coverUrl === 'string' && req.body.coverUrl.trim()) {
-      target.coverUrl = sanitizeSafeMediaUrl(req.body.coverUrl, target.coverUrl);
+    const rawCoverUrl =
+      typeof req.body?.coverUrl === 'string' && req.body.coverUrl.trim()
+        ? req.body.coverUrl
+        : typeof req.body?.bannerUrl === 'string' && req.body.bannerUrl.trim()
+          ? req.body.bannerUrl
+          : '';
+    if (rawCoverUrl) {
+      target.coverUrl = sanitizeSafeMediaUrl(rawCoverUrl, target.coverUrl);
     }
     target.updatedAt = new Date().toISOString();
 
-    // Sync edits back to landing showcase user if matching showcase persona
+    // Sync edits back to landing showcase user if matching
     const showcaseTarget = landingStore.showcaseUsers.find(u => u.id === target!.id || u.id === target!.userId);
-    if (showcaseTarget && isPlatformOwner) {
+    if (showcaseTarget) {
       showcaseTarget.name = target.name;
       showcaseTarget.category = target.category;
       showcaseTarget.bio = target.bio;
       showcaseTarget.avatar = target.avatar;
       showcaseTarget.defaultCover = target.coverUrl;
+      landingStore.showcaseEntries = landingStore.showcaseEntries.map(entry =>
+        entry.creatorId === showcaseTarget.id
+          ? {
+              ...entry,
+              creatorName: showcaseTarget.name,
+              creatorAvatar: showcaseTarget.avatar,
+              niche: showcaseTarget.category,
+            }
+          : entry
+      );
       persistLandingStore();
       broadcastLandingUpdate();
     }
 
     persistShortsStore();
     res.json({ profile: target });
+  });
+
+  // ---------------- OWNER UNIFIED USERS MANAGEMENT (ADD / EDIT / DELETE USERS) ----------------
+  interface ManagedPlatformUser {
+    id: string;
+    username: string;
+    name: string;
+    email?: string;
+    category: string;
+    role: string;
+    bio: string;
+    avatar: string;
+    coverUrl: string;
+    isVerified: boolean;
+    isMonetized: boolean;
+    isAdmin: boolean;
+    isOwner: boolean;
+    isBanned: boolean;
+    postsCount: number;
+    source: string;
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  function sanitizeUsernameSlug(raw: string, fallbackPrefix = 'creator'): string {
+    return (
+      raw
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_|_$/g, '')
+        .slice(0, 40) || `${fallbackPrefix}_${Date.now().toString(36)}`
+    );
+  }
+
+  async function fetchSupabaseProfilesRest(ownerBearerToken?: string): Promise<any[]> {
+    const authToken = SUPABASE_SERVICE_ROLE_KEY || ownerBearerToken || '';
+    if (!SUPABASE_URL || !SUPABASE_KEY || !authToken) return [];
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/profiles?select=*&order=created_at.desc`, {
+        method: 'GET',
+        headers: {
+          apikey: SUPABASE_SERVICE_ROLE_KEY || SUPABASE_KEY,
+          Authorization: `Bearer ${authToken}`,
+        },
+      });
+      if (!res.ok) return [];
+      const rows = await res.json();
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function buildManagedUsersList(supabaseRows: any[] = []): ManagedPlatformUser[] {
+    const byId = new Map<string, ManagedPlatformUser>();
+
+    const countPostsForUser = (id: string) =>
+      shortsStore.shorts.filter(s => s.userId === id || s.profileId === id).length +
+      shortsStore.longVideos.filter(v => v.userId === id || v.profileId === id).length +
+      landingStore.showcaseEntries.filter(e => e.creatorId === id).length;
+
+    for (const row of supabaseRows) {
+      if (!row?.id || DEMO_PERSONA_IDS.has(String(row.id))) continue;
+      const id = String(row.id);
+      const uname = String(row.username || 'creator');
+      const isOwnerAccount = uname.toLowerCase() === 'syali6512' || uname.toLowerCase() === OWNER_EMAIL.split('@')[0];
+      byId.set(id, {
+        id,
+        username: uname,
+        name: String(row.name || uname),
+        email: typeof row.email === 'string' ? row.email : undefined,
+        category: 'General',
+        role: row.is_admin ? 'Administrator' : 'Creator',
+        bio: String(row.bio || 'MomiCore Creator ✨'),
+        avatar: sanitizeSafeMediaUrl(row.avatar, DEFAULT_AVATAR_URL),
+        coverUrl: sanitizeSafeMediaUrl(row.banner_url, '/media/posters/poster_cinema_horizon.jpg'),
+        isVerified: Boolean(row.is_verified || row.is_admin),
+        isMonetized: Boolean(row.is_verified || row.is_admin),
+        isAdmin: Boolean(row.is_admin),
+        isOwner: isOwnerAccount,
+        isBanned: Boolean(row.is_banned),
+        postsCount: countPostsForUser(id),
+        source: 'supabase',
+        createdAt: String(row.created_at || new Date().toISOString()),
+        updatedAt: String(row.created_at || new Date().toISOString()),
+      });
+    }
+
+    for (const u of landingStore.showcaseUsers) {
+      if (DEMO_PERSONA_IDS.has(u.id)) continue;
+      const existing = byId.get(u.id);
+      byId.set(u.id, {
+        id: u.id,
+        username: u.username,
+        name: u.name,
+        email: existing?.email,
+        category: u.category || existing?.category || 'General',
+        role: u.role || existing?.role || 'Original Creator',
+        bio: u.bio || existing?.bio || '',
+        avatar: sanitizeSafeMediaUrl(u.avatar, existing?.avatar || DEFAULT_AVATAR_URL),
+        coverUrl: sanitizeSafeMediaUrl(u.defaultCover, existing?.coverUrl || '/media/posters/poster_cinema_horizon.jpg'),
+        isVerified: u.isVerified,
+        isMonetized: u.isMonetized,
+        isAdmin: existing?.isAdmin || false,
+        isOwner: existing?.isOwner || u.username.toLowerCase() === 'syali6512',
+        isBanned: existing?.isBanned || false,
+        postsCount: countPostsForUser(u.id),
+        source: existing ? 'supabase+managed' : 'managed',
+        createdAt: u.createdAt || existing?.createdAt || new Date().toISOString(),
+        updatedAt: u.createdAt || existing?.updatedAt || new Date().toISOString(),
+      });
+    }
+
+    for (const p of Object.values(shortsStore.profiles)) {
+      if (DEMO_PERSONA_IDS.has(p.id)) continue;
+      const existing = byId.get(p.id);
+      const isOwnerAccount =
+        existing?.isOwner || p.username.toLowerCase() === 'syali6512' || p.username.toLowerCase() === OWNER_EMAIL.split('@')[0];
+      byId.set(p.id, {
+        id: p.id,
+        username: p.username || existing?.username || 'creator',
+        name: p.name || existing?.name || 'MomiCore Creator',
+        email: existing?.email,
+        category: p.category || existing?.category || 'General',
+        role: existing?.role || (isOwnerAccount ? 'Founder & Owner' : 'Creator'),
+        bio: p.bio ?? existing?.bio ?? '',
+        avatar: sanitizeSafeMediaUrl(p.avatar, existing?.avatar || DEFAULT_AVATAR_URL),
+        coverUrl: sanitizeSafeMediaUrl(p.coverUrl, existing?.coverUrl || '/media/posters/poster_cinema_horizon.jpg'),
+        isVerified: Boolean(p.isVerified || existing?.isVerified),
+        isMonetized: existing ? existing.isMonetized : Boolean(p.isVerified),
+        isAdmin: existing?.isAdmin || isOwnerAccount,
+        isOwner: isOwnerAccount,
+        isBanned: existing?.isBanned || false,
+        postsCount: countPostsForUser(p.id),
+        source: existing ? existing.source : 'platform',
+        createdAt: existing?.createdAt || p.updatedAt || new Date().toISOString(),
+        updatedAt: p.updatedAt || existing?.updatedAt || new Date().toISOString(),
+      });
+    }
+
+    return Array.from(byId.values()).sort((a, b) => {
+      if (a.isOwner !== b.isOwner) return a.isOwner ? -1 : 1;
+      return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
+    });
+  }
+
+  app.get('/api/owner/users', requireOwner, async (req: Request, res: Response) => {
+    const authHeader = String(req.headers.authorization || '');
+    const token = /^Bearer\s+(.+)$/i.exec(authHeader)?.[1]?.trim() || '';
+    const supabaseRows = await fetchSupabaseProfilesRest(token);
+    const users = buildManagedUsersList(supabaseRows);
+    res.json({ users });
+  });
+
+  app.post('/api/owner/users', requireOwner, async (req: Request, res: Response) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 160) : '';
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+    const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    const category =
+      typeof req.body?.category === 'string' && req.body.category.trim()
+        ? req.body.category.trim().slice(0, 80)
+        : 'General';
+    const role =
+      typeof req.body?.role === 'string' && req.body.role.trim()
+        ? req.body.role.trim().slice(0, 80)
+        : 'Original Creator';
+    const bio =
+      typeof req.body?.bio === 'string' && req.body.bio.trim()
+        ? req.body.bio.trim().slice(0, 300)
+        : `MomiCore Creator · ${category}`;
+    const avatar = sanitizeSafeMediaUrl(req.body?.avatar, DEFAULT_AVATAR_URL);
+    const coverUrl = sanitizeSafeMediaUrl(
+      req.body?.coverUrl || req.body?.defaultCover,
+      '/media/posters/poster_cinema_horizon.jpg'
+    );
+    const isVerified = typeof req.body?.isVerified === 'boolean' ? req.body.isVerified : true;
+    const isMonetized = typeof req.body?.isMonetized === 'boolean' ? req.body.isMonetized : isVerified;
+
+    if (!name) {
+      res.status(400).json({ error: 'User name is required.' });
+      return;
+    }
+    if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (rawPassword && rawPassword.length < 8) {
+      res.status(400).json({ error: 'Password must be at least 8 characters.' });
+      return;
+    }
+
+    const cleanUsername = sanitizeUsernameSlug(rawUsername || (rawEmail ? rawEmail.split('@')[0] : name));
+    let createdId = crypto.randomUUID();
+
+    // If Supabase Service Role Key + Email are available, create real Supabase Auth account too
+    if (rawEmail && SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        const adminAuthRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
+          method: 'POST',
+          headers: {
+            apikey: SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            email: rawEmail,
+            password: rawPassword || crypto.randomBytes(16).toString('hex'),
+            email_confirm: true,
+            user_metadata: {
+              name,
+              username: cleanUsername,
+              avatar,
+            },
+          }),
+        });
+        const authPayload = (await adminAuthRes.json().catch(() => null)) as any;
+        if (!adminAuthRes.ok) {
+          res.status(400).json({ error: authPayload?.msg || authPayload?.message || 'Could not create Supabase Auth user.' });
+          return;
+        }
+        if (typeof authPayload?.id === 'string' && authPayload.id) {
+          createdId = authPayload.id;
+        }
+        await fetch(`${SUPABASE_URL}/rest/v1/profiles`, {
+          method: 'POST',
+          headers: {
+            apikey: SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates',
+          },
+          body: JSON.stringify({
+            id: createdId,
+            username: cleanUsername,
+            name,
+            avatar,
+            bio,
+            banner_url: coverUrl,
+            is_verified: isVerified,
+          }),
+        }).catch(() => null);
+      } catch (err: any) {
+        res.status(500).json({ error: err?.message || 'Failed to provision user in Supabase.' });
+        return;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    shortsStore.profiles[createdId] = {
+      id: createdId,
+      userId: createdId,
+      username: cleanUsername,
+      name,
+      avatar,
+      coverUrl,
+      category,
+      bio,
+      isVerified,
+      updatedAt: nowIso,
+    };
+    persistShortsStore();
+
+    const showcaseRecord: ShowcaseUserRecord = {
+      id: createdId,
+      username: cleanUsername,
+      name,
+      avatar,
+      role,
+      category,
+      bio,
+      defaultCover: coverUrl,
+      sampleTitle:
+        typeof req.body?.initialPostTitle === 'string' && req.body.initialPostTitle.trim()
+          ? req.body.initialPostTitle.trim().slice(0, 140)
+          : `${name} — ${category}`,
+      sampleContent: bio,
+      isVerified,
+      isMonetized,
+      createdAt: nowIso,
+    };
+    landingStore.showcaseUsers.unshift(showcaseRecord);
+
+    if (req.body?.syncToDirectory) {
+      const existsInDir = landingStore.creatorDirectory.some(
+        d => d.creator.trim().toLowerCase() === name.toLowerCase()
+      );
+      if (!existsInDir) {
+        landingStore.creatorDirectory.unshift({
+          id: `dir_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          creator: name,
+          status: isVerified ? 'Verified Partner' : 'Pending Review',
+          monetized: isMonetized ? 'Monetized' : 'Pending Approval',
+          createdAt: nowIso,
+        });
+      }
+    }
+
+    let createdPost: ShowcaseEntryRecord | null = null;
+    const initialPostTitle = typeof req.body?.initialPostTitle === 'string' ? req.body.initialPostTitle.trim().slice(0, 140) : '';
+    const initialPostImage = sanitizeSafeMediaUrl(req.body?.initialPostImage, '');
+    if (initialPostTitle && initialPostImage) {
+      createdPost = {
+        id: `sc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        creatorId: createdId,
+        creatorName: name,
+        creatorUsername: cleanUsername,
+        creatorAvatar: avatar,
+        niche: category,
+        title: initialPostTitle,
+        description:
+          typeof req.body?.initialPostDescription === 'string'
+            ? req.body.initialPostDescription.trim().slice(0, 500)
+            : bio,
+        imageUrl: initialPostImage,
+        videoLink: sanitizeSafeHttpUrl(req.body?.initialPostVideoLink),
+        createdAt: nowIso,
+      };
+      landingStore.showcaseEntries.unshift(createdPost);
+    }
+
+    persistLandingStore();
+    broadcastLandingUpdate();
+
+    const userSummary: ManagedPlatformUser = {
+      id: createdId,
+      username: cleanUsername,
+      name,
+      email: rawEmail || undefined,
+      category,
+      role,
+      bio,
+      avatar,
+      coverUrl,
+      isVerified,
+      isMonetized,
+      isAdmin: false,
+      isOwner: false,
+      isBanned: false,
+      postsCount: createdPost ? 1 : 0,
+      source: rawEmail && SUPABASE_SERVICE_ROLE_KEY ? 'supabase+managed' : 'platform',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    res.status(201).json({ user: userSummary, post: createdPost });
+  });
+
+  app.patch('/api/owner/users/:id', requireOwner, async (req: Request, res: Response) => {
+    const userId = String(req.params.id || '').trim();
+    if (!userId) {
+      res.status(400).json({ error: 'Invalid user ID.' });
+      return;
+    }
+
+    const authHeader = String(req.headers.authorization || '');
+    const ownerToken = /^Bearer\s+(.+)$/i.exec(authHeader)?.[1]?.trim() || '';
+    const nowIso = new Date().toISOString();
+
+    let shortsTarget = resolveShortsProfile(userId);
+    const showcaseTarget = landingStore.showcaseUsers.find(u => u.id === userId);
+
+    const nextName = typeof req.body?.name === 'string' && req.body.name.trim()
+      ? req.body.name.trim().slice(0, 80)
+      : shortsTarget?.name || showcaseTarget?.name || 'MomiCore Creator';
+    const nextUsername = typeof req.body?.username === 'string' && req.body.username.trim()
+      ? sanitizeUsernameSlug(req.body.username)
+      : shortsTarget?.username || showcaseTarget?.username || sanitizeUsernameSlug(nextName);
+    const nextCategory = typeof req.body?.category === 'string' && req.body.category.trim()
+      ? req.body.category.trim().slice(0, 80)
+      : shortsTarget?.category || showcaseTarget?.category || 'General';
+    const nextRole = typeof req.body?.role === 'string' && req.body.role.trim()
+      ? req.body.role.trim().slice(0, 80)
+      : showcaseTarget?.role || 'Creator';
+    const nextBio = typeof req.body?.bio === 'string'
+      ? req.body.bio.trim().slice(0, 300)
+      : shortsTarget?.bio ?? showcaseTarget?.bio ?? '';
+    const rawAvatar = typeof req.body?.avatar === 'string' ? req.body.avatar.trim() : '';
+    const nextAvatar = rawAvatar
+      ? sanitizeSafeMediaUrl(rawAvatar, shortsTarget?.avatar || showcaseTarget?.avatar || DEFAULT_AVATAR_URL)
+      : shortsTarget?.avatar || showcaseTarget?.avatar || DEFAULT_AVATAR_URL;
+    const rawCover = typeof req.body?.coverUrl === 'string' && req.body.coverUrl.trim()
+      ? req.body.coverUrl.trim()
+      : typeof req.body?.defaultCover === 'string' && req.body.defaultCover.trim()
+        ? req.body.defaultCover.trim()
+        : '';
+    const nextCover = rawCover
+      ? sanitizeSafeMediaUrl(rawCover, shortsTarget?.coverUrl || showcaseTarget?.defaultCover || '/media/posters/poster_cinema_horizon.jpg')
+      : shortsTarget?.coverUrl || showcaseTarget?.defaultCover || '/media/posters/poster_cinema_horizon.jpg';
+    const nextVerified = typeof req.body?.isVerified === 'boolean'
+      ? req.body.isVerified
+      : shortsTarget?.isVerified ?? showcaseTarget?.isVerified ?? false;
+    const nextMonetized = typeof req.body?.isMonetized === 'boolean'
+      ? req.body.isMonetized
+      : showcaseTarget?.isMonetized ?? nextVerified;
+    const nextBanned = typeof req.body?.isBanned === 'boolean' ? req.body.isBanned : false;
+
+    if (!shortsTarget) {
+      shortsTarget = {
+        id: userId,
+        userId,
+        username: nextUsername,
+        name: nextName,
+        avatar: nextAvatar,
+        coverUrl: nextCover,
+        category: nextCategory,
+        bio: nextBio,
+        isVerified: nextVerified,
+        updatedAt: nowIso,
+      };
+      shortsStore.profiles[userId] = shortsTarget;
+    } else {
+      shortsTarget.name = nextName;
+      shortsTarget.username = nextUsername;
+      shortsTarget.category = nextCategory;
+      shortsTarget.bio = nextBio;
+      shortsTarget.avatar = nextAvatar;
+      shortsTarget.coverUrl = nextCover;
+      shortsTarget.isVerified = nextVerified;
+      shortsTarget.updatedAt = nowIso;
+    }
+    persistShortsStore();
+
+    if (showcaseTarget) {
+      showcaseTarget.name = nextName;
+      showcaseTarget.username = nextUsername;
+      showcaseTarget.category = nextCategory;
+      showcaseTarget.role = nextRole;
+      showcaseTarget.bio = nextBio;
+      showcaseTarget.avatar = nextAvatar;
+      showcaseTarget.defaultCover = nextCover;
+      showcaseTarget.isVerified = nextVerified;
+      showcaseTarget.isMonetized = nextMonetized;
+    }
+    landingStore.showcaseEntries = landingStore.showcaseEntries.map(entry =>
+      entry.creatorId === userId
+        ? {
+            ...entry,
+            creatorName: nextName,
+            creatorUsername: nextUsername,
+            creatorAvatar: nextAvatar,
+            niche: nextCategory,
+          }
+        : entry
+    );
+    persistLandingStore();
+    broadcastLandingUpdate();
+
+    // Best-effort sync to Supabase public.profiles if row exists & UUID-formatted
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
+    const supabaseAuthToken = SUPABASE_SERVICE_ROLE_KEY || ownerToken;
+    if (isUuid && SUPABASE_URL && SUPABASE_KEY && supabaseAuthToken) {
+      await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        headers: {
+          apikey: SUPABASE_SERVICE_ROLE_KEY || SUPABASE_KEY,
+          Authorization: `Bearer ${supabaseAuthToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: nextName,
+          username: nextUsername,
+          bio: nextBio,
+          avatar: nextAvatar,
+          banner_url: nextCover,
+          is_verified: nextVerified,
+          is_banned: nextBanned,
+        }),
+      }).catch(() => null);
+    }
+
+    const updatedUser: ManagedPlatformUser = {
+      id: userId,
+      username: nextUsername,
+      name: nextName,
+      category: nextCategory,
+      role: nextRole,
+      bio: nextBio,
+      avatar: nextAvatar,
+      coverUrl: nextCover,
+      isVerified: nextVerified,
+      isMonetized: nextMonetized,
+      isAdmin: false,
+      isOwner: nextUsername.toLowerCase() === 'syali6512',
+      isBanned: nextBanned,
+      postsCount:
+        shortsStore.shorts.filter(s => s.userId === userId || s.profileId === userId).length +
+        shortsStore.longVideos.filter(v => v.userId === userId || v.profileId === userId).length +
+        landingStore.showcaseEntries.filter(e => e.creatorId === userId).length,
+      source: 'platform',
+      createdAt: showcaseTarget?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    res.json({ user: updatedUser });
+  });
+
+  app.delete('/api/owner/users/:id', requireOwner, async (req: Request, res: Response) => {
+    const userId = String(req.params.id || '').trim();
+    if (!userId) {
+      res.status(400).json({ error: 'Invalid user ID.' });
+      return;
+    }
+
+    const authHeader = String(req.headers.authorization || '');
+    const ownerToken = /^Bearer\s+(.+)$/i.exec(authHeader)?.[1]?.trim() || '';
+    const currentOwner = ownerToken ? await verifySupabaseUser(ownerToken) : null;
+    const shortsTarget = resolveShortsProfile(userId);
+    const showcaseTarget = landingStore.showcaseUsers.find(u => u.id === userId);
+    const targetName = shortsTarget?.name || showcaseTarget?.name || '';
+    const targetUsername = (shortsTarget?.username || showcaseTarget?.username || '').toLowerCase();
+
+    if (
+      (currentOwner && currentOwner.id === userId) ||
+      targetUsername === 'syali6512' ||
+      targetUsername === OWNER_EMAIL.split('@')[0]
+    ) {
+      res.status(403).json({ error: 'Cannot delete the platform owner account.' });
+      return;
+    }
+
+    // Remove from shortsStore.profiles
+    for (const [key, prof] of Object.entries(shortsStore.profiles)) {
+      if (key === userId || prof.id === userId || prof.userId === userId) {
+        delete shortsStore.profiles[key];
+      }
+    }
+
+    const cascadePosts = req.query.cascadePosts !== 'false';
+    if (cascadePosts) {
+      shortsStore.shorts = shortsStore.shorts.filter(s => s.userId !== userId && s.profileId !== userId);
+      shortsStore.longVideos = shortsStore.longVideos.filter(v => v.userId !== userId && v.profileId !== userId);
+      landingStore.showcaseEntries = landingStore.showcaseEntries.filter(e => e.creatorId !== userId);
+    }
+    persistShortsStore();
+
+    landingStore.showcaseUsers = landingStore.showcaseUsers.filter(u => u.id !== userId);
+    if (targetName) {
+      landingStore.creatorDirectory = landingStore.creatorDirectory.filter(
+        d => d.creator.trim().toLowerCase() !== targetName.trim().toLowerCase()
+      );
+    }
+    persistLandingStore();
+    broadcastLandingUpdate();
+
+    // Best-effort remove from Supabase Auth + public.profiles if UUID-formatted
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
+    if (isUuid && SUPABASE_URL && SUPABASE_KEY) {
+      const supabaseAuthToken = SUPABASE_SERVICE_ROLE_KEY || ownerToken;
+      if (supabaseAuthToken) {
+        await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+          method: 'DELETE',
+          headers: {
+            apikey: SUPABASE_SERVICE_ROLE_KEY || SUPABASE_KEY,
+            Authorization: `Bearer ${supabaseAuthToken}`,
+          },
+        }).catch(() => null);
+      }
+      if (SUPABASE_SERVICE_ROLE_KEY) {
+        await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+          method: 'DELETE',
+          headers: {
+            apikey: SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+          },
+        }).catch(() => null);
+      }
+    }
+
+    res.json({ ok: true, deletedId: userId });
   });
 
   const isProd = process.env.NODE_ENV === 'production';

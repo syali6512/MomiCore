@@ -142,6 +142,11 @@ create policy "Users can update own profile or admin can update any"
   using (auth.uid() = id or public.is_admin())
   with check (auth.uid() = id or public.is_admin());
 
+drop policy if exists "Admins can delete non-owner profiles" on public.profiles;
+create policy "Admins can delete non-owner profiles"
+  on public.profiles for delete
+  using (public.is_admin() and auth.uid() <> id);
+
 -- Ensure syali6512@gmail.com gets upgraded if existing
 update public.profiles
 set is_admin = true, is_verified = true, coins = greatest(coins, 999999999)

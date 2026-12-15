@@ -3,7 +3,6 @@ import { AppCountdown, User } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useRealtimeVisitors, formatDurationCompact, getOrCreateVisitorId } from '../lib/visitorTracker';
-import { SHOWCASE_PROFILES } from '../data/showcaseProfiles';
 import { AdsterraNativeBanner } from './AdsterraNativeBanner';
 import { VerifiedBadge } from './VerifiedBadge';
 import { downloadImageWithSoftWatermark } from '../utils/watermark';
@@ -444,49 +443,17 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
     }
   };
 
-  const activeShowcaseUsers: ShowcaseUserItem[] =
-    showcaseUsers !== null
-      ? showcaseUsers
-      : SHOWCASE_PROFILES.map(p => ({
-          id: p.id,
-          username: p.username,
-          name: p.name,
-          avatar: p.avatar,
-          role: p.role,
-          category: p.category,
-          bio: p.bio,
-          defaultCover: p.defaultCover,
-          sampleTitle: p.sampleTitle,
-          sampleContent: p.sampleContent,
-          isVerified: p.isVerified ?? true,
-          isMonetized: true,
-          createdAt: '2026-12-01T10:00:00.000Z',
-        }));
+  const activeShowcaseUsers: ShowcaseUserItem[] = showcaseUsers ?? [];
 
-  // Group showcase entries strictly by separate creator niche
-  const nicheSections = activeShowcaseUsers.map(persona => {
-    const entries = showcaseEntries.filter(
-      item => item.creatorId === persona.id || item.niche.toLowerCase() === persona.category.toLowerCase()
-    );
-    const itemsToShow: ShowcaseEntryItem[] =
-      entries.length > 0
-        ? entries
-        : [
-            {
-              id: `default_${persona.id}`,
-              creatorId: persona.id,
-              creatorName: persona.name,
-              creatorUsername: persona.username,
-              creatorAvatar: persona.avatar,
-              niche: persona.category,
-              title: persona.sampleTitle,
-              description: persona.sampleContent,
-              imageUrl: persona.defaultCover,
-              createdAt: persona.createdAt || new Date().toISOString(),
-            },
-          ];
-    return { persona, items: itemsToShow };
-  });
+  // Group real owner-published showcase entries by creator niche (no hardcoded demos)
+  const nicheSections = activeShowcaseUsers
+    .map(persona => {
+      const items = showcaseEntries.filter(
+        item => item.creatorId === persona.id || item.niche.toLowerCase() === persona.category.toLowerCase()
+      );
+      return { persona, items };
+    })
+    .filter(sec => sec.items.length > 0);
 
   const visibleNicheSections =
     selectedNiche === 'ALL'
@@ -802,47 +769,47 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10 text-xs sm:text-sm">
-                {(creatorTableRows.length > 0
-                  ? creatorTableRows
-                  : activeShowcaseUsers.map(p => ({
-                      id: p.id,
-                      creator: p.name,
-                      status: p.isVerified ? 'Verified Partner' : 'Showcase Creator',
-                      monetized: p.isMonetized ? 'Monetized' : 'Pending Approval',
-                    }))
-                ).map(row => {
-                  const isApprovedOrVerified =
-                    /approved|verified/i.test(row.status) || /monetized|yes/i.test(row.monetized);
-                  return (
-                    <tr key={row.id} className="hover:bg-white/[0.03] transition">
-                      <td className="py-3.5 px-4 sm:px-5 font-semibold text-[#f9eed4]">
-                        {row.creator}
-                      </td>
-                      <td className="py-3.5 px-4 sm:px-5">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
-                            isApprovedOrVerified
-                              ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                              : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
-                          }`}
-                        >
-                          {row.status}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 sm:px-5">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                            /monetized|yes/i.test(row.monetized)
-                              ? 'bg-[#e5c158]/15 border-[#e5c158]/50 text-[#f5dfaa]'
-                              : 'bg-white/5 border-white/15 text-[#cbbba2]'
-                          }`}
-                        >
-                          {row.monetized}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {creatorTableRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="py-6 px-4 text-center text-xs text-[#cbbba2]">
+                      No creators listed yet.
+                    </td>
+                  </tr>
+                ) : (
+                  creatorTableRows.map(row => {
+                    const isApprovedOrVerified =
+                      /approved|verified/i.test(row.status) || /monetized|yes/i.test(row.monetized);
+                    return (
+                      <tr key={row.id} className="hover:bg-white/[0.03] transition">
+                        <td className="py-3.5 px-4 sm:px-5 font-semibold text-[#f9eed4]">
+                          {row.creator}
+                        </td>
+                        <td className="py-3.5 px-4 sm:px-5">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                              isApprovedOrVerified
+                                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                                : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 sm:px-5">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                              /monetized|yes/i.test(row.monetized)
+                                ? 'bg-[#e5c158]/15 border-[#e5c158]/50 text-[#f5dfaa]'
+                                : 'bg-white/5 border-white/15 text-[#cbbba2]'
+                            }`}
+                          >
+                            {row.monetized}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -1190,7 +1157,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           )}
         </section>
 
-        {/* 7. SHOWCASE: 10 SHOWCASE USERS — EACH NICHE KEPT COMPLETELY SEPARATE (IMAGES ONLY, NO VIDEO SECTION) */}
+        {/* 7. CATEGORIES: ONLY RENDER WHEN REAL POSTS EXIST */}
+        {nicheSections.length > 0 && (
         <section ref={showcaseSectionRef} className="space-y-6">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#d99b52]/25 pb-5">
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#f9eed4] flex items-center gap-2.5">
@@ -1210,25 +1178,24 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                   : 'bg-black/30 border-white/15 text-[#dcd0bc] hover:border-[#d99b52]/50'
               }`}
             >
-              All {activeShowcaseUsers.length} Niches
+              All {nicheSections.length} Niches
             </button>
-            {activeShowcaseUsers.map(p => (
+            {nicheSections.map(({ persona }) => (
               <button
-                key={p.id}
+                key={persona.id}
                 type="button"
-                onClick={() => handleSelectNiche(p.category)}
+                onClick={() => handleSelectNiche(persona.category)}
                 className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition border ${
-                  selectedNiche === p.category
+                  selectedNiche === persona.category
                     ? 'bg-emerald-800/90 border-emerald-400/60 text-white shadow'
                     : 'bg-black/30 border-white/15 text-[#dcd0bc] hover:border-emerald-400/45'
                 }`}
               >
-                {p.category}
+                {persona.category}
               </button>
             ))}
           </div>
 
-          {/* 10 Separate Niche Containers */}
           <div className="space-y-6">
             {visibleNicheSections.map(({ persona, items }, idx) => (
               <div
@@ -1339,6 +1306,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             ))}
           </div>
         </section>
+        )}
 
         {/* Clean Minimal Footer (Zero Social Follow Links) */}
         <footer className="border-t border-[#d99b52]/20 pt-6 pb-8 text-center text-xs text-[#b8aa95] space-y-1">

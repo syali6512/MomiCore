@@ -6,6 +6,7 @@ import { useRealtimeVisitors } from './lib/visitorTracker';
 import { supabaseService, isOwnerEmail } from './services/supabaseService';
 import { LandingPageView } from './components/LandingPageView';
 import { OwnerDashboardView } from './components/OwnerDashboardView';
+import { AdminSlidesPage } from './components/AdminSlidesPage';
 import { ShortsView } from './components/ShortsView';
 import { BottomNavBar } from './components/BottomNavBar';
 import { SignupPage } from './components/auth/SignupPage';
@@ -43,16 +44,17 @@ export default function App() {
   const [shortsProfileOpen, setShortsProfileOpen] = useState(false);
 
   const isOwner = checkIsOwner(currentUser);
+  const isAdminSlidesRoute = pathname === '/admin/slides' || pathname.startsWith('/admin/slides/');
   const isShortsRoute = pathname === '/shorts' || pathname.startsWith('/shorts/');
   const isSignupRoute = pathname === '/signup' || pathname.startsWith('/signup/');
   const isVerifyRoute = pathname === '/verify' || pathname.startsWith('/verify/');
   const isLoginRoute = pathname === '/login' || pathname.startsWith('/login/');
   const isForgotRoute = pathname === '/forgot-password' || pathname.startsWith('/forgot-password/');
   const isAuthRoute = isSignupRoute || isVerifyRoute || isLoginRoute || isForgotRoute;
-  useRealtimeVisitors(isShortsRoute ? 'shorts' : isAuthRoute ? 'auth' : isOwner ? 'admin' : 'home');
+  useRealtimeVisitors(isShortsRoute ? 'shorts' : isAuthRoute ? 'auth' : isOwner || isAdminSlidesRoute ? 'admin' : 'home');
 
   const navigateTo = useCallback(
-    (nextPath: '/' | '/shorts' | '/signup' | '/verify' | '/login' | '/forgot-password') => {
+    (nextPath: '/' | '/shorts' | '/signup' | '/verify' | '/login' | '/forgot-password' | '/admin/slides') => {
       if (typeof window === 'undefined') return;
       if (window.location.pathname !== nextPath) {
         window.history.pushState({}, '', nextPath);
@@ -225,6 +227,20 @@ export default function App() {
           closeProfileNonce={closeProfileNonce}
           onProfileVisibilityChange={setShortsProfileOpen}
         />
+      ) : isAdminSlidesRoute ? (
+        <AdminSlidesPage
+          currentUser={currentUser}
+          isOwner={isOwner}
+          onOpenAuth={() => setIsAuthOpen(true)}
+          onBackDashboard={() => {
+            setOwnerMode('dashboard');
+            navigateTo('/');
+          }}
+          onViewHome={() => {
+            if (isOwner) setOwnerMode('visitor_preview');
+            navigateTo('/');
+          }}
+        />
       ) : isOwner ? (
         ownerMode === 'visitor_preview' ? (
           <LandingPageView
@@ -261,6 +277,7 @@ export default function App() {
           <OwnerDashboardView
             currentUser={currentUser!}
             onPreviewVisitorPage={() => setOwnerMode('visitor_preview')}
+            onOpenAdminSlides={() => navigateTo('/admin/slides')}
             onOpenLegacyStudio={() => setOwnerMode('legacy_studio')}
             onLogout={handleLogout}
           />
@@ -275,7 +292,7 @@ export default function App() {
       )}
 
       {/* Bottom 4-Icon Navigation Bar on Home & Shorts */}
-      {(isShortsRoute || (!isAuthRoute && (!isOwner || ownerMode === 'visitor_preview'))) && (
+      {(isShortsRoute || (!isAuthRoute && !isAdminSlidesRoute && (!isOwner || ownerMode === 'visitor_preview'))) && (
         <BottomNavBar
           activeTab={
             isShortsRoute

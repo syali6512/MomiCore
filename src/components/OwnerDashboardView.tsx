@@ -82,6 +82,7 @@ interface ManagedUserItem {
 interface OwnerDashboardViewProps {
   currentUser: User;
   onPreviewVisitorPage: () => void;
+  onOpenAdminSlides?: () => void;
   onOpenLegacyStudio?: () => void;
   onLogout: () => void;
 }
@@ -103,6 +104,7 @@ function toDatetimeLocalInput(iso: string): string {
 export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   currentUser,
   onPreviewVisitorPage,
+  onOpenAdminSlides,
   onOpenLegacyStudio,
   onLogout,
 }) => {
@@ -967,6 +969,17 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
               <Eye className="w-3.5 h-3.5" />
               <span>Preview Visitor Page</span>
             </button>
+
+            {onOpenAdminSlides && (
+              <button
+                type="button"
+                onClick={onOpenAdminSlides}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 border border-[#f0cf7b]/40 text-xs font-semibold text-white flex items-center gap-1.5 transition"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>Post Slides</span>
+              </button>
+            )}
 
             {onOpenLegacyStudio && (
               <button

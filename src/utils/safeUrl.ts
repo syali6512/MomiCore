@@ -27,6 +27,7 @@ export function sanitizeMediaSrc(raw?: string | null, fallback = ''): string {
     (trimmed.startsWith('/assets/') ||
       trimmed.startsWith('/media/') ||
       trimmed.startsWith('/shorts-media/') ||
+      trimmed.startsWith('/slides-media/') ||
       trimmed.startsWith('/src/assets/')) &&
     !trimmed.includes('..') &&
     !/[\s<>"'`\\]/.test(trimmed)

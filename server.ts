@@ -719,6 +719,7 @@ async function startServer(): Promise<void> {
       (trimmed.startsWith('/assets/') ||
         trimmed.startsWith('/media/') ||
         trimmed.startsWith('/shorts-media/') ||
+        trimmed.startsWith('/slides-media/') ||
         trimmed.startsWith('/src/assets/')) &&
       !trimmed.includes('..') &&
       !/[\s<>"'`\\]/.test(trimmed)
@@ -3353,6 +3354,166 @@ async function startServer(): Promise<void> {
     }
 
     res.json({ ok: true, deletedId: userId });
+  });
+
+  // ---------------- HOME POST SLIDES (1-6) ----------------
+  interface SlideRecord {
+    id: string;
+    slideNumber: number;
+    title: string;
+    smallText: string;
+    imageUrl: string;
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  const SLIDES_STORE_PATH = path.join(DATA_DIR, 'slides_store.json');
+  const SLIDES_MEDIA_DIR = path.resolve(DATA_DIR, 'slides_media');
+  fs.mkdirSync(SLIDES_MEDIA_DIR, { recursive: true });
+  app.use('/slides-media', express.static(SLIDES_MEDIA_DIR, { maxAge: '7d' }));
+
+  const ALLOWED_SLIDE_IMAGE_MIME_EXT: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+  };
+
+  function loadSlidesStore(): SlideRecord[] {
+    try {
+      if (fs.existsSync(SLIDES_STORE_PATH)) {
+        const parsed = JSON.parse(fs.readFileSync(SLIDES_STORE_PATH, 'utf8'));
+        const list = Array.isArray(parsed?.slides) ? parsed.slides : [];
+        return list
+          .filter((s: SlideRecord) => s && Number.isInteger(s.slideNumber) && s.slideNumber >= 1 && s.slideNumber <= 6 && s.imageUrl)
+          .sort((a: SlideRecord, b: SlideRecord) => a.slideNumber - b.slideNumber);
+      }
+    } catch {
+      // Fallback to empty slides
+    }
+    return [];
+  }
+
+  let slidesStore: SlideRecord[] = loadSlidesStore();
+
+  function persistSlidesStore(): void {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = `${SLIDES_STORE_PATH}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ slides: slidesStore }, null, 2), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmp, SLIDES_STORE_PATH);
+    } catch {
+      // Ignore write error in restricted FS
+    }
+  }
+
+  // Public: Read published slides for home page slideshow (sorted 1..6)
+  app.get('/api/slides', (_req: Request, res: Response) => {
+    const sorted = [...slidesStore].sort((a, b) => a.slideNumber - b.slideNumber);
+    res.json({ slides: sorted });
+  });
+
+  // Owner-only: Read slides for /admin/slides
+  app.get('/api/admin/slides', requireOwner, (_req: Request, res: Response) => {
+    const sorted = [...slidesStore].sort((a, b) => a.slideNumber - b.slideNumber);
+    res.json({ slides: sorted });
+  });
+
+  // Owner-only: Upload slide image cleanly
+  app.post(
+    '/api/admin/slides/upload',
+    requireOwner,
+    express.raw({ type: '*/*', limit: '20mb' }),
+    (req: Request, res: Response) => {
+      const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      const ext = ALLOWED_SLIDE_IMAGE_MIME_EXT[contentType];
+      if (!ext) {
+        res.status(400).json({ error: 'Unsupported image format. Please upload JPG, PNG, WEBP, or GIF.' });
+        return;
+      }
+      const buf = req.body;
+      if (!Buffer.isBuffer(buf) || buf.length === 0) {
+        res.status(400).json({ error: 'Uploaded image file was empty.' });
+        return;
+      }
+      if (buf.length > 20 * 1024 * 1024) {
+        res.status(413).json({ error: 'Image exceeds the 20MB upload limit.' });
+        return;
+      }
+
+      const fileName = `slide_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${ext}`;
+      const diskPath = path.resolve(SLIDES_MEDIA_DIR, fileName);
+      if (!diskPath.startsWith(SLIDES_MEDIA_DIR + path.sep)) {
+        res.status(400).json({ error: 'Invalid upload path.' });
+        return;
+      }
+      fs.writeFileSync(diskPath, buf, { mode: 0o644 });
+      res.status(201).json({
+        imageUrl: `/slides-media/${fileName}`,
+        bytes: buf.length,
+      });
+    }
+  );
+
+  // Owner-only: Publish or update a slide slot (1..6)
+  app.post('/api/admin/slides', requireOwner, (req: Request, res: Response) => {
+    const slideNumber = Number(req.body?.slideNumber);
+    if (!Number.isInteger(slideNumber) || slideNumber < 1 || slideNumber > 6) {
+      res.status(400).json({ error: 'Slide number must be 1, 2, 3, 4, 5, or 6.' });
+      return;
+    }
+
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) : '';
+    if (!title) {
+      res.status(400).json({ error: 'Title is required.' });
+      return;
+    }
+
+    const smallText = typeof req.body?.smallText === 'string' ? req.body.smallText.trim().slice(0, 280) : '';
+    const imageUrl = sanitizeSafeMediaUrl(req.body?.imageUrl, '');
+    if (!imageUrl) {
+      res.status(400).json({ error: 'Please upload a valid slide image.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const existing = slidesStore.find(s => s.slideNumber === slideNumber);
+    const record: SlideRecord = {
+      id: existing?.id || `slide_${slideNumber}`,
+      slideNumber,
+      title,
+      smallText,
+      imageUrl,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+
+    slidesStore = [...slidesStore.filter(s => s.slideNumber !== slideNumber), record].sort(
+      (a, b) => a.slideNumber - b.slideNumber
+    );
+    persistSlidesStore();
+
+    res.status(existing ? 200 : 201).json({ slide: record, slides: slidesStore });
+  });
+
+  // Owner-only: Delete a slide by slide number (1..6)
+  app.delete('/api/admin/slides/:slideNumber', requireOwner, (req: Request, res: Response) => {
+    const slideNumber = Number(req.params.slideNumber);
+    if (!Number.isInteger(slideNumber) || slideNumber < 1 || slideNumber > 6) {
+      res.status(400).json({ error: 'Invalid slide number.' });
+      return;
+    }
+
+    const exists = slidesStore.some(s => s.slideNumber === slideNumber);
+    if (!exists) {
+      res.status(404).json({ error: 'Slide not found.' });
+      return;
+    }
+
+    slidesStore = slidesStore.filter(s => s.slideNumber !== slideNumber);
+    persistSlidesStore();
+    res.json({ ok: true, slides: slidesStore });
   });
 
   const isProd = process.env.NODE_ENV === 'production';

@@ -4,6 +4,7 @@ import { supabaseService } from '../services/supabaseService';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useRealtimeVisitors, formatDurationCompact, getOrCreateVisitorId } from '../lib/visitorTracker';
 import { AdsterraNativeBanner } from './AdsterraNativeBanner';
+import { HomeSlideshow } from './HomeSlideshow';
 import { VerifiedBadge } from './VerifiedBadge';
 import { downloadImageWithSoftWatermark } from '../utils/watermark';
 import { sanitizeMediaSrc, sanitizeHttpUrl } from '../utils/safeUrl';
@@ -742,6 +743,9 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             </div>
           </div>
         </section>
+
+        {/* HOME PAGE SLIDESHOW (SHOWS AUTOMATICALLY AFTER ADMIN PUBLISHES SLIDES) */}
+        <HomeSlideshow />
 
         {/* BOX UNDER COUNTDOWN: 3-COLUMN CREATOR | STATUS | MONETIZED TABLE (VISIBLE TO ALL VISITORS) */}
         <section className="rounded-3xl border border-[#d99b52]/35 bg-[linear-gradient(145deg,rgba(45,9,21,0.88),rgba(7,41,32,0.88))] p-5 sm:p-8 shadow-2xl space-y-4">

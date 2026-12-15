@@ -206,3 +206,14 @@ export interface RoyaltyFreePlaylist {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface HomeSlide {
+  id: string;
+  slideNumber: number;
+  title: string;
+  smallText: string;
+  imageUrl: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

@@ -615,10 +615,10 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
 
             <div className="space-y-2.5">
               <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-[#f7e7c4] via-[#e5c158] to-[#c7f5df]">
-                {countdown.title || 'MomiCore Live Countdown'}
+                Free Signup - Free Creator Accounts
               </h1>
               <p className="text-sm sm:text-base text-[#dfd2bc] font-medium">
-                Official Launch: <span className="text-[#f0cf7b] font-semibold">{formattedEndDate}</span>
+                Offer limited to users signing up before 12 January
               </p>
               {(launchHijri.arabic || launchHijri.english) && (
                 <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-black/35 border border-[#d99b52]/30 text-xs sm:text-sm">
@@ -775,8 +775,8 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <tbody className="divide-y divide-white/10 text-xs sm:text-sm">
                 {creatorTableRows.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className="py-6 px-4 text-center text-xs text-[#cbbba2]">
-                      No creators listed yet.
+                    <td colSpan={3} className="py-8 px-4 text-center text-sm text-[#f0cf7b] font-medium">
+                      No creators yet. Be the first to join.
                     </td>
                   </tr>
                 ) : (

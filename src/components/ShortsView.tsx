@@ -1267,16 +1267,14 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         )}
       </div>
 
-      {/* ONE UPLOAD MODAL (Auto-detects Image / <120s Video -> Shorts, >=120s Video -> Long Videos) */}
+      {/* ONE UPLOAD MODAL (Simple, adaptive mobile design: big preview on top, 1 file button, 1 caption box, big Post Short button at bottom) */}
       {isUploadOpen && (
-        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-4">
-          <div className="relative w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[#d99b52]/45 bg-[linear-gradient(155deg,#2a0813,#0a261e)] p-5 sm:p-6 shadow-2xl text-[#faf5ea]">
+        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-md p-0 sm:p-4">
+          <div className="relative w-full max-w-md max-h-[95dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[#d99b52]/50 bg-[linear-gradient(155deg,#2a0813,#0a261e)] p-5 sm:p-6 shadow-2xl text-[#faf5ea]">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="font-display text-lg font-bold text-[#f9eed4]">Upload to MomiCore</h2>
-                <p className="text-[11px] text-[#cbbba2]">
-                  Photos &amp; videos under 120s go to Shorts · 120s+ go to Long Videos
-                </p>
+                <h2 className="font-display text-xl font-bold text-[#f9eed4]">Create Post</h2>
+                <p className="text-xs text-[#cbbba2]">Share a Short or Video</p>
               </div>
               <button
                 type="button"
@@ -1285,163 +1283,131 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                   setIsUploadOpen(false);
                 }}
                 aria-label="Close upload dialog"
-                className="w-10 h-10 rounded-xl bg-black/40 border border-white/15 flex items-center justify-center text-[#e5d8c2] hover:bg-white/10"
+                className="w-10 h-10 rounded-xl bg-black/45 border border-white/15 flex items-center justify-center text-[#e5d8c2] hover:bg-white/10"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
             {uploadError && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{uploadError}</span>
+              <div className="mb-4 p-3.5 rounded-2xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs font-medium flex items-start gap-2.5 shadow-lg">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                <span className="leading-relaxed">{uploadError}</span>
               </div>
             )}
 
             <form onSubmit={handleSubmitUpload} className="space-y-4">
-              {/* File Picker */}
-              <label className="block cursor-pointer">
-                <input
-                  type="file"
-                  accept="image/*,video/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-                <div className="rounded-2xl border-2 border-dashed border-[#d99b52]/50 bg-black/35 hover:bg-black/50 p-4 text-center transition">
-                  {inspectingFile ? (
-                    <div className="py-6 flex flex-col items-center gap-2 text-[#f0cf7b]">
-                      <Loader2 className="w-6 h-6 animate-spin" />
-                      <span className="text-xs font-medium">Checking video length on your phone...</span>
-                    </div>
-                  ) : filePreviewUrl && detectedMediaType ? (
-                    <div className="space-y-2.5">
-                      <div className="mx-auto w-36 h-48 rounded-xl overflow-hidden bg-black border border-white/15">
-                        {detectedMediaType === 'video' ? (
-                          <video
-                            src={filePreviewUrl}
-                            muted
-                            playsInline
-                            controls
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <img
-                            src={filePreviewUrl}
-                            alt="Selected preview"
-                            className="w-full h-full object-cover"
-                          />
-                        )}
-                      </div>
-                      <p className="text-[11px] text-[#cbbba2] truncate">{selectedFile?.name}</p>
-                      <span className="inline-block text-[11px] font-semibold text-[#f0cf7b] underline">
-                        Tap to choose a different photo or video
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="py-6 flex flex-col items-center gap-2">
-                      <div className="w-12 h-12 rounded-2xl bg-[#d99b52]/20 border border-[#d99b52]/40 flex items-center justify-center text-[#f0cf7b]">
-                        <UploadCloud className="w-6 h-6" />
-                      </div>
-                      <p className="text-sm font-semibold text-[#f9eed4]">Tap to pick Photo or Video</p>
-                      <p className="text-[11px] text-[#cbbba2]">MP4, MOV, WebM, JPG, PNG, WebP (up to 75MB)</p>
-                    </div>
-                  )}
-                </div>
-              </label>
-
-              {/* REQUIRED AUTO-RULE STATUS TEXT */}
-              {autoDestination && (
-                <div
-                  className={`rounded-xl px-4 py-3 border flex items-center justify-between gap-2 text-xs font-bold ${
-                    autoDestination === 'short'
-                      ? 'bg-emerald-950/60 border-emerald-400/50 text-emerald-200'
-                      : 'bg-amber-950/60 border-[#f0cf7b]/60 text-[#f9eed4]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    {detectedMediaType === 'image' ? (
-                      <ImageIcon className="w-4 h-4 shrink-0 text-emerald-300" />
-                    ) : (
-                      <Clock className="w-4 h-4 shrink-0 text-[#f0cf7b]" />
-                    )}
-                    <span>
-                      {autoDestination === 'short'
-                        ? 'This will post as Short'
-                        : 'This will post as Long Video'}
-                    </span>
+              {/* TOP: BIG PREVIEW BOX */}
+              <div className="relative w-full aspect-[4/5] max-h-[320px] rounded-2xl overflow-hidden bg-black/70 border border-[#d99b52]/40 shadow-xl flex items-center justify-center">
+                {inspectingFile ? (
+                  <div className="flex flex-col items-center gap-2.5 text-[#f0cf7b] p-6 text-center">
+                    <Loader2 className="w-8 h-8 animate-spin" />
+                    <span className="text-xs font-semibold">Checking video length on your phone...</span>
                   </div>
-                  <span className="text-[11px] font-mono opacity-85">
-                    {detectedMediaType === 'image'
-                      ? 'Image'
-                      : `${formatDurationMMSS(detectedDuration)} (${detectedDuration}s)`}
-                  </span>
-                </div>
-              )}
-
-              {autoDestination === 'long_video' && (
-                <div>
-                  <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Video Title</label>
-                  <input
-                    type="text"
-                    value={titleInput}
-                    onChange={e => setTitleInput(e.target.value)}
-                    placeholder="Title for Long Video"
-                    className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Caption</label>
-                <textarea
-                  rows={2}
-                  required
-                  value={caption}
-                  onChange={e => setCaption(e.target.value)}
-                  placeholder="Write a caption for your post..."
-                  className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Category</label>
-                <select
-                  value={category}
-                  onChange={e => setCategory(e.target.value)}
-                  className="w-full rounded-xl bg-black/60 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#e5c158]"
-                >
-                  {PRESET_CATEGORIES.map(cat => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                  <option value="__custom__">Custom Category...</option>
-                </select>
-                {category === '__custom__' && (
-                  <input
-                    type="text"
-                    required
-                    value={customCategory}
-                    onChange={e => setCustomCategory(e.target.value)}
-                    placeholder="Enter custom category"
-                    className="mt-2 w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
-                  />
+                ) : filePreviewUrl && detectedMediaType ? (
+                  <>
+                    {detectedMediaType === 'video' ? (
+                      <video
+                        src={filePreviewUrl}
+                        muted
+                        playsInline
+                        controls
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <img
+                        src={filePreviewUrl}
+                        alt="Preview"
+                        className="w-full h-full object-cover"
+                      />
+                    )}
+                    <label className="absolute bottom-3 right-3 cursor-pointer px-3 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 border border-white/25 text-xs font-semibold text-white backdrop-blur-md shadow-lg flex items-center gap-1.5 transition">
+                      <input
+                        type="file"
+                        accept="image/*,video/*"
+                        onChange={handleFileChange}
+                        className="hidden"
+                      />
+                      <span>Change Media</span>
+                    </label>
+                  </>
+                ) : (
+                  <label className="absolute inset-0 cursor-pointer flex flex-col items-center justify-center gap-3 p-6 text-center hover:bg-white/[0.03] transition">
+                    <input
+                      type="file"
+                      accept="image/*,video/*"
+                      onChange={handleFileChange}
+                      className="hidden"
+                    />
+                    <div className="w-14 h-14 rounded-2xl bg-[#d99b52]/20 border border-[#d99b52]/50 flex items-center justify-center text-[#f0cf7b]">
+                      <UploadCloud className="w-7 h-7" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-sm font-bold text-[#f9eed4]">Big Preview Area</p>
+                      <p className="text-xs text-[#cbbba2]">Tap button below to choose photo or video</p>
+                    </div>
+                  </label>
                 )}
               </div>
 
+              {/* MIDDLE: 1 BUTTON CHOOSE PHOTO / VIDEO + 1 BOX FOR CAPTION */}
+              <div className="space-y-3">
+                <label className="block cursor-pointer w-full">
+                  <input
+                    type="file"
+                    accept="image/*,video/*"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                  <div className="w-full min-h-[48px] rounded-xl bg-black/45 hover:bg-black/60 border border-[#d99b52]/40 px-4 py-3 flex items-center justify-center gap-2 text-xs font-bold text-[#f5ebd6] shadow transition">
+                    <UploadCloud className="w-4 h-4 text-[#d99b52]" />
+                    <span>{selectedFile ? 'Choose Different Photo / Video' : 'Choose Photo / Video'}</span>
+                  </div>
+                </label>
+
+                {autoDestination && (
+                  <div
+                    className={`rounded-xl px-3.5 py-2.5 border flex items-center justify-between text-xs font-bold ${
+                      autoDestination === 'short'
+                        ? 'bg-emerald-950/60 border-emerald-400/45 text-emerald-200'
+                        : 'bg-amber-950/60 border-[#f0cf7b]/45 text-[#f9eed4]'
+                    }`}
+                  >
+                    <span>
+                      {autoDestination === 'short' ? 'This will post as Short' : 'This will post as Long Video'}
+                    </span>
+                    <span className="text-[11px] font-mono opacity-85">
+                      {detectedMediaType === 'image' ? 'Image' : `${detectedDuration}s`}
+                    </span>
+                  </div>
+                )}
+
+                <div>
+                  <textarea
+                    rows={3}
+                    required
+                    value={caption}
+                    onChange={e => setCaption(e.target.value)}
+                    placeholder="Write your caption here..."
+                    className="w-full rounded-xl bg-black/45 border border-[#d99b52]/40 px-4 py-3 text-sm text-white placeholder:text-[#a89b87] focus:outline-none focus:border-[#e5c158] resize-none shadow-inner"
+                  />
+                </div>
+              </div>
+
+              {/* BOTTOM: 1 BIG BUTTON POST SHORT */}
               <button
                 type="submit"
                 disabled={uploading || inspectingFile || !selectedFile}
-                className="w-full min-h-[48px] py-3 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 transition"
+                className="w-full min-h-[52px] py-3.5 rounded-xl bg-gradient-to-r from-[#8b1738] via-[#a31d43] to-[#c98b40] hover:brightness-110 text-white font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 shadow-xl disabled:opacity-40 transition"
               >
                 {uploading ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Uploading...</span>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>Posting...</span>
                   </>
                 ) : (
                   <>
-                    <UploadCloud className="w-4 h-4" />
+                    <UploadCloud className="w-5 h-5" />
                     <span>
                       {autoDestination === 'long_video' ? 'Post Long Video' : 'Post Short'}
                     </span>

@@ -15,6 +15,7 @@ import { LoginPage } from './components/auth/LoginPage';
 import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { AuthModal } from './components/AuthModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
+import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { Download, X as CloseIcon } from 'lucide-react';
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
@@ -356,6 +357,9 @@ export default function App() {
           window.history.replaceState({}, document.title, window.location.pathname);
         }}
       />
+
+      {/* Automatic Mobile PWA Install Prompt */}
+      <PWAInstallPrompt />
     </div>
   );
 }

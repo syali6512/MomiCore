@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Download, X as CloseIcon, Smartphone, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Download, X as CloseIcon } from 'lucide-react';
+import { MomiLogo } from './MomiLogo';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -104,16 +105,13 @@ export const PWAInstallPrompt: React.FC = () => {
         className="fixed bottom-20 left-4 right-4 z-50 mx-auto max-w-md rounded-3xl border border-[#d99b52]/50 bg-[linear-gradient(145deg,rgba(42,8,19,0.95),rgba(9,38,30,0.95))] p-4 shadow-[0_10px_35px_rgba(0,0,0,0.7)] backdrop-blur-xl animate-in fade-in slide-in-from-bottom-6 duration-300"
       >
         <div className="flex items-start gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#8b1738] to-[#c98b40] border border-[#f0cf7b]/60 flex items-center justify-center shrink-0 shadow-lg text-white">
-            <Smartphone className="w-6 h-6" />
-          </div>
+          <MomiLogo size={44} className="shrink-0" />
 
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-1.5">
               <span className="font-display font-bold text-sm text-[#f9eed4]">
                 Install MomiCore
               </span>
-              <Sparkles className="w-3.5 h-3.5 text-[#f0cf7b]" />
             </div>
             <p className="text-xs text-[#dcd0bc] leading-relaxed">
               Add MomiCore to your phone home screen for instant full-screen app access, offline support, and speed.

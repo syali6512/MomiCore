@@ -465,7 +465,6 @@ async function startServer(): Promise<void> {
     process.env.SUPABASE_ANON_KEY ||
     ''
   ).trim();
-  const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   interface VerifiedSupabaseUser {
     id: string;
     email: string;
@@ -2819,13 +2818,13 @@ async function startServer(): Promise<void> {
   }
 
   async function fetchSupabaseProfilesRest(ownerBearerToken?: string): Promise<any[]> {
-    const authToken = SUPABASE_SERVICE_ROLE_KEY || ownerBearerToken || '';
+    const authToken = ownerBearerToken || '';
     if (!SUPABASE_URL || !SUPABASE_KEY || !authToken) return [];
     try {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/profiles?select=*&order=created_at.desc`, {
         method: 'GET',
         headers: {
-          apikey: SUPABASE_SERVICE_ROLE_KEY || SUPABASE_KEY,
+          apikey: SUPABASE_KEY,
           Authorization: `Bearer ${authToken}`,
         },
       });
@@ -2971,61 +2970,160 @@ async function startServer(): Promise<void> {
       res.status(400).json({ error: 'Please enter a valid email address.' });
       return;
     }
-    if (rawPassword && rawPassword.length < 8) {
-      res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    if (rawEmail && !rawPassword) {
+      res.status(400).json({ error: 'Password is required when creating a user with an email address.' });
+      return;
+    }
+    if (rawPassword && rawPassword.length < 6) {
+      res.status(400).json({ error: 'Password must be at least 6 characters.' });
       return;
     }
 
-    const cleanUsername = sanitizeUsernameSlug(rawUsername || (rawEmail ? rawEmail.split('@')[0] : name));
-    let createdId = crypto.randomUUID();
+    let cleanUsername = sanitizeUsernameSlug(rawUsername || (rawEmail ? rawEmail.split('@')[0] : name));
+    let createdId: string = crypto.randomUUID();
+    const ownerAuthHeader = String(req.headers.authorization || '');
+    const ownerToken = /^Bearer\s+(.+)$/i.exec(ownerAuthHeader)?.[1]?.trim() || '';
 
-    // If Supabase Service Role Key + Email are available, create real Supabase Auth account too
-    if (rawEmail && SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+    if (rawEmail && (!SUPABASE_URL || !SUPABASE_KEY)) {
+      res.status(400).json({
+        error: 'Supabase is not configured. Configure SUPABASE_URL and SUPABASE_ANON_KEY.',
+      });
+      return;
+    }
+
+    // Create user with SUPABASE_URL + SUPABASE_ANON_KEY and auto-confirm via profiles table (no Service Key)
+    if (rawEmail && SUPABASE_URL && SUPABASE_KEY) {
       try {
-        const adminAuthRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
+        const signupRes = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
           method: 'POST',
           headers: {
-            apikey: SUPABASE_SERVICE_ROLE_KEY,
-            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            apikey: SUPABASE_KEY,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
             email: rawEmail,
-            password: rawPassword || crypto.randomBytes(16).toString('hex'),
-            email_confirm: true,
-            user_metadata: {
+            password: rawPassword,
+            data: {
               name,
+              display_name: name,
+              full_name: name,
               username: cleanUsername,
               avatar,
             },
           }),
         });
-        const authPayload = (await adminAuthRes.json().catch(() => null)) as any;
-        if (!adminAuthRes.ok) {
-          res.status(400).json({ error: authPayload?.msg || authPayload?.message || 'Could not create Supabase Auth user.' });
+        const signupPayload = (await signupRes.json().catch(() => null)) as any;
+        const signupUser = signupPayload?.user || signupPayload;
+        const signedUpId = typeof signupUser?.id === 'string' ? signupUser.id : '';
+        const errMsg = String(
+          signupPayload?.msg ||
+            signupPayload?.message ||
+            signupPayload?.error_description ||
+            ''
+        ).toLowerCase();
+        const emptyIdentities =
+          Array.isArray(signupUser?.identities) && signupUser.identities.length === 0;
+        const alreadyExists =
+          emptyIdentities ||
+          (!signupRes.ok &&
+            (signupRes.status === 422 ||
+              errMsg.includes('already') ||
+              errMsg.includes('exists') ||
+              errMsg.includes('registered')));
+
+        if (!signupRes.ok && !alreadyExists) {
+          res.status(400).json({
+            error:
+              signupPayload?.msg ||
+              signupPayload?.message ||
+              signupPayload?.error_description ||
+              'Could not create Supabase Auth user.',
+          });
           return;
         }
-        if (typeof authPayload?.id === 'string' && authPayload.id) {
-          createdId = authPayload.id;
-        }
-        await fetch(`${SUPABASE_URL}/rest/v1/profiles`, {
+
+        // Auto-confirm via public.profiles (RPC + trigger syncs auth.users.email_confirmed_at using only Anon Key + Owner JWT)
+        const rpcRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/admin_provision_user_profile`, {
           method: 'POST',
           headers: {
-            apikey: SUPABASE_SERVICE_ROLE_KEY,
-            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${ownerToken}`,
             'Content-Type': 'application/json',
-            Prefer: 'resolution=merge-duplicates',
           },
           body: JSON.stringify({
-            id: createdId,
-            username: cleanUsername,
-            name,
-            avatar,
-            bio,
-            banner_url: coverUrl,
-            is_verified: isVerified,
+            p_user_id: signedUpId && !emptyIdentities ? signedUpId : null,
+            p_email: rawEmail,
+            p_username: cleanUsername,
+            p_name: name,
+            p_avatar: avatar,
+            p_bio: bio,
+            p_banner_url: coverUrl,
+            p_is_verified: isVerified,
+            p_password: rawPassword,
+            p_reset_password_if_exists: alreadyExists,
           }),
-        }).catch(() => null);
+        });
+
+        if (rpcRes.ok) {
+          const rpcRows = (await rpcRes.json().catch(() => null)) as any;
+          const provisioned = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
+          if (provisioned?.id) {
+            createdId = String(provisioned.id);
+          } else if (signedUpId) {
+            createdId = signedUpId;
+          }
+          if (provisioned?.username) {
+            cleanUsername = String(provisioned.username);
+          }
+        } else {
+          const rpcErr = (await rpcRes.json().catch(() => null)) as any;
+          const rpcCode = String(rpcErr?.code || '');
+          const rpcMsg = String(rpcErr?.message || rpcErr?.details || '');
+          const missingRpc =
+            rpcCode === 'PGRST202' ||
+            rpcCode === '42883' ||
+            /admin_provision_user_profile|could not find the function/i.test(rpcMsg);
+
+          if (missingRpc && signedUpId && !emptyIdentities) {
+            const directRes = await fetch(`${SUPABASE_URL}/rest/v1/profiles?on_conflict=id`, {
+              method: 'POST',
+              headers: {
+                apikey: SUPABASE_KEY,
+                Authorization: `Bearer ${ownerToken}`,
+                'Content-Type': 'application/json',
+                Prefer: 'resolution=merge-duplicates,return=representation',
+              },
+              body: JSON.stringify({
+                id: signedUpId,
+                email: rawEmail,
+                username: cleanUsername,
+                name,
+                avatar,
+                bio,
+                banner_url: coverUrl,
+                is_verified: isVerified,
+                is_confirmed: true,
+              }),
+            });
+            if (!directRes.ok) {
+              const dErr = (await directRes.json().catch(() => null)) as any;
+              res.status(400).json({
+                error:
+                  dErr?.message ||
+                  'Run Section 18 of supabase_schema.sql in Supabase SQL Editor to enable profile-based auto-confirmation.',
+              });
+              return;
+            }
+            createdId = signedUpId;
+          } else {
+            res.status(400).json({
+              error:
+                rpcMsg ||
+                'Run Section 18 of supabase_schema.sql in Supabase SQL Editor to auto-confirm admin-created users via profiles.',
+            });
+            return;
+          }
+        }
       } catch (err: any) {
         res.status(500).json({ error: err?.message || 'Failed to provision user in Supabase.' });
         return;
@@ -3124,7 +3222,7 @@ async function startServer(): Promise<void> {
       isOwner: false,
       isBanned: false,
       postsCount: createdPost ? 1 : 0,
-      source: rawEmail && SUPABASE_SERVICE_ROLE_KEY ? 'supabase+managed' : 'platform',
+      source: rawEmail && SUPABASE_URL && SUPABASE_KEY ? 'supabase+managed' : 'platform',
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -3234,13 +3332,12 @@ async function startServer(): Promise<void> {
 
     // Best-effort sync to Supabase public.profiles if row exists & UUID-formatted
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
-    const supabaseAuthToken = SUPABASE_SERVICE_ROLE_KEY || ownerToken;
-    if (isUuid && SUPABASE_URL && SUPABASE_KEY && supabaseAuthToken) {
+    if (isUuid && SUPABASE_URL && SUPABASE_KEY && ownerToken) {
       await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
         method: 'PATCH',
         headers: {
-          apikey: SUPABASE_SERVICE_ROLE_KEY || SUPABASE_KEY,
-          Authorization: `Bearer ${supabaseAuthToken}`,
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${ownerToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -3329,28 +3426,16 @@ async function startServer(): Promise<void> {
     persistLandingStore();
     broadcastLandingUpdate();
 
-    // Best-effort remove from Supabase Auth + public.profiles if UUID-formatted
+    // Best-effort remove from Supabase public.profiles if UUID-formatted (using Anon Key + Owner JWT)
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
-    if (isUuid && SUPABASE_URL && SUPABASE_KEY) {
-      const supabaseAuthToken = SUPABASE_SERVICE_ROLE_KEY || ownerToken;
-      if (supabaseAuthToken) {
-        await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
-          method: 'DELETE',
-          headers: {
-            apikey: SUPABASE_SERVICE_ROLE_KEY || SUPABASE_KEY,
-            Authorization: `Bearer ${supabaseAuthToken}`,
-          },
-        }).catch(() => null);
-      }
-      if (SUPABASE_SERVICE_ROLE_KEY) {
-        await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
-          method: 'DELETE',
-          headers: {
-            apikey: SUPABASE_SERVICE_ROLE_KEY,
-            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-          },
-        }).catch(() => null);
-      }
+    if (isUuid && SUPABASE_URL && SUPABASE_KEY && ownerToken) {
+      await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+        headers: {
+          apikey: SUPABASE_KEY,
+          Authorization: `Bearer ${ownerToken}`,
+        },
+      }).catch(() => null);
     }
 
     res.json({ ok: true, deletedId: userId });

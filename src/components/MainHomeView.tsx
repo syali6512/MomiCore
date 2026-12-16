@@ -1,0 +1,1375 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { User } from '../types';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { getOrCreateVisitorId } from '../lib/visitorTracker';
+import { MomiThemeMode, formatThemeModeLabel } from '../lib/theme';
+import { MomiLogo } from './MomiLogo';
+import { VerifiedBadge } from './VerifiedBadge';
+import { sanitizeMediaSrc } from '../utils/safeUrl';
+import {
+  AlertCircle,
+  Bookmark,
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  Eye,
+  Film,
+  Heart,
+  Loader2,
+  MessageCircle,
+  MoreHorizontal,
+  Play,
+  Plus,
+  Search,
+  Send,
+  SunMoon,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+
+interface StoryItem {
+  id: string;
+  studioName: string;
+  username: string;
+  avatar: string;
+  mediaUrl: string;
+  caption: string;
+  isVerified: boolean;
+}
+
+interface LandscapePost {
+  id: string;
+  isDbPost: boolean;
+  userId: string;
+  studioName: string;
+  username: string;
+  avatar: string;
+  isVerified: boolean;
+  timeLocation: string;
+  mediaType: 'image' | 'video';
+  mediaUrl: string;
+  thumbnailUrl: string;
+  durationLabel: string;
+  viewsLabel: string;
+  likesCount: number;
+  isLiked: boolean;
+  caption: string;
+}
+
+interface StudioCard {
+  id: string;
+  name: string;
+  username: string;
+  avatar: string;
+  category: string;
+  followersLabel: string;
+  isVerified: boolean;
+}
+
+interface ShortShelfCard {
+  id: string;
+  title: string;
+  viewsLabel: string;
+  thumbUrl: string;
+  mediaUrl: string;
+  mediaType: 'image' | 'video';
+}
+
+interface MainHomeViewProps {
+  currentUser: User | null;
+  isOwner: boolean;
+  themeMode: MomiThemeMode;
+  onCycleTheme: () => void;
+  onOpenAuth: () => void;
+  onOpenShorts: () => void;
+  onOpenExplore: (searchQuery?: string) => void;
+  onOpenJanuary13: () => void;
+  onOpenProfile: () => void;
+  onOpenOwnerDashboard: () => void;
+  openCreateNonce?: number;
+}
+
+const CURATED_STORIES: StoryItem[] = [
+  {
+    id: 'story-aria',
+    studioName: 'Aria Lens',
+    username: 'aria.lens',
+    avatar: '/media/posters/poster_travel_expedition.jpg',
+    mediaUrl: '/media/posters/poster_travel_expedition.jpg',
+    caption: 'Golden hour frames across the Aegean coast.',
+    isVerified: true,
+  },
+  {
+    id: 'story-kai',
+    studioName: 'Kai Creates',
+    username: 'kai.creates',
+    avatar: '/media/posters/poster_cinema_horizon.jpg',
+    mediaUrl: '/media/posters/poster_cinema_horizon.jpg',
+    caption: 'Anamorphic lens test in Kyoto tonight.',
+    isVerified: true,
+  },
+  {
+    id: 'story-mia',
+    studioName: 'Mia Films',
+    username: 'mia.films',
+    avatar: '/media/posters/poster_fashion_atelier.jpg',
+    mediaUrl: '/media/posters/poster_fashion_atelier.jpg',
+    caption: 'Behind the curtain — Autumn Couture cut.',
+    isVerified: true,
+  },
+  {
+    id: 'story-leo',
+    studioName: 'Leo Travels',
+    username: 'leo.travels',
+    avatar: '/media/posters/poster_drama_courtyard.jpg',
+    mediaUrl: '/media/posters/poster_drama_courtyard.jpg',
+    caption: 'Courtyard morning light, 35mm film.',
+    isVerified: true,
+  },
+  {
+    id: 'story-nova',
+    studioName: 'Nova Studio',
+    username: 'nova.studio',
+    avatar: '/media/posters/poster_music_nocturne.jpg',
+    mediaUrl: '/media/posters/poster_music_nocturne.jpg',
+    caption: 'Live midnight acoustic session.',
+    isVerified: true,
+  },
+];
+
+const CURATED_LANDSCAPE_POSTS: LandscapePost[] = [
+  {
+    id: 'curated-santorini',
+    isDbPost: false,
+    userId: 'studio-aria',
+    studioName: 'Aria Lens',
+    username: 'aria.lens',
+    avatar: '/media/posters/poster_travel_expedition.jpg',
+    isVerified: true,
+    timeLocation: '2h · Santorini, Greece',
+    mediaType: 'video',
+    mediaUrl: '/media/video/golden_horizon_broll.mp4',
+    thumbnailUrl: '/media/posters/poster_travel_expedition.jpg',
+    durationLabel: '0:42',
+    viewsLabel: '1.2K',
+    likesCount: 12400,
+    isLiked: false,
+    caption: 'Golden hour in Santorini — Chasing light, one frame at a time. #MomiCore #Travel',
+  },
+  {
+    id: 'curated-kyoto',
+    isDbPost: false,
+    userId: 'studio-kai',
+    studioName: 'Kai Creates',
+    username: 'kai.creates',
+    avatar: '/media/posters/poster_cinema_horizon.jpg',
+    isVerified: true,
+    timeLocation: '5h · Kyoto, Japan',
+    mediaType: 'video',
+    mediaUrl: '/media/video/atelier_editorial_reel.mp4',
+    thumbnailUrl: '/media/posters/poster_cinema_horizon.jpg',
+    durationLabel: '1:18',
+    viewsLabel: '8.7K',
+    likesCount: 9420,
+    isLiked: false,
+    caption: 'New short film is live — shot this morning in Kyoto. #Filmmaking #CreatorStudio',
+  },
+];
+
+const CURATED_STUDIOS: StudioCard[] = [
+  {
+    id: 'studio-mia',
+    name: 'Mia Films',
+    username: 'mia.films',
+    avatar: '/media/posters/poster_fashion_atelier.jpg',
+    category: 'Fashion',
+    followersLabel: '128K followers',
+    isVerified: true,
+  },
+  {
+    id: 'studio-leo',
+    name: 'Leo Travels',
+    username: 'leo.travels',
+    avatar: '/media/posters/poster_travel_expedition.jpg',
+    category: 'Travel',
+    followersLabel: '96K followers',
+    isVerified: true,
+  },
+  {
+    id: 'studio-nova',
+    name: 'Nova Studio',
+    username: 'nova.studio',
+    avatar: '/media/posters/poster_music_nocturne.jpg',
+    category: 'Music',
+    followersLabel: '210K followers',
+    isVerified: true,
+  },
+  {
+    id: 'studio-chef',
+    name: 'Zara Culinary',
+    username: 'zara.kitchen',
+    avatar: '/media/posters/poster_culinary_alchemy.jpg',
+    category: 'Culinary',
+    followersLabel: '74K followers',
+    isVerified: true,
+  },
+];
+
+const CURATED_SHORTS_SHELF: ShortShelfCard[] = [
+  {
+    id: 'shelf-morning',
+    title: 'Morning routine',
+    viewsLabel: '245K',
+    thumbUrl: '/media/posters/poster_academy_studio.jpg',
+    mediaUrl: '/media/video/intro_kinetic_creator_5s.mp4',
+    mediaType: 'video',
+  },
+  {
+    id: 'shelf-recipe',
+    title: '60-sec recipe',
+    viewsLabel: '892K',
+    thumbUrl: '/media/posters/poster_culinary_alchemy.jpg',
+    mediaUrl: '/media/video/amber_spectrum_motion.mp4',
+    mediaType: 'video',
+  },
+  {
+    id: 'shelf-alps',
+    title: 'Japan Alps',
+    viewsLabel: '1.1M',
+    thumbUrl: '/media/posters/poster_travel_expedition.jpg',
+    mediaUrl: '/media/video/golden_horizon_broll.mp4',
+    mediaType: 'video',
+  },
+  {
+    id: 'shelf-session',
+    title: 'Live session',
+    viewsLabel: '356K',
+    thumbUrl: '/media/posters/poster_music_nocturne.jpg',
+    mediaUrl: '/media/video/crimson_ember_waves.mp4',
+    mediaType: 'video',
+  },
+];
+
+function formatCompactCount(num: number): string {
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (num >= 1_000) return `${(num / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(num);
+}
+
+function formatDurationLabel(sec: number): string {
+  if (!sec || sec <= 0) return 'PHOTO';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export const MainHomeView: React.FC<MainHomeViewProps> = ({
+  currentUser,
+  isOwner,
+  themeMode,
+  onCycleTheme,
+  onOpenAuth,
+  onOpenShorts,
+  onOpenExplore,
+  onOpenJanuary13,
+  onOpenProfile,
+  onOpenOwnerDashboard,
+  openCreateNonce = 0,
+}) => {
+  const [landscapePosts, setLandscapePosts] = useState<LandscapePost[]>(CURATED_LANDSCAPE_POSTS);
+  const [suggestedStudios, setSuggestedStudios] = useState<StudioCard[]>(CURATED_STUDIOS);
+  const [shortsShelf, setShortsShelf] = useState<ShortShelfCard[]>(CURATED_SHORTS_SHELF);
+  const [loadingFeed, setLoadingFeed] = useState(true);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [followedStudios, setFollowedStudios] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = window.localStorage.getItem('momicore_followed_studios');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [savedPostIds, setSavedPostIds] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = window.localStorage.getItem('momicore_saved_posts');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const [playingPostId, setPlayingPostId] = useState<string | null>(null);
+  const [activeStory, setActiveStory] = useState<StoryItem | null>(null);
+  const [commentPost, setCommentPost] = useState<LandscapePost | null>(null);
+  const [commentsList, setCommentsList] = useState<Array<{ id: string; author: string; text: string }>>([]);
+  const [commentInput, setCommentInput] = useState('');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Create Post / Story Modal state
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [createFormat, setCreateFormat] = useState<'landscape' | 'short'>('landscape');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [mediaType, setMediaType] = useState<'image' | 'video' | null>(null);
+  const [detectedDuration, setDetectedDuration] = useState(0);
+  const [caption, setCaption] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
+
+  const logoTapCountRef = useRef(0);
+  const logoTapTimerRef = useRef<number | null>(null);
+  const visitorIdRef = useRef(getOrCreateVisitorId());
+
+  const showToast = useCallback((text: string) => {
+    setToastMsg(text);
+    window.setTimeout(() => {
+      setToastMsg(prev => (prev === text ? null : prev));
+    }, 3000);
+  }, []);
+
+  const loadHomeData = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      setLandscapePosts(CURATED_LANDSCAPE_POSTS);
+      setSuggestedStudios(CURATED_STUDIOS);
+      setShortsShelf(CURATED_SHORTS_SHELF);
+      setLoadingFeed(false);
+      return;
+    }
+
+    try {
+      const [postsRes, profilesRes, likesRes] = await Promise.all([
+        supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(40),
+        supabase
+          .from('profiles')
+          .select('id, username, name, avatar, bio, is_verified')
+          .order('created_at', { ascending: false })
+          .limit(12),
+        supabase
+          .from('post_likes')
+          .select('post_id')
+          .eq('visitor_key', visitorIdRef.current),
+      ]);
+
+      const profileById = new Map<string, any>();
+      const dbStudios: StudioCard[] = [];
+      for (const prof of profilesRes.data || []) {
+        if (!prof?.id) continue;
+        profileById.set(String(prof.id), prof);
+        if (prof.username && dbStudios.length < 6) {
+          dbStudios.push({
+            id: String(prof.id),
+            name: prof.name || prof.username,
+            username: prof.username,
+            avatar: sanitizeMediaSrc(prof.avatar, '/media/posters/poster_cinema_horizon.jpg'),
+            category: 'Studio',
+            followersLabel: 'Verified Creator',
+            isVerified: Boolean(prof.is_verified),
+          });
+        }
+      }
+
+      const likedSet = new Set<string>(
+        !likesRes.error && Array.isArray(likesRes.data)
+          ? likesRes.data.map((r: any) => String(r.post_id))
+          : []
+      );
+
+      const dbLandscape: LandscapePost[] = [];
+      const dbShorts: ShortShelfCard[] = [];
+
+      for (const row of postsRes.data || []) {
+        const uid = String(row.user_id || '');
+        const prof = profileById.get(uid);
+        const cat = String(row.category || 'General');
+        const dur = Number(row.duration_seconds || 0);
+        const isLandscape =
+          cat.toLowerCase().startsWith('landscape') || dur >= 120;
+
+        if (isLandscape) {
+          dbLandscape.push({
+            id: String(row.id),
+            isDbPost: true,
+            userId: uid,
+            studioName: prof?.name || row.author_name || 'MomiCore Studio',
+            username: prof?.username || row.author_username || 'studio',
+            avatar: sanitizeMediaSrc(
+              prof?.avatar || row.author_avatar,
+              '/media/posters/poster_cinema_horizon.jpg'
+            ),
+            isVerified: Boolean(prof?.is_verified ?? row.author_is_verified),
+            timeLocation: cat.replace(/^Landscape\s*[·-]\s*/i, '') || 'MomiCore Studio',
+            mediaType: row.media_type === 'video' ? 'video' : 'image',
+            mediaUrl: String(row.media_url || ''),
+            thumbnailUrl: String(
+              row.thumbnail_url ||
+                (row.media_type === 'image'
+                  ? row.media_url
+                  : '/media/posters/poster_cinema_horizon.jpg')
+            ),
+            durationLabel: formatDurationLabel(dur),
+            viewsLabel: formatCompactCount(Math.max(120, Number(row.likes_count || 0) * 14 + 340)),
+            likesCount: Number(row.likes_count || 0),
+            isLiked: likedSet.has(String(row.id)),
+            caption: String(row.caption || ''),
+          });
+        } else if (dbShorts.length < 4) {
+          dbShorts.push({
+            id: String(row.id),
+            title: String(row.caption || 'Momi Short').slice(0, 32),
+            viewsLabel: formatCompactCount(Math.max(420, Number(row.likes_count || 0) * 28 + 820)),
+            thumbUrl: sanitizeMediaSrc(
+              row.thumbnail_url ||
+                (row.media_type === 'image'
+                  ? row.media_url
+                  : '/media/posters/poster_academy_studio.jpg'),
+              '/media/posters/poster_academy_studio.jpg'
+            ),
+            mediaUrl: String(row.media_url || ''),
+            mediaType: row.media_type === 'video' ? 'video' : 'image',
+          });
+        }
+      }
+
+      setLandscapePosts([...dbLandscape, ...CURATED_LANDSCAPE_POSTS]);
+      setSuggestedStudios(
+        dbStudios.length > 0
+          ? [...dbStudios, ...CURATED_STUDIOS.filter(c => !dbStudios.some(d => d.username === c.username))].slice(0, 6)
+          : CURATED_STUDIOS
+      );
+      setShortsShelf([...dbShorts, ...CURATED_SHORTS_SHELF].slice(0, 4));
+    } catch {
+      setLandscapePosts(CURATED_LANDSCAPE_POSTS);
+      setSuggestedStudios(CURATED_STUDIOS);
+      setShortsShelf(CURATED_SHORTS_SHELF);
+    } finally {
+      setLoadingFeed(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHomeData();
+  }, [loadHomeData]);
+
+  useEffect(() => {
+    if (openCreateNonce <= 0) return;
+    if (!currentUser) {
+      onOpenAuth();
+      return;
+    }
+    setUploadError('');
+    setIsCreateOpen(true);
+  }, [openCreateNonce, currentUser, onOpenAuth]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl && previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
+  const handleBrandLogoTap = () => {
+    if (!isOwner) return;
+    logoTapCountRef.current += 1;
+    if (logoTapTimerRef.current) window.clearTimeout(logoTapTimerRef.current);
+    if (logoTapCountRef.current >= 5) {
+      logoTapCountRef.current = 0;
+      onOpenOwnerDashboard();
+      return;
+    }
+    logoTapTimerRef.current = window.setTimeout(() => {
+      logoTapCountRef.current = 0;
+    }, 1800);
+  };
+
+  const handleToggleFollowStudio = (studioId: string, studioName: string) => {
+    setFollowedStudios(prev => {
+      const next = { ...prev, [studioId]: !prev[studioId] };
+      try {
+        window.localStorage.setItem('momicore_followed_studios', JSON.stringify(next));
+      } catch {
+        // Ignore storage restrictions
+      }
+      showToast(next[studioId] ? `Following ${studioName}` : `Unfollowed ${studioName}`);
+      return next;
+    });
+  };
+
+  const handleToggleSavePost = (postId: string) => {
+    setSavedPostIds(prev => {
+      const next = { ...prev, [postId]: !prev[postId] };
+      try {
+        window.localStorage.setItem('momicore_saved_posts', JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  };
+
+  const handleToggleLikePost = async (post: LandscapePost) => {
+    const nextLiked = !post.isLiked;
+    setLandscapePosts(prev =>
+      prev.map(p =>
+        p.id === post.id
+          ? {
+              ...p,
+              isLiked: nextLiked,
+              likesCount: Math.max(0, p.likesCount + (nextLiked ? 1 : -1)),
+            }
+          : p
+      )
+    );
+    if (post.isDbPost && isSupabaseConfigured) {
+      try {
+        const { data, error } = await supabase.rpc('toggle_post_like', {
+          p_post_id: post.id,
+          p_visitor_key: visitorIdRef.current,
+        });
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!error && row) {
+          setLandscapePosts(prev =>
+            prev.map(p =>
+              p.id === post.id
+                ? { ...p, isLiked: Boolean(row.is_liked), likesCount: Number(row.likes_count) }
+                : p
+            )
+          );
+        }
+      } catch {
+        // Keep optimistic UI state
+      }
+    }
+  };
+
+  const handleSharePost = async (post: LandscapePost) => {
+    const url = window.location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `${post.studioName} on MomiCore`,
+          text: post.caption,
+          url,
+        });
+        return;
+      } catch {
+        // User cancelled or unsupported
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Post link copied!');
+    } catch {
+      showToast('Link ready to share.');
+    }
+  };
+
+  const handleOpenComments = (post: LandscapePost) => {
+    setCommentPost(post);
+    setCommentInput('');
+    setCommentsList([
+      { id: 'c1', author: 'nova.studio', text: 'Cinematography and color grading look surreal.' },
+      { id: 'c2', author: 'leo.travels', text: 'Pure MomiCore Studio quality!' },
+    ]);
+  };
+
+  const handleAddComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!commentInput.trim()) return;
+    setCommentsList(prev => [
+      ...prev,
+      {
+        id: `c-${Date.now()}`,
+        author: currentUser?.username || 'visitor',
+        text: commentInput.trim(),
+      },
+    ]);
+    setCommentInput('');
+  };
+
+  const handlePickMedia = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadError('');
+    if (previewUrl && previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    const nextUrl = URL.createObjectURL(file);
+    setSelectedFile(file);
+    setPreviewUrl(nextUrl);
+
+    if (file.type.startsWith('video/')) {
+      setMediaType('video');
+      const v = document.createElement('video');
+      v.preload = 'metadata';
+      v.src = nextUrl;
+      v.onloadedmetadata = () => {
+        setDetectedDuration(Math.max(1, Math.round(v.duration || 10)));
+      };
+    } else {
+      setMediaType('image');
+      setDetectedDuration(0);
+    }
+  };
+
+  const resetCreateForm = () => {
+    if (previewUrl && previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    setSelectedFile(null);
+    setPreviewUrl('');
+    setMediaType(null);
+    setDetectedDuration(0);
+    setCaption('');
+    setUploadError('');
+  };
+
+  const handleSubmitCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUploadError('');
+    if (!currentUser) {
+      setIsCreateOpen(false);
+      onOpenAuth();
+      return;
+    }
+    if (!selectedFile || !mediaType) {
+      setUploadError('Please choose a photo or video first.');
+      return;
+    }
+    if (!isSupabaseConfigured) {
+      setUploadError('Supabase is not configured.');
+      return;
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const sessionUser = sessionData?.session?.user;
+    if (!sessionUser) {
+      setUploadError('Your session expired. Please sign in again.');
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const ext = selectedFile.name.split('.').pop() || (mediaType === 'video' ? 'mp4' : 'jpg');
+      const filePath = `uploads/studio_${sessionUser.id}_${Date.now()}.${ext}`;
+      const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, selectedFile, {
+        cacheControl: '3600',
+        upsert: true,
+        contentType: selectedFile.type || (mediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
+      });
+      if (upErr) throw new Error(upErr.message);
+
+      const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+      const publicUrl = pubData?.publicUrl;
+      if (!publicUrl) throw new Error('Failed to get media URL.');
+
+      const categoryValue =
+        createFormat === 'landscape' ? 'Landscape · Studio' : 'Shorts · Studio';
+
+      const { data: inserted, error: insertErr } = await supabase
+        .from('posts')
+        .insert({
+          user_id: sessionUser.id,
+          profile_id: sessionUser.id,
+          author_name: currentUser.name,
+          author_username: currentUser.username,
+          author_avatar: currentUser.avatar,
+          author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+          author_bio: currentUser.bio || 'MomiCore Studio Creator',
+          author_is_verified: Boolean(currentUser.isVerified),
+          media_type: mediaType,
+          media_url: publicUrl,
+          thumbnail_url: mediaType === 'image' ? publicUrl : '/media/posters/poster_cinema_horizon.jpg',
+          caption: caption.trim(),
+          category: categoryValue,
+          duration_seconds: mediaType === 'image' ? 0 : detectedDuration,
+          likes_count: 0,
+          created_at: new Date().toISOString(),
+        })
+        .select()
+        .single();
+
+      if (insertErr || !inserted) {
+        throw new Error(insertErr?.message || 'Supabase did not confirm saved post.');
+      }
+
+      await loadHomeData();
+      resetCreateForm();
+      setIsCreateOpen(false);
+      setShowSuccessOverlay(true);
+      window.setTimeout(() => setShowSuccessOverlay(false), 1600);
+      if (createFormat === 'short') {
+        showToast('Published to Shorts (9:16)!');
+      } else {
+        showToast('Published Landscape post to Studio Feed!');
+      }
+    } catch (err: any) {
+      setUploadError(err?.message || 'Upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const renderLandscapeCard = (post: LandscapePost) => {
+    const isPlaying = playingPostId === post.id;
+    const isSaved = Boolean(savedPostIds[post.id]);
+
+    return (
+      <article key={post.id} className="momi-card rounded-2xl overflow-hidden">
+        {/* Card Header */}
+        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src={sanitizeMediaSrc(post.avatar, '/media/posters/poster_cinema_horizon.jpg')}
+              alt={post.studioName}
+              className="w-9 h-9 rounded-full object-cover border border-[#d89756]/70 shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1">
+                <span className="text-xs sm:text-sm font-bold momi-text truncate">
+                  {post.studioName}
+                </span>
+                <VerifiedBadge isVerified={post.isVerified} mode="icon" />
+              </div>
+              <p className="text-[11px] momi-muted truncate">{post.timeLocation}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenExplore()}
+            aria-label="Studio options"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center momi-muted hover:momi-text rounded-full"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Strict 16:9 Landscape Media Only */}
+        <div className="relative aspect-video w-full bg-black overflow-hidden">
+          {post.mediaType === 'video' && isPlaying ? (
+            <video
+              src={sanitizeMediaSrc(post.mediaUrl, '')}
+              poster={sanitizeMediaSrc(post.thumbnailUrl, '/media/posters/poster_cinema_horizon.jpg')}
+              controls
+              autoPlay
+              playsInline
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (post.mediaType === 'video') setPlayingPostId(post.id);
+              }}
+              className="relative w-full h-full block group text-left"
+            >
+              <img
+                src={sanitizeMediaSrc(
+                  post.mediaType === 'image' ? post.mediaUrl : post.thumbnailUrl,
+                  '/media/posters/poster_cinema_horizon.jpg'
+                )}
+                alt={post.caption || post.studioName}
+                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+              />
+              {post.mediaType === 'video' && (
+                <>
+                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-bold tracking-wider uppercase text-white">
+                    VIDEO
+                  </span>
+                  <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[11px] font-mono-tabular font-semibold text-white flex items-center gap-1">
+                    <Play className="w-3 h-3 fill-white" />
+                    <span>{post.durationLabel}</span>
+                  </span>
+                </>
+              )}
+              <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[11px] font-mono-tabular font-semibold text-white flex items-center gap-1">
+                <span>{post.viewsLabel}</span>
+                <Eye className="w-3 h-3" />
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* Action Row + Caption */}
+        <div className="px-3.5 py-2.5 space-y-1.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3.5">
+              <button
+                type="button"
+                onClick={() => void handleToggleLikePost(post)}
+                aria-label={post.isLiked ? 'Unlike post' : 'Like post'}
+                className="min-h-[36px] flex items-center gap-1.5 momi-text hover:opacity-80 active:scale-95 transition"
+              >
+                <Heart
+                  className={`w-5 h-5 ${
+                    post.isLiked ? 'text-rose-500 fill-rose-500' : ''
+                  }`}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenComments(post)}
+                aria-label="Comment"
+                className="min-h-[36px] flex items-center gap-1.5 momi-text hover:opacity-80 transition"
+              >
+                <MessageCircle className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSharePost(post)}
+                aria-label="Share"
+                className="min-h-[36px] flex items-center gap-1.5 momi-text hover:opacity-80 transition"
+              >
+                <Send className="w-5 h-5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleToggleSavePost(post.id)}
+              aria-label={isSaved ? 'Remove bookmark' : 'Save post'}
+              className="min-h-[36px] flex items-center justify-center momi-text hover:opacity-80 transition"
+            >
+              <Bookmark className={`w-5 h-5 ${isSaved ? 'fill-[#d89756] text-[#d89756]' : ''}`} />
+            </button>
+          </div>
+
+          <p className="text-xs font-bold momi-text font-mono-tabular">
+            {formatCompactCount(post.likesCount)} likes
+          </p>
+          {post.caption && (
+            <p className="text-xs momi-text leading-relaxed line-clamp-2 opacity-95">
+              {post.caption}
+            </p>
+          )}
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div className="min-h-[100dvh] w-full momi-shell pb-24">
+      {/* Top Bar (Maroon Header) */}
+      <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b px-3 sm:px-4 py-2.5">
+        <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={handleBrandLogoTap}
+            className="flex items-center gap-2.5 text-left min-w-0"
+          >
+            <MomiLogo size={34} />
+            <div className="min-w-0 leading-none">
+              <span className="font-display text-lg font-bold tracking-tight momi-gold block truncate">
+                MomiCore.
+              </span>
+              <span className="text-[9px] tracking-[0.26em] uppercase momi-muted block mt-0.5">
+                BE FIRST.
+              </span>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(v => !v)}
+              aria-label="Search MomiCore"
+              className="mc-btn-raised w-9 h-9 rounded-full flex items-center justify-center"
+            >
+              <Search className="w-4 h-4 momi-gold" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenJanuary13}
+              className="mc-btn-copper h-9 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Jan 13</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onCycleTheme}
+              aria-label={`Theme mode: ${formatThemeModeLabel(themeMode)}`}
+              className="mc-btn-raised h-9 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
+            >
+              <SunMoon className="w-3.5 h-3.5 momi-gold" />
+              <span className="hidden xs:inline">{formatThemeModeLabel(themeMode)}</span>
+            </button>
+
+            {!currentUser && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="mc-btn-raised h-9 px-2.5 rounded-full text-[11px] font-bold momi-gold whitespace-nowrap"
+              >
+                Sign In
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Optional Quick Search Input */}
+        {searchOpen && (
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              onOpenExplore(searchQuery.trim());
+            }}
+            className="max-w-lg mx-auto mt-2.5 flex items-center gap-2"
+          >
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search Studios, posts, Shorts..."
+              className="flex-1 min-h-[38px] rounded-xl momi-input px-3.5 text-xs"
+            />
+            <button
+              type="submit"
+              className="mc-btn-copper min-h-[38px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap"
+            >
+              Explore
+            </button>
+          </form>
+        )}
+      </header>
+
+      {/* Celebratory Checkmark on Post Success */}
+      {showSuccessOverlay && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center"
+        >
+          <div className="w-20 h-20 rounded-full bg-emerald-600/95 border-2 border-emerald-200/80 shadow-2xl flex items-center justify-center animate-heart-pop">
+            <CheckCircle2 className="w-11 h-11 text-white" />
+          </div>
+        </div>
+      )}
+
+      {/* Toast */}
+      {toastMsg && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#1b080d]/95 border border-[#d89756]/60 text-[#fbf4e8] text-xs font-semibold shadow-xl">
+          {toastMsg}
+        </div>
+      )}
+
+      <main className="max-w-lg mx-auto px-3 sm:px-4 pt-3 space-y-4">
+        {/* 1. Stories Row ONLY at Top */}
+        <section aria-label="Stories" className="flex items-start gap-3 overflow-x-auto no-scrollbar py-1">
+          {/* Your Story */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!currentUser) {
+                onOpenAuth();
+                return;
+              }
+              setCreateFormat('short');
+              setIsCreateOpen(true);
+            }}
+            className="flex flex-col items-center gap-1.5 shrink-0 w-16"
+          >
+            <div className="relative w-14 h-14 rounded-full p-0.5 border-2 border-[#d89756]/75 bg-black/30">
+              <img
+                src={sanitizeMediaSrc(
+                  currentUser?.avatar,
+                  '/media/posters/poster_cinema_horizon.jpg'
+                )}
+                alt="Your Story"
+                className="w-full h-full rounded-full object-cover"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full mc-btn-copper flex items-center justify-center">
+                <Plus className="w-3 h-3 stroke-[2.8]" />
+              </span>
+            </div>
+            <span className="text-[11px] font-medium momi-text truncate w-full text-center">
+              Your Story
+            </span>
+          </button>
+
+          {CURATED_STORIES.map(story => (
+            <button
+              key={story.id}
+              type="button"
+              onClick={() => setActiveStory(story)}
+              className="flex flex-col items-center gap-1.5 shrink-0 w-16"
+            >
+              <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63]">
+                <img
+                  src={story.avatar}
+                  alt={story.studioName}
+                  className="w-full h-full rounded-full object-cover border-2 border-[#160c11]"
+                />
+              </div>
+              <span className="text-[11px] font-medium momi-text truncate w-full text-center">
+                {story.studioName}
+              </span>
+            </button>
+          ))}
+        </section>
+
+        {/* 2. First Landscape Post (16:9 Only) */}
+        {loadingFeed && landscapePosts.length === 0 ? (
+          <div className="py-12 flex items-center justify-center gap-2 text-xs momi-muted">
+            <Loader2 className="w-5 h-5 animate-spin momi-gold" />
+            <span>Loading MomiCore Feed...</span>
+          </div>
+        ) : (
+          landscapePosts.slice(0, 2).map(post => renderLandscapeCard(post))
+        )}
+
+        {/* 3. Suggested Studios Carousel (Inside Home) */}
+        <section aria-label="Suggested Studios" className="space-y-2.5 pt-1">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm sm:text-base font-bold momi-text">
+              Suggested Studios
+            </h2>
+            <button
+              type="button"
+              onClick={() => onOpenExplore()}
+              className="text-xs font-semibold momi-gold flex items-center gap-0.5 hover:underline"
+            >
+              <span>See All</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            {suggestedStudios.map(studio => {
+              const isFollowing = Boolean(followedStudios[studio.id]);
+              return (
+                <div
+                  key={studio.id}
+                  className="momi-card w-[132px] shrink-0 rounded-2xl p-3 flex flex-col items-center text-center justify-between gap-2.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenExplore(studio.name)}
+                    className="flex flex-col items-center gap-1.5 min-w-0 w-full"
+                  >
+                    <img
+                      src={studio.avatar}
+                      alt={studio.name}
+                      className="w-12 h-12 rounded-full object-cover border border-[#d89756]/75"
+                    />
+                    <div className="flex items-center justify-center gap-1 max-w-full">
+                      <span className="text-xs font-bold momi-text truncate">
+                        {studio.name}
+                      </span>
+                      <VerifiedBadge isVerified={studio.isVerified} mode="icon" />
+                    </div>
+                    <p className="text-[10px] momi-muted truncate w-full">
+                      {studio.category} · {studio.followersLabel}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFollowStudio(studio.id, studio.name)}
+                    className={`w-full min-h-[32px] py-1 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                      isFollowing ? 'mc-btn-raised momi-gold' : 'mc-btn-copper'
+                    }`}
+                  >
+                    {isFollowing ? 'Following' : 'Follow'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 4. Shorts Shelf 2x2 Separate */}
+        <section aria-label="Shorts Shelf" className="space-y-2.5 pt-1">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm sm:text-base font-bold momi-text flex items-center gap-1.5">
+              <Film className="w-4 h-4 momi-gold" />
+              <span>Shorts</span>
+            </h2>
+            <button
+              type="button"
+              onClick={onOpenShorts}
+              className="text-xs font-semibold momi-gold hover:underline"
+            >
+              See All
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {shortsShelf.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={onOpenShorts}
+                className="relative aspect-[4/3] rounded-2xl overflow-hidden border border-[#d89756]/35 bg-black text-left group"
+              >
+                <img
+                  src={sanitizeMediaSrc(item.thumbUrl, '/media/posters/poster_academy_studio.jpg')}
+                  alt={item.title}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
+                <span className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/65 border border-white/20 flex items-center justify-center text-white">
+                  <Play className="w-3 h-3 fill-white ml-0.5" />
+                </span>
+                <div className="absolute bottom-2 left-2.5 right-2.5">
+                  <p className="text-[11px] font-bold text-white flex items-center gap-1 font-mono-tabular">
+                    <Play className="w-2.5 h-2.5 fill-white" />
+                    <span>{item.viewsLabel}</span>
+                  </p>
+                  <p className="text-xs font-semibold text-white/95 truncate">{item.title}</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Remaining Landscape Posts (if any uploaded by creators) */}
+        {landscapePosts.length > 2 && (
+          <div className="space-y-4 pt-1">
+            {landscapePosts.slice(2).map(post => renderLandscapeCard(post))}
+          </div>
+        )}
+      </main>
+
+      {/* Story Viewer Modal */}
+      {activeStory && (
+        <div
+          onClick={() => setActiveStory(null)}
+          className="fixed inset-0 z-50 bg-black/92 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="relative w-full max-w-sm aspect-[9/16] rounded-3xl overflow-hidden border border-[#d89756]/55 bg-black shadow-2xl"
+          >
+            <img
+              src={activeStory.mediaUrl}
+              alt={activeStory.studioName}
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-x-0 top-0 p-4 bg-gradient-to-b from-black/80 to-transparent flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={activeStory.avatar}
+                  alt={activeStory.studioName}
+                  className="w-9 h-9 rounded-full object-cover border border-[#d89756]"
+                />
+                <div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-xs font-bold text-white">{activeStory.studioName}</span>
+                    <VerifiedBadge isVerified={activeStory.isVerified} mode="icon" />
+                  </div>
+                  <span className="text-[10px] text-[#eab97c]">@{activeStory.username}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveStory(null)}
+                aria-label="Close story"
+                className="w-9 h-9 rounded-full bg-black/60 border border-white/20 text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="absolute inset-x-0 bottom-0 p-5 bg-gradient-to-t from-black/90 to-transparent">
+              <p className="text-sm text-white font-medium">{activeStory.caption}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Comments Drawer Modal */}
+      {commentPost && (
+        <div
+          onClick={() => setCommentPost(null)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-md momi-modal rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[80dvh] flex flex-col"
+          >
+            <div className="flex items-center justify-between border-b momi-border pb-3">
+              <div>
+                <h3 className="font-display text-sm font-bold momi-text">Comments</h3>
+                <p className="text-[11px] momi-muted truncate">{commentPost.studioName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCommentPost(null)}
+                aria-label="Close comments"
+                className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-3 py-1">
+              {commentsList.map(c => (
+                <div key={c.id} className="momi-surface rounded-xl p-3 text-xs space-y-1">
+                  <span className="font-bold momi-gold">@{c.author}</span>
+                  <p className="momi-text">{c.text}</p>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleAddComment} className="flex items-center gap-2 pt-2 border-t momi-border">
+              <input
+                type="text"
+                value={commentInput}
+                onChange={e => setCommentInput(e.target.value)}
+                placeholder="Write a comment..."
+                className="flex-1 min-h-[42px] rounded-xl momi-input px-3.5 text-xs"
+              />
+              <button
+                type="submit"
+                className="mc-btn-copper min-h-[42px] px-4 rounded-xl text-xs font-bold whitespace-nowrap"
+              >
+                Post
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create Post / Short Modal */}
+      {isCreateOpen && (
+        <div
+          onClick={() => {
+            resetCreateForm();
+            setIsCreateOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-md max-h-[94dvh] overflow-y-auto momi-modal rounded-t-3xl sm:rounded-3xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-display text-lg font-bold momi-gold">Create Studio Post</h2>
+                <p className="text-xs momi-muted">Keep 9:16 Shorts and 16:9 Landscape separate</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  resetCreateForm();
+                  setIsCreateOpen(false);
+                }}
+                aria-label="Close create dialog"
+                className="w-9 h-9 rounded-full momi-btn-secondary flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setCreateFormat('landscape')}
+                className={`min-h-[38px] rounded-xl text-xs font-bold ${
+                  createFormat === 'landscape' ? 'mc-btn-copper' : 'mc-btn-raised'
+                }`}
+              >
+                Landscape (16:9)
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateFormat('short')}
+                className={`min-h-[38px] rounded-xl text-xs font-bold ${
+                  createFormat === 'short' ? 'mc-btn-copper' : 'mc-btn-raised'
+                }`}
+              >
+                Short (9:16)
+              </button>
+            </div>
+
+            {uploadError && (
+              <div className="p-3 rounded-xl bg-rose-950/85 border border-rose-400/50 text-rose-100 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                <span>{uploadError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitCreate} className="space-y-3.5">
+              <div
+                className={`relative w-full ${
+                  createFormat === 'landscape' ? 'aspect-video' : 'aspect-[4/5] max-h-[280px]'
+                } rounded-2xl overflow-hidden bg-black/75 border border-[#d89756]/45 flex items-center justify-center`}
+              >
+                {previewUrl && mediaType ? (
+                  mediaType === 'video' ? (
+                    <video
+                      src={previewUrl}
+                      muted
+                      playsInline
+                      controls
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <img src={previewUrl} alt="Preview" className="w-full h-full object-cover" />
+                  )
+                ) : (
+                  <label className="absolute inset-0 cursor-pointer flex flex-col items-center justify-center gap-2 text-center p-4">
+                    <input
+                      type="file"
+                      accept="image/*,video/*"
+                      onChange={handlePickMedia}
+                      className="hidden"
+                    />
+                    <UploadCloud className="w-8 h-8 momi-gold" />
+                    <span className="text-xs font-semibold momi-text">
+                      Tap to preview photo or video
+                    </span>
+                  </label>
+                )}
+              </div>
+
+              <label className="block cursor-pointer">
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  onChange={handlePickMedia}
+                  className="hidden"
+                />
+                <div className="w-full min-h-[44px] rounded-xl mc-btn-raised px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-bold">
+                  <UploadCloud className="w-4 h-4 momi-gold" />
+                  <span>{selectedFile ? 'Choose Different Photo / Video' : 'Choose Photo / Video'}</span>
+                </div>
+              </label>
+
+              <textarea
+                rows={3}
+                required
+                value={caption}
+                onChange={e => setCaption(e.target.value)}
+                placeholder="Write a caption for your Studio..."
+                className="w-full rounded-xl momi-input px-4 py-3 text-sm resize-none"
+              />
+
+              <button
+                type="submit"
+                disabled={uploading || !selectedFile}
+                className="w-full min-h-[48px] rounded-full mc-btn-copper text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-45"
+              >
+                {uploading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Publishing...</span>
+                  </>
+                ) : (
+                  <span>
+                    {createFormat === 'landscape' ? 'Post Landscape Video' : 'Post Short'}
+                  </span>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

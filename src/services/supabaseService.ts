@@ -93,7 +93,7 @@ function saveLocalProfileBanner(userId: string, bannerUrl?: string): void {
   }
 }
 
-const DEFAULT_MC_AVATAR = '/assets/aistudio/momiroot_custom_logo.jpg';
+const DEFAULT_MC_AVATAR = '/media/posters/poster_cinema_horizon.jpg';
 
 function getLocalProfileAvatar(userId?: string): string | undefined {
   if (!userId || typeof window === 'undefined') return undefined;
@@ -159,6 +159,7 @@ function mapProfile(row: any, emailOrIndex?: string | number): User {
     isAdmin,
     isOwner,
     isVerified,
+    isConfirmed: Boolean(row.is_confirmed),
     badgeTitle,
     isBanned: Boolean(row.is_banned),
     coins,
@@ -175,7 +176,7 @@ function mapNote(row: any, interaction?: { is_liked?: boolean; is_saved?: boolea
     author: {
       name: row.author_name,
       username: row.author_username,
-      avatar: row.author_avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+      avatar: row.author_avatar || '/media/posters/poster_cinema_horizon.jpg',
     },
     title: row.title,
     content: row.content,
@@ -198,7 +199,7 @@ function mapChannel(row: any, isSubscribed?: boolean): Channel {
     handle: row.handle,
     name: row.name,
     description: row.description || '',
-    avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+    avatar: row.avatar || '/media/posters/poster_cinema_horizon.jpg',
     bannerUrl: row.banner_url || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
     subscribersCount: Number(row.subscribers_count ?? 0),
     isSubscribed: Boolean(isSubscribed),
@@ -215,7 +216,7 @@ function mapLongVideo(row: any): LongVideo {
     author: {
       name: row.author_name,
       username: row.author_username,
-      avatar: row.author_avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+      avatar: row.author_avatar || '/media/posters/poster_cinema_horizon.jpg',
     },
     title: row.title,
     description: row.description || '',
@@ -401,7 +402,7 @@ export const supabaseService = {
         id: authUser.id,
         username: fallbackUsername,
         name: fallbackName,
-        avatar: authUser.user_metadata?.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+        avatar: authUser.user_metadata?.avatar || '/media/posters/poster_cinema_horizon.jpg',
         is_admin: isOwner,
         is_verified: isOwner,
         coins: isOwner ? 999999999 : 1000,
@@ -445,7 +446,7 @@ export const supabaseService = {
       email,
       username: fallbackUsername,
       name: fallbackName,
-      avatar: authUser.user_metadata?.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+      avatar: authUser.user_metadata?.avatar || '/media/posters/poster_cinema_horizon.jpg',
       bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Creator ✨',
       isAdmin: isOwner || Boolean(authUser.user_metadata?.is_admin),
       isOwner,
@@ -472,7 +473,7 @@ export const supabaseService = {
         email: cleanEmail,
         username: cleanUsername,
         name: name.trim() || cleanUsername,
-        avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
+        avatar: '/media/posters/poster_cinema_horizon.jpg',
         bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨',
         isAdmin: isOwner,
         isOwner,
@@ -540,7 +541,7 @@ export const supabaseService = {
         email: cleanEmail,
         username: cleanUsername,
         name: name.trim() || cleanUsername,
-        avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
+        avatar: '/media/posters/poster_cinema_horizon.jpg',
         bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨',
         isAdmin: isOwner,
         isOwner,
@@ -558,7 +559,7 @@ export const supabaseService = {
             id: authUserId,
             username: cleanUsername,
             name: name.trim() || cleanUsername,
-            avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
+            avatar: '/media/posters/poster_cinema_horizon.jpg',
             is_admin: isOwner,
             is_verified: isOwner,
             coins: isOwner ? 999999999 : 1000,
@@ -702,7 +703,7 @@ export const supabaseService = {
         email: cleanEmail,
         username: emailPrefix,
         name: emailPrefix,
-        avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
+        avatar: '/media/posters/poster_cinema_horizon.jpg',
         bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨',
         isAdmin: isOwner,
         isOwner,
@@ -731,7 +732,7 @@ export const supabaseService = {
         email: cleanEmail,
         username: emailPrefix,
         name: emailPrefix,
-        avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
+        avatar: '/media/posters/poster_cinema_horizon.jpg',
         bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨',
         isAdmin: isOwner,
         isOwner,
@@ -752,7 +753,7 @@ export const supabaseService = {
         email: cleanEmail,
         username: emailPrefix,
         name: emailPrefix,
-        avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
+        avatar: '/media/posters/poster_cinema_horizon.jpg',
         bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨',
         isAdmin: isOwner,
         isOwner,
@@ -804,7 +805,7 @@ export const supabaseService = {
       id: 'updated_user',
       username: 'member',
       name: 'MomiCore Member',
-      avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
+      avatar: '/media/posters/poster_cinema_horizon.jpg',
       bio: 'Exploring MomiCore ✨',
       isAdmin: false,
       isVerified: false,
@@ -1033,7 +1034,7 @@ export const supabaseService = {
           id: row.id,
           username: row.username,
           name: row.name,
-          avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+          avatar: row.avatar || '/media/posters/poster_cinema_horizon.jpg',
           isVerified: Boolean(row.is_verified || row.is_admin),
           isAdmin: Boolean(row.is_admin),
           badgeTitle: row.badge_title || (row.is_admin ? 'Platform Master' : 'Verified Creator'),
@@ -1056,7 +1057,7 @@ export const supabaseService = {
       id: row.id,
       username: row.username,
       name: row.name,
-      avatar: row.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+      avatar: row.avatar || '/media/posters/poster_cinema_horizon.jpg',
       isVerified: Boolean(row.is_verified ?? true),
       isAdmin: Boolean(row.is_admin ?? false),
       badgeTitle: row.badge_title || 'Verified Creator',
@@ -1116,8 +1117,7 @@ export const supabaseService = {
 
   // ---------------- NOTES & INTERACTIONS ----------------
   async getNotes(): Promise<Note[]> {
-    const localNotes = getLocalNotes();
-    if (!isSupabaseConfigured) return localNotes;
+    if (!isSupabaseConfigured) return [];
 
     const { data: authData } = await supabase.auth.getUser();
     const [notesRes, interRes] = await Promise.all([
@@ -1126,8 +1126,7 @@ export const supabaseService = {
     ]);
 
     if (notesRes.error) {
-      console.warn('Supabase notes table missing or error, using local notes:', notesRes.error.message);
-      return localNotes;
+      throw new Error(notesRes.error.message || 'Could not fetch posts from Supabase.');
     }
 
     const interMap = new Map<string, { is_liked: boolean; is_saved: boolean }>();
@@ -1135,13 +1134,7 @@ export const supabaseService = {
       interMap.set(row.note_id, { is_liked: row.is_liked, is_saved: row.is_saved });
     }
 
-    const remoteNotes = (notesRes.data || []).map(row => mapNote(row, interMap.get(row.id)));
-    
-    // Merge local and remote
-    const allMap = new Map<string, Note>();
-    for (const n of localNotes) allMap.set(n.id, n);
-    for (const n of remoteNotes) allMap.set(n.id, n);
-    return Array.from(allMap.values()).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return (notesRes.data || []).map(row => mapNote(row, interMap.get(row.id)));
   },
 
   async createNote(noteData: {
@@ -1154,7 +1147,7 @@ export const supabaseService = {
     tags: string[];
   }): Promise<Note> {
     if (!isSupabaseConfigured) {
-      return synthesizeLocalNote(noteData);
+      throw new Error('Supabase is not configured.');
     }
 
     const { data, error } = await supabase
@@ -1174,8 +1167,7 @@ export const supabaseService = {
       .single();
 
     if (error) {
-      console.warn('Supabase notes table missing or error, using local note fallback:', error.message);
-      return synthesizeLocalNote(noteData);
+      throw new Error(error.message || 'Could not save post to Supabase.');
     }
     return mapNote(data);
   },
@@ -1270,7 +1262,7 @@ export const supabaseService = {
       noteId: row.note_id,
       userId: row.user_id,
       name: row.author_name,
-      avatar: row.author_avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+      avatar: row.author_avatar || '/media/posters/poster_cinema_horizon.jpg',
       text: row.text,
       createdAt: row.created_at,
     }));
@@ -1287,7 +1279,7 @@ export const supabaseService = {
       noteId: data.note_id,
       userId: data.user_id,
       name: data.author_name,
-      avatar: data.author_avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+      avatar: data.author_avatar || '/media/posters/poster_cinema_horizon.jpg',
       text: data.text,
       createdAt: data.created_at,
     };
@@ -1653,7 +1645,7 @@ export const supabaseService = {
       text: row.text,
       createdAt: row.created_at,
       senderName: row.sender_name,
-      senderAvatar: row.sender_avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
+      senderAvatar: row.sender_avatar || '/media/posters/poster_cinema_horizon.jpg',
     }));
   },
 

@@ -915,10 +915,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                   />
                   <input
                     type="password"
-                    minLength={newUserPassword ? 8 : undefined}
+                    required={Boolean(newUserEmail.trim())}
+                    minLength={newUserPassword ? 6 : undefined}
                     value={newUserPassword}
                     onChange={e => setNewUserPassword(e.target.value)}
-                    placeholder="Password (optional, 8+ chars)"
+                    placeholder="Password (6+ chars, req w/ email)"
                     className="momi-input rounded-xl px-3 py-2 text-xs"
                   />
                 </div>

@@ -70,8 +70,8 @@ export default defineConfig(({ mode }) => {
           id: '/',
           name: 'MomiCore',
           short_name: 'MomiCore',
-          description: 'MomiCore — Create · Broadcast · Connect. Social notes, channels & long videos.',
-          theme_color: '#FF2442',
+          description: 'MomiCore — Create · Broadcast · Connect. Studios, 9:16 Shorts & Landscape films.',
+          theme_color: '#4b091a',
           background_color: '#000000',
           display: 'standalone',
           start_url: '/',
@@ -96,7 +96,7 @@ export default defineConfig(({ mode }) => {
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." still resolve in production builds & Capacitor APK/AAB.
+      // "/src/assets/images/..." still resolve in production web builds.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',

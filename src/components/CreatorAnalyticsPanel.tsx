@@ -133,8 +133,7 @@ interface CreatorAnalyticsReport {
 type SortKey = 'views' | 'uniqueReach' | 'opens' | 'saves' | 'engagements' | 'engagementRate';
 type TimeframeOption = '7' | '14' | '30' | 'all';
 
-const MC_FALLBACK_IMG =
-  '/assets/aistudio/Meta_AI_932420184_2105717323451916_8593487535929690423_n_20261206_021407_87dfc2b2.webp';
+const MC_FALLBACK_IMG = '/media/posters/poster_cinema_horizon.jpg';
 
 const EVENT_LABEL_MAP: Record<RecentActivityRow['eventType'], string> = {
   impression: 'Post Impression',

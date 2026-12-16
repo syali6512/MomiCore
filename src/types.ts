@@ -9,6 +9,7 @@ export interface User {
   isAdmin: boolean;
   isOwner?: boolean;
   isVerified: boolean;
+  isConfirmed?: boolean;
   badgeTitle?: string;
   isBanned: boolean;
   coins: number;

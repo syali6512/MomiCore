@@ -5,9 +5,14 @@ import { supabaseService, isOwnerEmail } from '../services/supabaseService';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { VerifiedBadge } from './VerifiedBadge';
+import { MomiLogo } from './MomiLogo';
 import {
   ArrowLeft,
+  Bookmark,
   Heart,
+  MessageCircle,
+  Search,
+  Share2,
   Volume2,
   VolumeX,
   Plus,
@@ -25,6 +30,7 @@ import {
   AlertCircle,
   User as UserIcon,
   Clock,
+  Video as VideoIcon,
 } from 'lucide-react';
 
 export interface ShortsProfile {
@@ -323,6 +329,29 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const [likeAnimKeys, setLikeAnimKeys] = useState<Record<string, number>>({});
   const [heartBursts, setHeartBursts] = useState<Array<{ key: number; shortId: string; x: number; y: number }>>([]);
   const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [showUploadSuccessAnim, setShowUploadSuccessAnim] = useState(false);
+  const [savedIds, setSavedIds] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = window.localStorage.getItem('momicore_saved_shorts');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [followedCreators, setFollowedCreators] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = window.localStorage.getItem('momicore_followed_studios');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [commentItem, setCommentItem] = useState<ShortItem | null>(null);
+  const [commentList, setCommentList] = useState<Array<{ id: string; author: string; text: string }>>([]);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchFilter, setSearchFilter] = useState('');
 
   // Upload state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -375,16 +404,95 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   }, []);
 
   const loadShortsFeed = useCallback(async () => {
+    setFeedError(null);
+    if (!isSupabaseConfigured) {
+      setShorts([]);
+      setFeedError('Supabase is not configured. Configure VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
+      setLoadingFeed(false);
+      return;
+    }
+
     try {
-      const res = await fetch(`/api/shorts?viewerId=${encodeURIComponent(visitorIdRef.current)}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data?.shorts)) {
-          setShorts(data.shorts);
-        }
+      const [postsRes, profilesRes, likesRes] = await Promise.all([
+        supabase
+          .from('posts')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('profiles')
+          .select('id, username, name, avatar, banner_url, bio, is_verified'),
+        supabase
+          .from('post_likes')
+          .select('post_id')
+          .eq('visitor_key', visitorIdRef.current),
+      ]);
+
+      if (postsRes.error) {
+        setShorts([]);
+        setFeedError(postsRes.error.message || 'Could not load posts from Supabase.');
+        return;
       }
-    } catch {
-      // Keep existing state on network issue
+
+      const profileById = new Map<string, any>();
+      for (const prof of profilesRes.data || []) {
+        if (prof?.id) profileById.set(String(prof.id), prof);
+      }
+
+      const likedSet = new Set<string>(
+        !likesRes.error && Array.isArray(likesRes.data)
+          ? likesRes.data.map((row: any) => String(row.post_id))
+          : []
+      );
+
+      const mapped: ShortItem[] = (postsRes.data || [])
+        .filter((row: any) => {
+          const dur = Number(row.duration_seconds || 0);
+          const cat = String(row.category || '').toLowerCase();
+          return dur < 120 && !cat.startsWith('landscape');
+        })
+        .map((row: any) => {
+          const uid = String(row.user_id || '');
+          const prof = profileById.get(uid);
+          const authorName = prof?.name || row.author_name || 'MomiCore Studio';
+          const authorUsername = prof?.username || row.author_username || 'studio';
+          const authorAvatar =
+            prof?.avatar || row.author_avatar || '/media/posters/poster_cinema_horizon.jpg';
+          const authorCover =
+            prof?.banner_url || row.author_cover || '/media/posters/poster_cinema_horizon.jpg';
+          const authorBio = prof?.bio || row.author_bio || 'MomiCore Studio';
+          const authorVerified = Boolean(prof?.is_verified ?? row.author_is_verified);
+
+          return {
+            id: String(row.id),
+            userId: uid,
+            profileId: String(row.profile_id || uid),
+            mediaType: row.media_type === 'video' ? 'video' : 'image',
+            mediaUrl: String(row.media_url || ''),
+            thumbnailUrl: row.thumbnail_url ? String(row.thumbnail_url) : undefined,
+            caption: String(row.caption || ''),
+            category: String(row.category || 'General'),
+            durationSeconds: Number(row.duration_seconds || 0),
+            likesCount: Number(row.likes_count || 0),
+            isLiked: likedSet.has(String(row.id)),
+            createdAt: String(row.created_at || new Date().toISOString()),
+            author: {
+              id: uid,
+              userId: uid,
+              username: authorUsername,
+              name: authorName,
+              avatar: authorAvatar,
+              coverUrl: authorCover,
+              category: String(row.category || 'General'),
+              bio: authorBio,
+              isVerified: authorVerified,
+            },
+          };
+        });
+
+      setShorts(mapped);
+    } catch (err: any) {
+      setShorts([]);
+      setFeedError(err?.message || 'Could not load posts from Supabase.');
     } finally {
       setLoadingFeed(false);
     }
@@ -560,7 +668,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       triggerHeartPopAnimation(shortId);
     }
 
-    // Optimistic UI update at 0ms
+    // Optimistic UI update
     setShorts(prev =>
       prev.map(s => {
         if (s.id !== shortId) return s;
@@ -572,21 +680,25 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       })
     );
     try {
-      const res = await fetch(`/api/shorts/${encodeURIComponent(shortId)}/like`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ visitorId: visitorIdRef.current }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setShorts(prev =>
-          prev.map(s =>
-            s.id === shortId ? { ...s, isLiked: Boolean(data.isLiked), likesCount: Number(data.likesCount) } : s
-          )
-        );
+      if (isSupabaseConfigured) {
+        const { data, error } = await supabase.rpc('toggle_post_like', {
+          p_post_id: shortId,
+          p_visitor_key: visitorIdRef.current,
+        });
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!error && row) {
+          setShorts(prev =>
+            prev.map(s =>
+              s.id === shortId
+                ? { ...s, isLiked: Boolean(row.is_liked), likesCount: Number(row.likes_count) }
+                : s
+            )
+          );
+          return;
+        }
       }
     } catch {
-      // Keep optimistic toggle
+      // Ignore RPC failures if table/RPC not yet provisioned
     }
   };
 
@@ -694,8 +806,14 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       return;
     }
 
-    const token = await getValidAccessToken();
-    if (!token) {
+    if (!isSupabaseConfigured) {
+      setUploadError('Supabase is not configured. Configure VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
+      return;
+    }
+
+    const { data: sessionRes, error: sessionErr } = await supabase.auth.getSession();
+    const sessionUser = sessionRes?.session?.user;
+    if (sessionErr || !sessionUser) {
       setUploadError('Your login session expired. Please sign in again.');
       onRequireAuth();
       return;
@@ -707,155 +825,94 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     setUploading(true);
     setUploadProgress(0);
     try {
-      // 1. Upload to Supabase Storage bucket 'shorts' (public) with simulated progress percentage
-      setUploadProgress(20);
+      // 1. Upload media file to Supabase Storage bucket 'shorts'
+      setUploadProgress(25);
       const fileExt = selectedFile.name.split('.').pop() || (detectedMediaType === 'video' ? 'mp4' : 'jpg');
-      const fileName = `creator_${currentUser.id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${fileExt}`;
+      const fileName = `creator_${sessionUser.id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${fileExt}`;
       const filePath = `uploads/${fileName}`;
 
-      setUploadProgress(40);
-      let publicUrl = '';
-
-      if (isSupabaseConfigured) {
-        const { error: uploadErr } = await supabase.storage.from('shorts').upload(filePath, selectedFile, {
-          cacheControl: '3600',
-          upsert: true,
-          contentType: selectedFile.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
-        });
-
-        if (uploadErr) {
-          // If storage bucket upload fails, fall back to server binary upload endpoint
-          console.warn('Supabase storage direct upload failed, trying server proxy:', uploadErr.message);
-          const uploadedFallback = await uploadBinaryToShortsServer(
-            selectedFile,
-            selectedFile.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
-            token
-          );
-          publicUrl = uploadedFallback.mediaUrl;
-        } else {
-          const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
-          publicUrl = pubData?.publicUrl || '';
-        }
-      } else {
-        const uploadedFallback = await uploadBinaryToShortsServer(
-          selectedFile,
-          selectedFile.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
-          token
-        );
-        publicUrl = uploadedFallback.mediaUrl;
-      }
-
-      setUploadProgress(75);
-      if (!publicUrl) {
-        throw new Error('Could not retrieve public URL for uploaded media from Supabase storage.');
-      }
-
-      // 2. Upload thumbnail if video
-      let uploadedThumbUrl = detectedMediaType === 'image' ? publicUrl : '';
-      if (detectedMediaType === 'video' && thumbnailBlob) {
-        try {
-          const thumbName = `thumb_${currentUser.id}_${Date.now()}.jpg`;
-          const thumbPath = `uploads/${thumbName}`;
-          if (isSupabaseConfigured) {
-            const { error: thumbErr } = await supabase.storage.from('shorts').upload(thumbPath, thumbnailBlob, {
-              cacheControl: '3600',
-              upsert: true,
-              contentType: 'image/jpeg',
-            });
-            if (!thumbErr) {
-              const { data: thumbPub } = supabase.storage.from('shorts').getPublicUrl(thumbPath);
-              uploadedThumbUrl = thumbPub?.publicUrl || '';
-            }
-          }
-        } catch {
-          // Fallback to default poster
-        }
-      }
-
-      setUploadProgress(90);
-
-      // 3. Create Short or Long Video according to <120s / >=120s auto rule
-      const createRes = await fetch('/api/shorts', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          mediaType: detectedMediaType,
-          mediaUrl: publicUrl,
-          thumbnailUrl: uploadedThumbUrl || undefined,
-          durationSeconds: detectedDuration,
-          caption: caption.trim(),
-          title: titleInput.trim() || caption.trim().split('\n')[0] || selectedFile.name,
-          category: chosenCategory,
-          authorName: currentUser.name,
-          authorAvatar: currentUser.avatar,
-          authorCover: currentUser.bannerUrl,
-          authorBio: currentUser.bio,
-        }),
+      const { error: storageErr } = await supabase.storage.from('shorts').upload(filePath, selectedFile, {
+        cacheControl: '3600',
+        upsert: true,
+        contentType: selectedFile.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
       });
 
-      const created = await createRes.json().catch(() => ({}));
-      if (!createRes.ok) {
-        throw new Error(created?.error || 'Could not publish your post.');
+      if (storageErr) {
+        throw new Error(`Storage upload error: ${storageErr.message}`);
+      }
+
+      const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+      const publicUrl = pubData?.publicUrl || '';
+
+      setUploadProgress(65);
+      if (!publicUrl) {
+        throw new Error('Could not retrieve public URL from Supabase Storage bucket "shorts".');
+      }
+
+      // 2. Upload thumbnail to Supabase Storage bucket 'shorts' if video
+      let uploadedThumbUrl = detectedMediaType === 'image' ? publicUrl : '';
+      if (detectedMediaType === 'video' && thumbnailBlob) {
+        const thumbName = `thumb_${sessionUser.id}_${Date.now()}.jpg`;
+        const thumbPath = `uploads/${thumbName}`;
+        const { error: thumbErr } = await supabase.storage.from('shorts').upload(thumbPath, thumbnailBlob, {
+          cacheControl: '3600',
+          upsert: true,
+          contentType: 'image/jpeg',
+        });
+        if (!thumbErr) {
+          const { data: thumbPub } = supabase.storage.from('shorts').getPublicUrl(thumbPath);
+          uploadedThumbUrl = thumbPub?.publicUrl || '';
+        }
+      }
+
+      setUploadProgress(85);
+
+      // 3. INSERT directly into Supabase public.posts and wait for success BEFORE closing modal
+      const nowIso = new Date().toISOString();
+      const { data: insertedPost, error: insertError } = await supabase
+        .from('posts')
+        .insert({
+          user_id: sessionUser.id,
+          profile_id: sessionUser.id,
+          author_name: currentUser.name,
+          author_username: currentUser.username,
+          author_avatar: currentUser.avatar,
+          author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+          author_bio: currentUser.bio || 'MomiCore Creator',
+          author_is_verified: Boolean(currentUser.isVerified),
+          media_type: detectedMediaType,
+          media_url: publicUrl,
+          thumbnail_url: uploadedThumbUrl || (detectedMediaType === 'image' ? publicUrl : null),
+          caption: caption.trim(),
+          category: chosenCategory,
+          duration_seconds: detectedMediaType === 'image' ? 0 : detectedDuration,
+          likes_count: 0,
+          created_at: nowIso,
+        })
+        .select()
+        .single();
+
+      if (insertError) {
+        throw new Error(`Supabase insert failed: ${insertError.message}`);
+      }
+      if (!insertedPost) {
+        throw new Error('Supabase did not confirm the saved post.');
       }
 
       setUploadProgress(100);
 
-      // 4. Mirror cleanly to Supabase tables (non-blocking)
-      try {
-        if (created.destination === 'long_video') {
-          await supabaseService.createLongVideo({
-            userId: currentUser.id,
-            author: {
-              name: currentUser.name,
-              username: currentUser.username,
-              avatar: currentUser.avatar,
-            },
-            title: titleInput.trim() || caption.trim() || 'MomiCore Long Video',
-            description: `${chosenCategory} · ${caption.trim()}`,
-            videoUrl: publicUrl,
-            thumbnailUrl: uploadedThumbUrl || '/media/posters/poster_cinema_horizon.jpg',
-            duration: Math.max(120, detectedDuration),
-          });
-        } else {
-          await supabaseService.createNote({
-            userId: currentUser.id,
-            author: {
-              name: currentUser.name,
-              username: currentUser.username,
-              avatar: currentUser.avatar,
-            },
-            title: caption.trim().slice(0, 80) || `${chosenCategory} Short`,
-            content: caption.trim() || `${chosenCategory} Short`,
-            images:
-              detectedMediaType === 'image'
-                ? [publicUrl]
-                : uploadedThumbUrl
-                ? [uploadedThumbUrl]
-                : [],
-            videoUrl: detectedMediaType === 'video' ? publicUrl : undefined,
-            tags: ['short', chosenCategory],
-          });
-        }
-      } catch {
-        // Primary server persistence already succeeded
-      }
-
+      // 4. Re-fetch feed directly from Supabase (do NOT rely on local-only state)
       await loadShortsFeed();
       resetUploadForm();
       setIsUploadOpen(false);
+      setShowUploadSuccessAnim(true);
+      window.setTimeout(() => setShowUploadSuccessAnim(false), 1800);
 
-      if (created.destination === 'long_video') {
-        showToast('success', 'Uploaded to Long Videos (120s or more). View it on your Creator Profile.');
-      } else {
-        showToast('success', 'Posted to Shorts!');
-        setActiveIndex(0);
-        window.setTimeout(() => scrollToSlide(0), 120);
-      }
+      showToast('success', 'Posted to Shorts!');
+      setActiveIndex(0);
+      window.setTimeout(() => scrollToSlide(0), 120);
     } catch (err: any) {
-      setUploadError(err?.message || 'Upload failed. Please check your internet connection and try again.');
+      setUploadError(err?.message || 'Upload failed. Please try again.');
     } finally {
       setUploading(false);
       setUploadProgress(0);
@@ -866,31 +923,81 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     setProfileLoading(true);
     setProfileTab('shorts');
     try {
-      const res = await fetch(
-        `/api/shorts/profiles/${encodeURIComponent(profileId)}?viewerId=${encodeURIComponent(visitorIdRef.current)}`
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const serverProfile: ShortsProfile = data.profile;
-        if (currentUser && (currentUser.id === profileId || currentUser.id === serverProfile.userId)) {
-          const isDefaultAvatar =
-            !serverProfile.avatar || serverProfile.avatar === '/assets/aistudio/momiroot_custom_logo.jpg';
-          const isDefaultCover =
-            !serverProfile.coverUrl || serverProfile.coverUrl === '/media/posters/poster_cinema_horizon.jpg';
-          setActiveProfile({
-            ...serverProfile,
-            avatar: isDefaultAvatar && currentUser.avatar ? currentUser.avatar : serverProfile.avatar,
-            coverUrl:
-              isDefaultCover && currentUser.bannerUrl
-                ? currentUser.bannerUrl
-                : serverProfile.coverUrl,
-          });
-        } else {
-          setActiveProfile(serverProfile);
-        }
-        setProfileShorts(Array.isArray(data.shorts) ? data.shorts : []);
-        setProfileLongVideos(Array.isArray(data.longVideos) ? data.longVideos : []);
-      } else if (currentUser && (currentUser.id === profileId || currentUser.username === profileId)) {
+      if (isSupabaseConfigured) {
+        const [profRes, postsRes, longRes] = await Promise.all([
+          supabase.from('profiles').select('*').eq('id', profileId).maybeSingle(),
+          supabase
+            .from('posts')
+            .select('*')
+            .eq('user_id', profileId)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('long_videos')
+            .select('*')
+            .eq('user_id', profileId)
+            .order('created_at', { ascending: false }),
+        ]);
+
+        const profRow = profRes.data;
+        const postRows = Array.isArray(postsRes.data) ? postsRes.data : [];
+        const firstPost = postRows[0];
+        const isSelf = Boolean(currentUser && currentUser.id === profileId);
+
+        const resolvedProfile: ShortsProfile = {
+          id: profileId,
+          userId: profileId,
+          username: profRow?.username || firstPost?.author_username || (isSelf ? currentUser!.username : 'creator'),
+          name: profRow?.name || firstPost?.author_name || (isSelf ? currentUser!.name : 'MomiCore Creator'),
+          avatar:
+            profRow?.avatar ||
+            firstPost?.author_avatar ||
+            (isSelf ? currentUser!.avatar : '/media/posters/poster_cinema_horizon.jpg'),
+          coverUrl:
+            profRow?.banner_url ||
+            firstPost?.author_cover ||
+            (isSelf && currentUser!.bannerUrl ? currentUser!.bannerUrl : '/media/posters/poster_cinema_horizon.jpg'),
+          category: firstPost?.category || 'General',
+          bio: profRow?.bio || firstPost?.author_bio || (isSelf ? currentUser!.bio : 'MomiCore Creator'),
+          isVerified: Boolean(profRow?.is_verified ?? firstPost?.author_is_verified ?? (isSelf && currentUser!.isVerified)),
+        };
+
+        setActiveProfile(resolvedProfile);
+        setProfileShorts(
+          postRows.map((row: any) => ({
+            id: String(row.id),
+            userId: String(row.user_id || profileId),
+            profileId: String(row.profile_id || profileId),
+            mediaType: row.media_type === 'video' ? 'video' : 'image',
+            mediaUrl: String(row.media_url || ''),
+            thumbnailUrl: row.thumbnail_url ? String(row.thumbnail_url) : undefined,
+            caption: String(row.caption || ''),
+            category: String(row.category || 'General'),
+            durationSeconds: Number(row.duration_seconds || 0),
+            likesCount: Number(row.likes_count || 0),
+            createdAt: String(row.created_at || new Date().toISOString()),
+            author: resolvedProfile,
+          }))
+        );
+        setProfileLongVideos(
+          (Array.isArray(longRes.data) ? longRes.data : []).map((lv: any) => ({
+            id: String(lv.id),
+            userId: String(lv.user_id || profileId),
+            profileId,
+            title: String(lv.title || 'MomiCore Video'),
+            caption: String(lv.description || ''),
+            category: 'Long Video',
+            videoUrl: String(lv.video_url || ''),
+            thumbnailUrl: String(lv.thumbnail_url || '/media/posters/poster_cinema_horizon.jpg'),
+            durationSeconds: Number(lv.duration || 0),
+            likesCount: Number(lv.likes || 0),
+            createdAt: String(lv.created_at || new Date().toISOString()),
+            author: resolvedProfile,
+          }))
+        );
+        return;
+      }
+
+      if (currentUser && (currentUser.id === profileId || currentUser.username === profileId)) {
         setActiveProfile({
           id: currentUser.id,
           userId: currentUser.id,
@@ -997,6 +1104,35 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         nextCover = up.mediaUrl;
       }
 
+      // Sync directly to Supabase public.profiles so all users see updated DP, cover & bio
+      let updated: ShortsProfile = {
+        ...activeProfile,
+        name: editName.trim() || activeProfile.name,
+        category: editCategory.trim() || activeProfile.category,
+        bio: editBio.trim(),
+        avatar: nextAvatar,
+        coverUrl: nextCover,
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (currentUser.id === activeProfile.userId || currentUser.id === activeProfile.id) {
+        const synced = await supabaseService.updateProfile(currentUser.id, {
+          name: updated.name,
+          bio: updated.bio,
+          avatar: updated.avatar,
+          bannerUrl: updated.coverUrl,
+        });
+        updated = {
+          ...updated,
+          name: synced.name || updated.name,
+          bio: synced.bio ?? updated.bio,
+          avatar: synced.avatar || updated.avatar,
+          coverUrl: synced.bannerUrl || updated.coverUrl,
+        };
+        onUpdateUser?.(synced);
+      }
+
+      // Best-effort sync to optional Express store
       const res = await fetch(`/api/shorts/profiles/${encodeURIComponent(activeProfile.id)}`, {
         method: 'PATCH',
         headers: {
@@ -1004,72 +1140,28 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          name: editName.trim(),
-          category: editCategory.trim(),
-          bio: editBio.trim(),
+          name: updated.name,
+          category: updated.category,
+          bio: updated.bio,
           avatar: nextAvatar,
           coverUrl: nextCover,
         }),
-      });
-
-      const payload = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(payload?.error || 'Could not save profile updates.');
+      }).catch(() => null);
+      if (res && res.ok) {
+        const payload = await res.json().catch(() => null);
+        if (payload?.profile) {
+          updated = { ...updated, category: payload.profile.category || updated.category };
+        }
       }
 
-      const updated: ShortsProfile = payload.profile;
       setActiveProfile(updated);
-      setProfileShorts(prev =>
-        prev.map(s =>
-          s.profileId === updated.id || s.userId === updated.userId ? { ...s, author: updated } : s
-        )
-      );
-      setProfileLongVideos(prev =>
-        prev.map(v =>
-          v.profileId === updated.id || v.userId === updated.userId ? { ...v, author: updated } : v
-        )
-      );
-      setShorts(prev =>
-        prev.map(s =>
-          s.profileId === updated.id || s.userId === updated.userId ? { ...s, author: updated } : s
-        )
-      );
       if (editAvatarPreview.startsWith('blob:')) URL.revokeObjectURL(editAvatarPreview);
       if (editCoverPreview.startsWith('blob:')) URL.revokeObjectURL(editCoverPreview);
       setEditAvatarFile(null);
       setEditCoverFile(null);
       setIsEditProfileOpen(false);
       showToast('success', 'Profile DP & Cover updated!');
-      void loadShortsFeed();
-
-      // Immediately update local & Supabase User profile when editing own account
-      if (currentUser.id === updated.userId || currentUser.id === updated.id) {
-        const immediateUser: User = {
-          ...currentUser,
-          name: updated.name,
-          bio: updated.bio,
-          avatar: updated.avatar,
-          bannerUrl: updated.coverUrl,
-        };
-        supabaseService.saveLocallyStoredUser(immediateUser);
-        onUpdateUser?.(immediateUser);
-
-        try {
-          const synced = await supabaseService.updateProfile(currentUser.id, {
-            name: updated.name,
-            bio: updated.bio,
-            avatar: updated.avatar,
-            bannerUrl: updated.coverUrl,
-          });
-          onUpdateUser?.({
-            ...synced,
-            avatar: updated.avatar || synced.avatar,
-            bannerUrl: updated.coverUrl || synced.bannerUrl,
-          });
-        } catch {
-          // Primary Shorts profile store & local session already updated
-        }
-      }
+      await loadShortsFeed();
     } catch (err: any) {
       setEditError(err?.message || 'Failed to update profile.');
     } finally {
@@ -1077,42 +1169,172 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     }
   };
 
+  const handleToggleSaveShort = (shortId: string) => {
+    setSavedIds(prev => {
+      const next = { ...prev, [shortId]: !prev[shortId] };
+      try {
+        window.localStorage.setItem('momicore_saved_shorts', JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      showToast('success', next[shortId] ? 'Saved Short!' : 'Removed from Saved');
+      return next;
+    });
+  };
+
+  const handleToggleFollowCreator = (profileId: string, name: string) => {
+    setFollowedCreators(prev => {
+      const next = { ...prev, [profileId]: !prev[profileId] };
+      try {
+        window.localStorage.setItem('momicore_followed_studios', JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      showToast('success', next[profileId] ? `Following ${name}` : `Unfollowed ${name}`);
+      return next;
+    });
+  };
+
+  const handleShareShort = async (item: ShortItem) => {
+    const shareUrl = window.location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `${item.author?.name || 'MomiCore'} Short`,
+          text: item.caption || 'Watch on MomiCore Shorts',
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // Cancelled
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast('success', 'Short link copied!');
+    } catch {
+      showToast('info', 'Ready to share Short.');
+    }
+  };
+
+  const handleOpenComments = (item: ShortItem) => {
+    setCommentItem(item);
+    setCommentDraft('');
+    setCommentList([
+      { id: 'sc-1', author: 'studio.travels', text: 'Vertical 9:16 composition looks cinematic!' },
+      { id: 'sc-2', author: 'nova.studio', text: 'Clean colors and lighting.' },
+    ]);
+  };
+
+  const handleSubmitComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!commentDraft.trim()) return;
+    setCommentList(prev => [
+      ...prev,
+      {
+        id: `sc-${Date.now()}`,
+        author: currentUser?.username || 'visitor',
+        text: commentDraft.trim(),
+      },
+    ]);
+    setCommentDraft('');
+  };
+
+  const visibleShorts = searchFilter.trim()
+    ? shorts.filter(s => {
+        const q = searchFilter.trim().toLowerCase();
+        return (
+          s.caption.toLowerCase().includes(q) ||
+          s.category.toLowerCase().includes(q) ||
+          s.author?.name?.toLowerCase().includes(q) ||
+          s.author?.username?.toLowerCase().includes(q)
+        );
+      })
+    : shorts;
+
   return (
-    <div className="relative h-[calc(100dvh-3.5rem)] w-full bg-[#060408] text-white overflow-hidden select-none">
-      {/* Floating Minimal Top Bar */}
-      <div className="fixed top-0 left-0 right-0 z-30 pointer-events-none flex items-center justify-between px-3 sm:px-6 pt-3 pb-6 bg-gradient-to-b from-black/75 via-black/30 to-transparent">
-        <button
-          type="button"
-          onClick={onBackToLanding}
-          className="pointer-events-auto min-h-[44px] px-3.5 py-2 rounded-full bg-black/55 hover:bg-black/75 border border-white/15 backdrop-blur-md text-xs font-semibold text-[#f9eed4] flex items-center gap-1.5 transition"
-        >
-          <ArrowLeft className="w-4 h-4 text-[#f0cf7b]" />
-          <span>Countdown</span>
-        </button>
-
-        <div className="px-3.5 py-1.5 rounded-full bg-black/45 border border-[#d99b52]/35 backdrop-blur-md text-[11px] font-bold tracking-[0.16em] uppercase text-[#f0cf7b]">
-          MomiCore Shorts
-        </div>
-
-        <div className="pointer-events-auto flex items-center gap-2">
-          {currentUser ? (
+    <div className="relative h-[calc(100dvh-4rem)] w-full bg-[#060408] text-white overflow-hidden select-none">
+      {/* Top Bar Matching Page 3 (MC Logo + Shorts | MomiCore + Search & Create Video) */}
+      <div className="fixed top-0 left-0 right-0 z-30 pointer-events-none px-3 sm:px-6 pt-3 pb-6 bg-gradient-to-b from-[#2f0613]/85 via-black/40 to-transparent">
+        <div className="max-w-[430px] mx-auto flex items-center justify-between gap-2">
+          <div className="pointer-events-auto flex items-center gap-2 min-w-0">
             <button
               type="button"
-              onClick={() => void openProfile(currentUser.id)}
-              aria-label="Open your creator profile"
-              className="min-w-[44px] min-h-[44px] p-1 rounded-full bg-black/55 border border-[#f0cf7b]/60 backdrop-blur-md flex items-center justify-center overflow-hidden"
+              onClick={onBackToLanding}
+              aria-label="Back to Home"
+              className="flex items-center gap-2 text-left"
             >
-              <img
-                src={sanitizeMediaSrc(currentUser.avatar, '/assets/aistudio/momiroot_custom_logo.jpg')}
-                alt={currentUser.name}
-                className="w-8 h-8 rounded-full object-cover"
-              />
+              <MomiLogo size={30} />
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <span className="font-display text-base font-bold text-[#f9eed4]">Shorts</span>
+                <span className="text-white/35">|</span>
+                <span className="text-xs font-medium text-[#d2c1ab]">MomiCore</span>
+              </div>
             </button>
-          ) : (
-            <div className="w-[44px]" />
-          )}
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsSearchOpen(v => !v)}
+              aria-label="Search Shorts"
+              className="mc-btn-raised w-9 h-9 rounded-full flex items-center justify-center"
+            >
+              <Search className="w-4 h-4 text-[#eeb97a]" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleUploadButtonPress}
+              aria-label="Create Short"
+              className="mc-btn-copper h-9 px-2.5 rounded-full flex items-center gap-1 text-[11px] font-bold"
+            >
+              <VideoIcon className="w-4 h-4" />
+              <Plus className="w-3 h-3 stroke-[2.6]" />
+            </button>
+          </div>
         </div>
+
+        {isSearchOpen && (
+          <div className="pointer-events-auto max-w-[430px] mx-auto mt-2">
+            <input
+              type="search"
+              value={searchFilter}
+              onChange={e => setSearchFilter(e.target.value)}
+              placeholder="Filter vertical 9:16 Shorts..."
+              className="w-full min-h-[36px] rounded-full bg-black/75 border border-[#d89756]/55 px-4 text-xs text-white placeholder:text-[#d2c1ab]/75 focus:outline-none focus:border-[#eeb97a]"
+            />
+          </div>
+        )}
       </div>
+
+      {/* Celebratory Checkmark + Floating Hearts Animation on Post Success */}
+      {showUploadSuccessAnim && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center"
+        >
+          <div className="relative flex items-center justify-center">
+            <span className="absolute inset-0 rounded-full border-2 border-emerald-400 animate-heart-ring" />
+            <div className="w-20 h-20 rounded-full bg-emerald-600/95 border-2 border-emerald-200/80 shadow-[0_0_40px_rgba(16,185,129,0.75)] flex items-center justify-center animate-heart-pop">
+              <CheckCircle2 className="w-11 h-11 text-white" />
+            </div>
+            {[-42, -16, 18, 44].map((offsetX, i) => (
+              <div
+                key={i}
+                style={{
+                  left: `calc(50% + ${offsetX}px)`,
+                  top: '50%',
+                  animationDelay: `${i * 75}ms`,
+                }}
+                className="absolute animate-float-heart"
+              >
+                <Heart className="w-7 h-7 text-rose-500 fill-rose-500 drop-shadow-[0_4px_12px_rgba(244,63,94,0.7)]" />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Toast Notification */}
       {toastMsg && (
@@ -1156,31 +1378,50 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         </div>
       )}
 
-      {/* Full-Screen TikTok-Style Vertical Feed */}
+      {/* Full-Screen Vertical 9:16 Feed (One at a Time, Never Mix Landscape) */}
       <div
         ref={feedContainerRef}
-        className="h-[calc(100dvh-3.5rem)] w-full overflow-y-scroll snap-y snap-mandatory shorts-feed-snap no-scrollbar"
+        className="h-[calc(100dvh-4rem)] w-full overflow-y-scroll snap-y snap-mandatory shorts-feed-snap no-scrollbar"
       >
         {loadingFeed ? (
-          <div className="h-[calc(100dvh-3.5rem)] w-full flex flex-col items-center justify-center gap-3 text-[#f0cf7b]">
+          <div className="h-[calc(100dvh-4rem)] w-full flex flex-col items-center justify-center gap-3 text-[#f0cf7b]">
             <Loader2 className="w-8 h-8 animate-spin" />
             <span className="text-xs font-medium tracking-wide text-[#cbbba2]">Loading Shorts...</span>
           </div>
-        ) : shorts.length === 0 ? (
-          <div className="h-[calc(100dvh-3.5rem)] w-full flex flex-col items-center justify-center gap-4 px-6 text-center">
-            <Film className="w-10 h-10 text-[#d99b52]" />
-            <p className="text-sm text-[#e5d8c2]">No Shorts posted yet. Be the first creator to upload!</p>
+        ) : feedError ? (
+          <div className="h-[calc(100dvh-4rem)] w-full flex flex-col items-center justify-center gap-4 px-6 text-center">
+            <AlertCircle className="w-10 h-10 text-rose-400" />
+            <p className="text-sm text-rose-200 max-w-md">{feedError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setLoadingFeed(true);
+                void loadShortsFeed();
+              }}
+              className="min-h-[44px] px-6 py-2.5 rounded-full mc-btn-copper text-xs font-bold"
+            >
+              Retry Feed
+            </button>
+          </div>
+        ) : visibleShorts.length === 0 ? (
+          <div className="h-[calc(100dvh-4rem)] w-full flex flex-col items-center justify-center gap-4 px-6 text-center">
+            <Film className="w-10 h-10 text-[#d89756]" />
+            <p className="text-sm text-[#e5d8c2]">
+              {searchFilter.trim()
+                ? `No 9:16 Shorts matched "${searchFilter.trim()}".`
+                : 'No 9:16 Shorts posted yet. Be the first Studio to upload!'}
+            </p>
             <button
               type="button"
               onClick={handleUploadButtonPress}
-              className="min-h-[46px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] text-white text-xs font-bold flex items-center gap-2 shadow-lg"
+              className="min-h-[44px] px-6 py-2.5 rounded-full mc-btn-copper text-xs font-bold flex items-center gap-2"
             >
               <Plus className="w-4 h-4" />
-              <span>Upload</span>
+              <span>Upload Short</span>
             </button>
           </div>
         ) : (
-          shorts.map((item, idx) => {
+          visibleShorts.map((item, idx) => {
             const isManuallyPaused = Boolean(pausedIds[item.id]);
             const animKey = likeAnimKeys[item.id] || 0;
             const slideBursts = heartBursts.filter(b => b.shortId === item.id);
@@ -1191,8 +1432,12 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             );
             const avatarSrc = sanitizeMediaSrc(
               item.author?.avatar,
-              '/assets/aistudio/momiroot_custom_logo.jpg'
+              '/media/posters/poster_cinema_horizon.jpg'
             );
+            const isSaved = Boolean(savedIds[item.id]);
+            const creatorId = item.author?.id || item.profileId;
+            const isFollowing = Boolean(followedCreators[creatorId]);
+            const handleLabel = item.author?.username || 'momicore.studio';
 
             return (
               <div
@@ -1201,11 +1446,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                   slideRefs.current[idx] = el;
                 }}
                 data-index={idx}
-                className="h-[calc(100dvh-3.5rem)] w-full snap-start snap-always relative flex items-center justify-center bg-[#060408] will-change-transform"
+                className="h-[calc(100dvh-4rem)] w-full snap-start snap-always relative flex items-center justify-center bg-[#060408] will-change-transform"
               >
                 <div
                   onClick={e => handleMediaTap(e, item)}
-                  className="relative w-full max-w-[460px] h-full bg-black overflow-hidden md:border-x md:border-[#d99b52]/20 cursor-pointer"
+                  className="relative w-full max-w-[430px] h-full bg-black overflow-hidden md:border-x md:border-[#d89756]/30 cursor-pointer"
                 >
                   {item.mediaType === 'video' ? (
                     <>
@@ -1248,56 +1493,83 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                     </div>
                   ))}
 
-                  {/* Bottom Info Overlay: DP + Name + Category + Caption */}
+                  {/* Bottom Left Studio Overlay: DP + @handle + Verified + BADGE + Caption + Original audio */}
                   <div
                     onClick={e => e.stopPropagation()}
-                    className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/95 via-black/55 to-transparent pt-28 pb-6 pl-4 pr-20 pointer-events-none"
+                    className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/95 via-black/55 to-transparent pt-28 pb-5 pl-4 pr-20 pointer-events-none"
                   >
                     <div className="pointer-events-auto flex flex-col gap-2">
                       <button
                         type="button"
-                        onClick={() => void openProfile(item.author?.id || item.profileId)}
-                        className="min-h-[44px] flex items-center gap-3 text-left group w-fit max-w-full"
+                        onClick={() => void openProfile(creatorId)}
+                        className="min-h-[40px] flex items-center gap-2.5 text-left group w-fit max-w-full"
                       >
                         <img
                           src={avatarSrc}
-                          alt={item.author?.name || 'Creator'}
+                          alt={item.author?.name || 'Studio'}
                           referrerPolicy="no-referrer"
-                          className="w-11 h-11 rounded-full object-cover border-2 border-[#f0cf7b] shadow-lg shrink-0 group-hover:scale-105 transition"
+                          className="w-10 h-10 rounded-full object-cover border-2 border-[#d89756] shadow-lg shrink-0 group-hover:scale-105 transition"
                         />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-display font-bold text-sm text-white truncate drop-shadow">
-                              {item.author?.name || 'MomiCore Creator'}
-                            </span>
-                            <VerifiedBadge isVerified={Boolean(item.author?.isVerified)} mode="icon" />
-                          </div>
-                          <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-[#f0cf7b]">
-                            {item.category}
+                        <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-sm text-white truncate drop-shadow">
+                            @{handleLabel}
+                          </span>
+                          <VerifiedBadge isVerified={Boolean(item.author?.isVerified)} mode="icon" />
+                          <span className="px-2 py-0.5 rounded-full border border-[#d89756]/75 bg-[#2f0613]/85 text-[10px] font-bold tracking-wider uppercase text-[#eeb97a]">
+                            BADGE
                           </span>
                         </div>
                       </button>
 
                       {item.caption && (
-                        <p className="text-sm text-white/95 leading-snug line-clamp-3 drop-shadow">
+                        <p className="text-sm text-white/95 leading-snug line-clamp-2 drop-shadow">
                           {item.caption}
                         </p>
                       )}
+
+                      <p className="text-[11px] text-white/80 font-medium flex items-center gap-1.5 truncate">
+                        <span>♪ Original audio · {handleLabel}</span>
+                      </p>
                     </div>
                   </div>
 
-                  {/* Right Thumb-Zone Rail: Instantaneous Like + Mute */}
+                  {/* Right Thumb-Zone Rail (Mockup #1: Studio +, Like, Comment, Share, Save, Sound) */}
                   <div
                     onClick={e => e.stopPropagation()}
-                    className="absolute right-3 bottom-6 z-20 flex flex-col items-center gap-4"
+                    className="absolute right-2.5 bottom-5 z-20 flex flex-col items-center gap-3.5"
                   >
+                    {/* Studio Avatar + Follow (+) */}
+                    <div className="relative mb-1">
+                      <button
+                        type="button"
+                        onClick={() => void openProfile(creatorId)}
+                        aria-label="Open Studio profile"
+                        className="w-11 h-11 rounded-full overflow-hidden border-2 border-[#d89756] shadow-lg block"
+                      >
+                        <img
+                          src={avatarSrc}
+                          alt={item.author?.name || 'Studio'}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleFollowCreator(creatorId, item.author?.name || 'Studio')}
+                        aria-label={isFollowing ? 'Unfollow Studio' : 'Follow Studio'}
+                        className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full mc-btn-copper flex items-center justify-center text-[10px] font-bold"
+                      >
+                        {isFollowing ? <CheckCircle2 className="w-3 h-3" /> : <Plus className="w-3 h-3 stroke-[3]" />}
+                      </button>
+                    </div>
+
+                    {/* Like */}
                     <button
                       type="button"
                       onClick={() => void handleToggleLike(item.id)}
                       aria-label={item.isLiked ? 'Unlike' : 'Like'}
-                      className="flex flex-col items-center gap-1 group active:scale-90 transition-transform duration-100"
+                      className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform duration-100"
                     >
-                      <span className="relative w-12 h-12 flex items-center justify-center">
+                      <span className="relative w-10 h-10 flex items-center justify-center">
                         {animKey > 0 && item.isLiked && (
                           <span
                             key={`ring_${animKey}`}
@@ -1307,13 +1579,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         )}
                         <span
                           key={`btn_${animKey}`}
-                          className={`w-12 h-12 rounded-full flex items-center justify-center backdrop-blur-md border transition-colors duration-150 ${
+                          className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md border transition-colors duration-150 ${
                             item.isLiked
-                              ? 'bg-rose-600/95 border-rose-300/70 text-white shadow-[0_0_18px_rgba(244,63,94,0.45)]'
-                              : 'bg-black/55 border-white/20 text-white hover:bg-black/75'
+                              ? 'bg-rose-600/95 border-rose-300/70 text-white'
+                              : 'bg-black/55 border-white/20 text-white'
                           } ${animKey > 0 && item.isLiked ? 'animate-heart-pop' : ''}`}
                         >
-                          <Heart className={`w-6 h-6 transition-transform duration-150 ${item.isLiked ? 'fill-white scale-105' : ''}`} />
+                          <Heart className={`w-5 h-5 ${item.isLiked ? 'fill-white' : ''}`} />
                         </span>
                       </span>
                       <span className="text-[11px] font-bold font-mono-tabular text-white drop-shadow">
@@ -1321,17 +1593,66 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                       </span>
                     </button>
 
+                    {/* Comment */}
+                    <button
+                      type="button"
+                      onClick={() => handleOpenComments(item)}
+                      aria-label="Comments"
+                      className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform duration-100"
+                    >
+                      <span className="w-10 h-10 rounded-full bg-black/55 border border-white/20 backdrop-blur-md flex items-center justify-center text-white">
+                        <MessageCircle className="w-5 h-5" />
+                      </span>
+                      <span className="text-[11px] font-bold text-white/95 drop-shadow">
+                        Comment
+                      </span>
+                    </button>
+
+                    {/* Share */}
+                    <button
+                      type="button"
+                      onClick={() => void handleShareShort(item)}
+                      aria-label="Share"
+                      className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform duration-100"
+                    >
+                      <span className="w-10 h-10 rounded-full bg-black/55 border border-white/20 backdrop-blur-md flex items-center justify-center text-white">
+                        <Share2 className="w-5 h-5" />
+                      </span>
+                      <span className="text-[11px] font-bold text-white/95 drop-shadow">
+                        Share
+                      </span>
+                    </button>
+
+                    {/* Save */}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSaveShort(item.id)}
+                      aria-label={isSaved ? 'Remove saved Short' : 'Save Short'}
+                      className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform duration-100"
+                    >
+                      <span
+                        className={`w-10 h-10 rounded-full border backdrop-blur-md flex items-center justify-center ${
+                          isSaved
+                            ? 'mc-btn-copper'
+                            : 'bg-black/55 border-white/20 text-white'
+                        }`}
+                      >
+                        <Bookmark className={`w-5 h-5 ${isSaved ? 'fill-current' : ''}`} />
+                      </span>
+                      <span className="text-[11px] font-bold text-white/95 drop-shadow">
+                        {isSaved ? 'Saved' : 'Save'}
+                      </span>
+                    </button>
+
+                    {/* Mute / Sound */}
                     <button
                       type="button"
                       onClick={() => setIsMuted(prev => !prev)}
                       aria-label={isMuted ? 'Unmute video' : 'Mute video'}
-                      className="flex flex-col items-center gap-1 active:scale-90 transition-transform duration-100"
+                      className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform duration-100"
                     >
-                      <span className="w-12 h-12 rounded-full bg-black/55 hover:bg-black/75 border border-white/20 backdrop-blur-md flex items-center justify-center text-white transition-colors duration-150">
-                        {isMuted ? <VolumeX className="w-5 h-5 text-[#f0cf7b]" /> : <Volume2 className="w-5 h-5" />}
-                      </span>
-                      <span className="text-[11px] font-semibold text-white/90 drop-shadow">
-                        {isMuted ? 'Muted' : 'Sound'}
+                      <span className="w-9 h-9 rounded-full bg-black/55 border border-white/20 backdrop-blur-md flex items-center justify-center text-white">
+                        {isMuted ? <VolumeX className="w-4 h-4 text-[#eeb97a]" /> : <Volume2 className="w-4 h-4" />}
                       </span>
                     </button>
                   </div>
@@ -1341,6 +1662,59 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
           })
         )}
       </div>
+
+      {/* Comments Bottom Sheet for Shorts */}
+      {commentItem && (
+        <div
+          onClick={() => setCommentItem(null)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-md momi-modal rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[78dvh] flex flex-col"
+          >
+            <div className="flex items-center justify-between border-b momi-border pb-3">
+              <div>
+                <h3 className="font-display text-sm font-bold momi-text">Comments</h3>
+                <p className="text-[11px] momi-muted truncate">@{commentItem.author?.username}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCommentItem(null)}
+                aria-label="Close comments"
+                className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2.5">
+              {commentList.map(c => (
+                <div key={c.id} className="momi-surface rounded-xl p-3 text-xs space-y-1">
+                  <span className="font-bold momi-gold">@{c.author}</span>
+                  <p className="momi-text">{c.text}</p>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleSubmitComment} className="flex items-center gap-2 pt-2 border-t momi-border">
+              <input
+                type="text"
+                value={commentDraft}
+                onChange={e => setCommentDraft(e.target.value)}
+                placeholder="Add a comment..."
+                className="flex-1 min-h-[42px] rounded-xl momi-input px-3.5 text-xs"
+              />
+              <button
+                type="submit"
+                className="mc-btn-copper min-h-[42px] px-4 rounded-xl text-xs font-bold whitespace-nowrap"
+              >
+                Post
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ONE UPLOAD MODAL (Simple, adaptive mobile design: big preview on top, 1 file button, 1 caption box, big Post Short button at bottom) */}
       {isUploadOpen && (
@@ -1494,11 +1868,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         </div>
       )}
 
-      {/* CREATOR PROFILE OVERLAY (Tap DP -> Cover Image, DP, Name, Category, Bio, Grid of Posts + Owner Edit) */}
+      {/* CREATOR STUDIO PROFILE OVERLAY */}
       {(activeProfile || profileLoading) && (
-        <div className="fixed inset-x-0 top-0 bottom-14 z-30 bg-[#0b060a] text-[#faf5ea] overflow-y-auto">
+        <div className="fixed inset-x-0 top-0 bottom-16 z-30 bg-[#0b060a] text-[#faf5ea] overflow-y-auto">
           {profileLoading && !activeProfile ? (
-            <div className="h-[calc(100dvh-3.5rem)] flex items-center justify-center gap-2 text-[#f0cf7b]">
+            <div className="h-[calc(100dvh-4rem)] flex items-center justify-center gap-2 text-[#f0cf7b]">
               <Loader2 className="w-6 h-6 animate-spin" />
               <span className="text-xs">Loading creator profile...</span>
             </div>
@@ -1540,7 +1914,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               <div className="px-4 sm:px-6 -mt-12 relative z-10 space-y-3">
                 <div className="flex items-end justify-between gap-3">
                   <img
-                    src={sanitizeMediaSrc(activeProfile.avatar, '/assets/aistudio/momiroot_custom_logo.jpg')}
+                    src={sanitizeMediaSrc(activeProfile.avatar, '/media/posters/poster_cinema_horizon.jpg')}
                     alt={activeProfile.name}
                     referrerPolicy="no-referrer"
                     className="w-24 h-24 rounded-full object-cover border-4 border-[#0b060a] shadow-2xl bg-[#1a0a12]"
@@ -1769,7 +2143,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               <div className="flex items-center gap-4">
                 <label className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-[#f0cf7b] cursor-pointer shrink-0">
                   <img
-                    src={sanitizeMediaSrc(editAvatarPreview, '/assets/aistudio/momiroot_custom_logo.jpg')}
+                    src={sanitizeMediaSrc(editAvatarPreview, '/media/posters/poster_cinema_horizon.jpg')}
                     alt="DP preview"
                     className="w-full h-full object-cover"
                   />
@@ -1821,7 +2195,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                   rows={3}
                   value={editBio}
                   onChange={e => setEditBio(e.target.value)}
-                  placeholder="Tell viewers about your channel..."
+                  placeholder="Tell viewers about your studio..."
                   className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#e5c158]"
                 />
               </div>

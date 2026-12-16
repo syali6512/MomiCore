@@ -1420,14 +1420,15 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">
-                          Password <span className="text-[#9c8f7b]">(optional, 8+ chars)</span>
+                          Password <span className="text-[#9c8f7b]">(6+ chars, required with email)</span>
                         </label>
                         <input
                           type="password"
-                          minLength={userPassword ? 8 : undefined}
+                          required={Boolean(userEmail.trim())}
+                          minLength={userPassword ? 6 : undefined}
                           value={userPassword}
                           onChange={e => setUserPassword(e.target.value)}
-                          placeholder="Min 8 characters"
+                          placeholder="Min 6 characters"
                           className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
                         />
                       </div>

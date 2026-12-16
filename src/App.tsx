@@ -2,23 +2,45 @@ import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { User } from './types';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { initAutoUpdate, applyAppUpdate, AppUpdateInfo } from './lib/autoUpdate';
+import {
+  MomiThemeMode,
+  applyThemeMode,
+  getSavedThemeMode,
+  nextThemeMode,
+} from './lib/theme';
 import { useRealtimeVisitors } from './lib/visitorTracker';
 import { supabaseService, isOwnerEmail } from './services/supabaseService';
-import { LandingPageView } from './components/LandingPageView';
+import { MainHomeView } from './components/MainHomeView';
+import { ExploreStudiosView } from './components/ExploreStudiosView';
+import { ShortsView } from './components/ShortsView';
+import { StudioProfileView } from './components/StudioProfileView';
+import { January13Page } from './components/January13Page';
 import { OwnerDashboardView } from './components/OwnerDashboardView';
 import { AdminSlidesPage } from './components/AdminSlidesPage';
-import { ShortsView } from './components/ShortsView';
-import { BottomNavBar } from './components/BottomNavBar';
-import { SignupPage } from './components/auth/SignupPage';
+import { BottomNavBar, BottomNavTab } from './components/BottomNavBar';
+import { AuthScreen } from './components/auth/AuthScreen';
 import { VerifyPage } from './components/auth/VerifyPage';
-import { LoginPage } from './components/auth/LoginPage';
 import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { AuthModal } from './components/AuthModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
-import { Download, X as CloseIcon } from 'lucide-react';
+import { RefreshCw, X as CloseIcon } from 'lucide-react';
 
-const AdminDashboard = lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard }))
+);
+
+export type AppRoute =
+  | '/'
+  | '/explore'
+  | '/shorts'
+  | '/profile'
+  | '/signup'
+  | '/login'
+  | '/verify'
+  | '/forgot-password'
+  | '/january-13'
+  | '/admin/slides';
 
 function checkIsOwner(user: User | null): boolean {
   if (!user || user.isBanned) return false;
@@ -30,42 +52,58 @@ function checkIsOwner(user: User | null): boolean {
 }
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>(() => supabaseService.getLocallyStoredUser());
+  const [currentUser, setCurrentUser] = useState<User | null>(() =>
+    supabaseService.getLocallyStoredUser()
+  );
   const [pathname, setPathname] = useState<string>(() =>
     typeof window !== 'undefined' ? window.location.pathname : '/'
   );
-  const [ownerMode, setOwnerMode] = useState<'dashboard' | 'visitor_preview' | 'legacy_studio'>('dashboard');
+  const [themeMode, setThemeMode] = useState<MomiThemeMode>(() => getSavedThemeMode());
+  const [exploreQuery, setExploreQuery] = useState('');
+  const [ownerMode, setOwnerMode] = useState<'none' | 'dashboard' | 'legacy_studio'>('none');
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<AppUpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+
+  const [homeCreateNonce, setHomeCreateNonce] = useState(0);
   const [openUploadNonce, setOpenUploadNonce] = useState(0);
-  const [openProfileNonce, setOpenProfileNonce] = useState(0);
   const [closeProfileNonce, setCloseProfileNonce] = useState(0);
   const [shortsProfileOpen, setShortsProfileOpen] = useState(false);
 
   const isOwner = checkIsOwner(currentUser);
+
   const isAdminSlidesRoute = pathname === '/admin/slides' || pathname.startsWith('/admin/slides/');
   const isShortsRoute = pathname === '/shorts' || pathname.startsWith('/shorts/');
+  const isExploreRoute = pathname === '/explore' || pathname.startsWith('/explore/');
+  const isProfileRoute = pathname === '/profile' || pathname.startsWith('/profile/');
+  const isJanuary13Route =
+    pathname === '/january-13' ||
+    pathname.startsWith('/january-13/') ||
+    pathname === '/launch' ||
+    pathname === '/pioneer';
   const isSignupRoute = pathname === '/signup' || pathname.startsWith('/signup/');
   const isVerifyRoute = pathname === '/verify' || pathname.startsWith('/verify/');
   const isLoginRoute = pathname === '/login' || pathname.startsWith('/login/');
   const isForgotRoute = pathname === '/forgot-password' || pathname.startsWith('/forgot-password/');
   const isAuthRoute = isSignupRoute || isVerifyRoute || isLoginRoute || isForgotRoute;
-  useRealtimeVisitors(isShortsRoute ? 'shorts' : isAuthRoute ? 'auth' : isOwner || isAdminSlidesRoute ? 'admin' : 'home');
 
-  const navigateTo = useCallback(
-    (nextPath: '/' | '/shorts' | '/signup' | '/verify' | '/login' | '/forgot-password' | '/admin/slides') => {
-      if (typeof window === 'undefined') return;
-      if (window.location.pathname === nextPath) { return; }
-      if (window.location.pathname !== nextPath) {
-        window.history.pushState({}, '', nextPath);
-      }
-      setPathname(nextPath);
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    },
-    []
+  useRealtimeVisitors(
+    isShortsRoute ? 'shorts' : isAuthRoute ? 'auth' : isOwner || isAdminSlidesRoute ? 'admin' : 'home'
   );
+
+  const navigateTo = useCallback((nextPath: AppRoute) => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPathname(nextPath);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  useEffect(() => {
+    applyThemeMode(themeMode);
+  }, [themeMode]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -76,10 +114,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', 'crimson_jade');
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', '#1d050c');
-
     const params = new URLSearchParams(window.location.search);
     if (params.has('owner') || window.location.hash.includes('owner')) {
       setIsAuthOpen(true);
@@ -133,6 +167,7 @@ export default function App() {
       if (event === 'SIGNED_OUT') {
         supabaseService.clearLocallyStoredUser();
         setCurrentUser(null);
+        setOwnerMode('none');
       } else if (session?.user && !window.location.pathname.startsWith('/verify')) {
         void handleRefreshProfile();
       }
@@ -150,41 +185,49 @@ export default function App() {
     };
   }, []);
 
+  const handleCycleTheme = useCallback(() => {
+    setThemeMode(prev => nextThemeMode(prev));
+  }, []);
+
   const handleLogout = async () => {
     await supabaseService.signOut();
     setCurrentUser(null);
-    setOwnerMode('dashboard');
+    setOwnerMode('none');
   };
 
+  const activeBottomTab: BottomNavTab = isShortsRoute
+    ? shortsProfileOpen
+      ? 'profile'
+      : 'shorts'
+    : isExploreRoute
+    ? 'explore'
+    : isProfileRoute
+    ? 'profile'
+    : 'home';
+
+  const showBottomNav =
+    !isAuthRoute &&
+    !isJanuary13Route &&
+    !isAdminSlidesRoute &&
+    !(isOwner && ownerMode !== 'none');
+
   return (
-    <div className="min-h-[100dvh] flex flex-col momi-theme-root antialiased">
-      {/* Optional App Update Notification */}
+    <div className="min-h-[100dvh] flex flex-col momi-shell antialiased">
+      {/* Web App Update Notification */}
       {availableUpdate && !updateDismissed && (
-        <div className="bg-[#2a0813] border-b border-[#d99b52]/30 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 z-50">
+        <div className="bg-[#2a0813] border-b border-[#d89756]/35 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 z-50">
           <span className="text-[#f7e7c4] font-medium">
-            MomiCore v{availableUpdate.version} Update Available
+            MomiCore v{availableUpdate.version} Update Ready
           </span>
           <div className="flex items-center gap-2">
-            {availableUpdate.isWebUpdate ? (
-              <button
-                type="button"
-                onClick={() => void applyAppUpdate(availableUpdate.buildId)}
-                className="px-3 py-1 rounded-lg bg-[#d99b52] text-[#1d050c] font-bold flex items-center gap-1"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Update</span>
-              </button>
-            ) : (
-              <a
-                href={availableUpdate.downloadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-1 rounded-lg bg-[#d99b52] text-[#1d050c] font-bold flex items-center gap-1"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Update</span>
-              </a>
-            )}
+            <button
+              type="button"
+              onClick={() => void applyAppUpdate(availableUpdate.buildId)}
+              className="mc-btn-copper px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh</span>
+            </button>
             <button
               type="button"
               onClick={() => setUpdateDismissed(true)}
@@ -197,24 +240,31 @@ export default function App() {
         </div>
       )}
 
-      {/* Auth Routes OR Public /shorts Screen OR Owner / Countdown Landing Routing */}
-      {isSignupRoute ? (
-        <SignupPage onNavigate={navigateTo} />
-      ) : isVerifyRoute ? (
-        <VerifyPage onNavigate={navigateTo} />
-      ) : isLoginRoute ? (
-        <LoginPage
+      {/* 4 Core Pages + Auth / Explore / Profile / Owner Console */}
+      {isSignupRoute || isLoginRoute ? (
+        <AuthScreen
+          initialTab={isSignupRoute ? 'signup' : 'signin'}
+          themeMode={themeMode}
+          onCycleTheme={handleCycleTheme}
           onNavigate={navigateTo}
-          onLoginSuccess={user => {
+          onAuthSuccess={user => {
             setCurrentUser(user);
-            if (checkIsOwner(user)) {
-              setOwnerMode('dashboard');
-            }
             void handleRefreshProfile();
           }}
         />
+      ) : isVerifyRoute ? (
+        <VerifyPage onNavigate={navigateTo} />
       ) : isForgotRoute ? (
         <ForgotPasswordPage onNavigate={navigateTo} />
+      ) : isJanuary13Route ? (
+        <January13Page
+          currentUser={currentUser}
+          themeMode={themeMode}
+          onCycleTheme={handleCycleTheme}
+          onBackHome={() => navigateTo('/')}
+          onOpenAuth={() => navigateTo('/signup')}
+          onOpenShorts={() => navigateTo('/shorts')}
+        />
       ) : isShortsRoute ? (
         <ShortsView
           currentUser={currentUser}
@@ -225,9 +275,31 @@ export default function App() {
           }}
           onUpdateUser={updated => setCurrentUser(updated)}
           openUploadNonce={openUploadNonce}
-          openProfileNonce={openProfileNonce}
           closeProfileNonce={closeProfileNonce}
           onProfileVisibilityChange={setShortsProfileOpen}
+        />
+      ) : isExploreRoute ? (
+        <ExploreStudiosView
+          currentUser={currentUser}
+          initialQuery={exploreQuery}
+          themeMode={themeMode}
+          onCycleTheme={handleCycleTheme}
+          onOpenShorts={() => navigateTo('/shorts')}
+          onOpenJanuary13={() => navigateTo('/january-13')}
+          onOpenAuth={() => navigateTo('/signup')}
+        />
+      ) : isProfileRoute ? (
+        <StudioProfileView
+          currentUser={currentUser}
+          isOwner={isOwner}
+          themeMode={themeMode}
+          onSelectTheme={m => setThemeMode(m)}
+          onOpenAuth={() => navigateTo('/signup')}
+          onOpenShorts={() => navigateTo('/shorts')}
+          onOpenJanuary13={() => navigateTo('/january-13')}
+          onOpenOwnerDashboard={() => setOwnerMode('dashboard')}
+          onUpdateUser={updated => setCurrentUser(updated)}
+          onLogout={handleLogout}
         />
       ) : isAdminSlidesRoute ? (
         <AdminSlidesPage
@@ -239,95 +311,95 @@ export default function App() {
             navigateTo('/');
           }}
           onViewHome={() => {
-            if (isOwner) setOwnerMode('visitor_preview');
+            setOwnerMode('none');
             navigateTo('/');
           }}
         />
-      ) : isOwner ? (
-        ownerMode === 'visitor_preview' ? (
-          <LandingPageView
-            currentUser={currentUser}
-            onOpenAuth={() => setIsAuthOpen(true)}
-            onLogout={handleLogout}
-            onOpenShorts={() => navigateTo('/shorts')}
-            isOwnerPreview={true}
-            onExitOwnerPreview={() => setOwnerMode('dashboard')}
-          />
-        ) : ownerMode === 'legacy_studio' ? (
-          <div className="min-h-[100dvh] bg-[#0e0a10] text-[#f5f2eb]">
-            <div className="border-b border-[#d99b52]/25 px-4 py-3 flex items-center justify-between bg-[#1a060e]">
-              <span className="font-display font-bold text-sm text-[#f0cf7b]">
-                MomiCore Full Platform Studio
-              </span>
-              <button
-                type="button"
-                onClick={() => setOwnerMode('dashboard')}
-                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] text-white text-xs font-bold"
-              >
-                Back to Owner Upload Dashboard
-              </button>
-            </div>
-            <Suspense
-              fallback={
-                <div className="py-20 text-center text-xs text-[#cbbba2]">Loading Full Studio...</div>
-              }
+      ) : isOwner && ownerMode === 'legacy_studio' ? (
+        <div className="min-h-[100dvh] bg-[#0e0a10] text-[#f5f2eb]">
+          <div className="border-b border-[#d89756]/30 px-4 py-3 flex items-center justify-between bg-[#1a060e]">
+            <span className="font-display font-bold text-sm text-[#f0cf7b]">
+              MomiCore Full Platform Studio
+            </span>
+            <button
+              type="button"
+              onClick={() => setOwnerMode('dashboard')}
+              className="mc-btn-copper px-3.5 py-1.5 rounded-full text-xs font-bold"
             >
-              <AdminDashboard currentUser={currentUser} onRefresh={handleRefreshProfile} />
-            </Suspense>
+              Back to Owner Dashboard
+            </button>
           </div>
-        ) : (
-          <OwnerDashboardView
-            currentUser={currentUser!}
-            onPreviewVisitorPage={() => setOwnerMode('visitor_preview')}
-            onOpenAdminSlides={() => navigateTo('/admin/slides')}
-            onOpenLegacyStudio={() => setOwnerMode('legacy_studio')}
-            onLogout={handleLogout}
-          />
-        )
-      ) : (
-        <LandingPageView
-          currentUser={currentUser}
-          onOpenAuth={() => setIsAuthOpen(true)}
+          <Suspense
+            fallback={
+              <div className="py-20 text-center text-xs text-[#cbbba2]">Loading Studio...</div>
+            }
+          >
+            <AdminDashboard currentUser={currentUser} onRefresh={handleRefreshProfile} />
+          </Suspense>
+        </div>
+      ) : isOwner && ownerMode === 'dashboard' ? (
+        <OwnerDashboardView
+          currentUser={currentUser!}
+          onPreviewVisitorPage={() => setOwnerMode('none')}
+          onOpenAdminSlides={() => navigateTo('/admin/slides')}
+          onOpenLegacyStudio={() => setOwnerMode('legacy_studio')}
           onLogout={handleLogout}
+        />
+      ) : (
+        <MainHomeView
+          currentUser={currentUser}
+          isOwner={isOwner}
+          themeMode={themeMode}
+          onCycleTheme={handleCycleTheme}
+          onOpenAuth={() => navigateTo('/signup')}
           onOpenShorts={() => navigateTo('/shorts')}
+          onOpenExplore={q => {
+            setExploreQuery(q || '');
+            navigateTo('/explore');
+          }}
+          onOpenJanuary13={() => navigateTo('/january-13')}
+          onOpenProfile={() => navigateTo('/profile')}
+          onOpenOwnerDashboard={() => setOwnerMode('dashboard')}
+          openCreateNonce={homeCreateNonce}
         />
       )}
 
-      {/* Bottom 4-Icon Navigation Bar on Home & Shorts */}
-      {(isShortsRoute || (!isAuthRoute && !isAdminSlidesRoute && (!isOwner || ownerMode === 'visitor_preview'))) && (
+      {/* Fixed 5-Tab Bottom Navigation Bar */}
+      {showBottomNav && (
         <BottomNavBar
-          activeTab={
-            isShortsRoute
-              ? shortsProfileOpen
-                ? 'profile'
-                : 'shorts'
-              : 'home'
-          }
+          activeTab={activeBottomTab}
           currentUser={currentUser}
           onGoHome={() => {
             setShortsProfileOpen(false);
+            setCloseProfileNonce(n => n + 1);
             navigateTo('/');
+          }}
+          onGoExplore={() => {
+            setShortsProfileOpen(false);
+            setCloseProfileNonce(n => n + 1);
+            navigateTo('/explore');
+          }}
+          onCreate={() => {
+            if (!currentUser) {
+              navigateTo('/signup');
+              return;
+            }
+            if (isShortsRoute) {
+              setOpenUploadNonce(n => n + 1);
+            } else {
+              navigateTo('/');
+              setHomeCreateNonce(n => n + 1);
+            }
           }}
           onGoShorts={() => {
             setShortsProfileOpen(false);
             setCloseProfileNonce(n => n + 1);
             navigateTo('/shorts');
           }}
-          onUpload={() => {
-            if (!currentUser) {
-              navigateTo('/login');
-              return;
-            }
-            navigateTo('/shorts');
-            setOpenUploadNonce(n => n + 1);
-          }}
           onOpenProfile={() => {
-            if (!currentUser) {
-              navigateTo('/login');
-              return;
-            }
-            navigateTo('/shorts');
-            setOpenProfileNonce(n => n + 1);
+            setShortsProfileOpen(false);
+            setCloseProfileNonce(n => n + 1);
+            navigateTo('/profile');
           }}
         />
       )}
@@ -336,12 +408,9 @@ export default function App() {
       <AuthModal
         isOpen={isAuthOpen}
         onClose={() => setIsAuthOpen(false)}
-        allowPublicCreatorAuth={isShortsRoute}
+        allowPublicCreatorAuth={true}
         onLoginSuccess={user => {
           setCurrentUser(user);
-          if (checkIsOwner(user)) {
-            setOwnerMode('dashboard');
-          }
           void handleRefreshProfile();
         }}
       />
@@ -351,15 +420,12 @@ export default function App() {
         onSuccess={user => {
           setIsResetPasswordOpen(false);
           setCurrentUser(user);
-          if (checkIsOwner(user)) {
-            setOwnerMode('dashboard');
-          }
           void handleRefreshProfile();
           window.history.replaceState({}, document.title, window.location.pathname);
         }}
       />
 
-      {/* Automatic Mobile PWA Install Prompt */}
+      {/* Mobile PWA Install Prompt */}
       <PWAInstallPrompt />
     </div>
   );

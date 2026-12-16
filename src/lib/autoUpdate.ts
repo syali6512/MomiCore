@@ -3,7 +3,6 @@ import { registerSW } from 'virtual:pwa-register';
 declare const __APP_VERSION__: string;
 declare const __APP_VERSION_CODE__: number;
 declare const __APP_BUILD_ID__: string;
-declare const __APP_UPDATE_URL__: string;
 
 export interface AppUpdateInfo {
   version: string;
@@ -22,29 +21,6 @@ export const APP_BUILD_ID =
   typeof __APP_BUILD_ID__ !== 'undefined' ? String(__APP_BUILD_ID__) : 'dev';
 
 const RELOAD_GUARD_KEY = 'momicore_reloaded_build_id';
-
-function validateSafeUpdateUrl(raw: unknown): string {
-  if (typeof raw !== 'string') return '';
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'market:') {
-      return parsed.toString();
-    }
-  } catch {
-    // Reject malformed URLs
-  }
-  return '';
-}
-
-function isCapacitorOrigin(): boolean {
-  if (typeof window === 'undefined') return false;
-  const protocol = window.location.protocol;
-  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
-  if (cap?.isNativePlatform?.()) return true;
-  return protocol === 'capacitor:' || protocol === 'file:';
-}
 
 function hasReloadedForBuild(buildId: string): boolean {
   try {
@@ -111,7 +87,7 @@ export async function applyAppUpdate(targetBuildId?: string): Promise<void> {
 }
 
 async function fetchLiveVersionJson(): Promise<{ version?: string; versionCode?: number; buildId?: string } | null> {
-  if (typeof window === 'undefined' || import.meta.env.DEV || isCapacitorOrigin()) {
+  if (typeof window === 'undefined' || import.meta.env.DEV) {
     return null;
   }
   try {
@@ -148,7 +124,7 @@ export async function forceCheckAndApplyUpdate(): Promise<{ updated: boolean; me
         if (activateWaitingWorker(reg)) {
           await clearStaleAppCaches();
           window.location.reload();
-          return { updated: true, message: 'New service worker activated — reloading...' };
+          return { updated: true, message: 'Updating web app...' };
         }
       }
     } catch {
@@ -177,8 +153,7 @@ export function initAutoUpdate(onUpdateAvailable?: (info: AppUpdateInfo) => void
   let lastCheckAt = 0;
   let swRegistration: ServiceWorkerRegistration | undefined;
 
-  // 1. Automatic Web / PWA Service Worker updates + live /version.json check
-  if (!import.meta.env.DEV && !isCapacitorOrigin()) {
+  if (!import.meta.env.DEV) {
     let reloading = false;
     let initialBootCheckDone = false;
 
@@ -201,14 +176,17 @@ export function initAutoUpdate(onUpdateAvailable?: (info: AppUpdateInfo) => void
         }
         swRegistration.update().catch(() => {});
       } else if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.getRegistration().then(reg => {
-          if (reg) {
-            swRegistration = reg;
-            if (!activateWaitingWorker(reg)) {
-              reg.update().catch(() => {});
+        navigator.serviceWorker
+          .getRegistration()
+          .then(reg => {
+            if (reg) {
+              swRegistration = reg;
+              if (!activateWaitingWorker(reg)) {
+                reg.update().catch(() => {});
+              }
             }
-          }
-        }).catch(() => {});
+          })
+          .catch(() => {});
       }
 
       const live = await fetchLiveVersionJson();
@@ -222,7 +200,6 @@ export function initAutoUpdate(onUpdateAvailable?: (info: AppUpdateInfo) => void
         await clearStaleAppCaches();
 
         if (isInitial) {
-          // On cold PWA launch, seamlessly swap to the latest bundle immediately
           await applyAppUpdate(live.buildId);
           return;
         }
@@ -269,7 +246,6 @@ export function initAutoUpdate(onUpdateAvailable?: (info: AppUpdateInfo) => void
       });
     }
 
-    // Check immediately on boot, when returning to app, on focus/pageshow, and every 3 min
     void checkWebVersionAndWorker(true);
 
     const intervalId = window.setInterval(() => {
@@ -303,44 +279,6 @@ export function initAutoUpdate(onUpdateAvailable?: (info: AppUpdateInfo) => void
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('online', onOnline);
     });
-  }
-
-  // 2. Optional remote release manifest check (for Android APK / Play Store builds)
-  const manifestUrl = validateSafeUpdateUrl(
-    (import.meta.env.VITE_APP_UPDATE_URL as string | undefined) ||
-      (typeof __APP_UPDATE_URL__ !== 'undefined' ? __APP_UPDATE_URL__ : '')
-  );
-
-  if (manifestUrl && manifestUrl.startsWith('https://') && onUpdateAvailable) {
-    const checkRemoteManifest = async () => {
-      try {
-        const res = await fetch(manifestUrl, { cache: 'no-store' });
-        if (!res.ok) return;
-        const payload = await res.json();
-        const remoteCode = Number(payload?.versionCode ?? 0);
-        const remoteVersion = typeof payload?.version === 'string' ? payload.version.trim() : '';
-        const downloadUrl = validateSafeUpdateUrl(payload?.downloadUrl);
-
-        const isNewer =
-          (remoteCode > 0 && remoteCode > APP_BUILD_CODE) ||
-          (Boolean(remoteVersion) && remoteVersion !== APP_BUILD_VERSION && remoteCode === 0);
-
-        if (isNewer && downloadUrl) {
-          onUpdateAvailable({
-            version: remoteVersion || `1.0.${remoteCode}`,
-            versionCode: remoteCode || undefined,
-            downloadUrl,
-            notes: typeof payload?.notes === 'string' ? payload.notes.slice(0, 180) : undefined,
-          });
-        }
-      } catch {
-        // Offline or unreachable update manifest; fail silently
-      }
-    };
-
-    void checkRemoteManifest();
-    const manifestTimer = window.setInterval(checkRemoteManifest, 15 * 60_000);
-    cleanups.push(() => window.clearInterval(manifestTimer));
   }
 
   return () => {

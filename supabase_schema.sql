@@ -19,6 +19,8 @@ create table if not exists public.profiles (
   is_verified boolean not null default false,
   badge_title text,
   banner_url text,
+  email text,
+  is_confirmed boolean not null default false,
   is_banned boolean not null default false,
   coins integer not null default 0 check (coins >= 0),
   followers_count integer not null default 0,
@@ -29,6 +31,8 @@ create table if not exists public.profiles (
 
 alter table public.profiles add column if not exists badge_title text;
 alter table public.profiles add column if not exists banner_url text;
+alter table public.profiles add column if not exists email text;
+alter table public.profiles add column if not exists is_confirmed boolean not null default false;
 
 -- Security-definer helper to check admin status without RLS recursion
 create or replace function public.is_admin()
@@ -56,6 +60,7 @@ begin
     new.is_admin := old.is_admin;
     new.is_verified := old.is_verified;
     new.is_banned := old.is_banned;
+    new.is_confirmed := old.is_confirmed;
     new.coins := old.coins;
   end if;
   return new;
@@ -95,20 +100,24 @@ begin
     final_username
   );
 
-  insert into public.profiles (id, username, name, avatar, is_admin, is_verified, coins)
+  insert into public.profiles (id, email, username, name, avatar, is_admin, is_verified, is_confirmed, coins)
   values (
     new.id,
+    nullif(lower(trim(coalesce(new.email, ''))), ''),
     final_username,
     display_name,
     coalesce(nullif(new.raw_user_meta_data->>'avatar', ''), '/assets/aistudio/momiroot_custom_logo.jpg'),
     -- syali6512@gmail.com or the very first account is owner / master admin
     (lower(coalesce(new.email, '')) = 'syali6512@gmail.com' or not exists (select 1 from public.profiles)),
     (lower(coalesce(new.email, '')) = 'syali6512@gmail.com' or not exists (select 1 from public.profiles)),
+    (new.email_confirmed_at is not null or lower(coalesce(new.email, '')) = 'syali6512@gmail.com'),
     case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then 999999999 else 1000 end
   )
   on conflict (id) do update set
+    email = coalesce(excluded.email, profiles.email),
     is_admin = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_admin end,
     is_verified = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_verified end,
+    is_confirmed = case when new.email_confirmed_at is not null or lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_confirmed end,
     coins = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' and profiles.coins < 999999999 then 999999999 else profiles.coins end;
 
   return new;
@@ -134,7 +143,7 @@ create policy "Public read profiles"
 drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"
   on public.profiles for insert
-  with check (auth.uid() = id);
+  with check (auth.uid() = id or public.is_admin());
 
 drop policy if exists "Users can update own profile or admin can update any" on public.profiles;
 create policy "Users can update own profile or admin can update any"
@@ -1715,6 +1724,284 @@ create policy "Admins manage creator directory"
   on public.landing_creator_directory for all
   using (public.is_admin())
   with check (public.is_admin());
+
+-- ------------------------------------------------------------------------------
+-- 17. PUBLIC POSTS / SHORTS FEED (SINGLE SHARED SOURCE OF TRUTH IN SUPABASE)
+-- ------------------------------------------------------------------------------
+create table if not exists public.posts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  profile_id text,
+  author_name text not null default 'MomiCore Creator',
+  author_username text not null default 'creator',
+  author_avatar text not null default '/assets/aistudio/momiroot_custom_logo.jpg',
+  author_cover text default '/media/posters/poster_cinema_horizon.jpg',
+  author_bio text default 'MomiCore Creator',
+  author_is_verified boolean not null default false,
+  media_type text not null default 'image' check (media_type in ('image', 'video')),
+  media_url text not null,
+  thumbnail_url text,
+  caption text not null default '',
+  category text not null default 'General',
+  duration_seconds integer not null default 0,
+  likes_count integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_posts_created_at_desc on public.posts (created_at desc);
+create index if not exists idx_posts_user_id on public.posts (user_id);
+
+alter table public.posts enable row level security;
+
+-- Public SELECT allowed for ALL users (no user_id filter)
+drop policy if exists "Public read posts" on public.posts;
+create policy "Public read posts"
+  on public.posts for select
+  using (true);
+
+drop policy if exists "Authenticated users insert own posts" on public.posts;
+create policy "Authenticated users insert own posts"
+  on public.posts for insert
+  to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users update own posts or admin" on public.posts;
+create policy "Users update own posts or admin"
+  on public.posts for update
+  to authenticated
+  using (auth.uid() = user_id or public.is_admin())
+  with check (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Users delete own posts or admin" on public.posts;
+create policy "Users delete own posts or admin"
+  on public.posts for delete
+  to authenticated
+  using (auth.uid() = user_id or public.is_admin());
+
+-- Shared Post Likes
+create table if not exists public.post_likes (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.posts(id) on delete cascade,
+  visitor_key text not null,
+  user_id uuid references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (post_id, visitor_key)
+);
+
+alter table public.post_likes enable row level security;
+
+drop policy if exists "Public read post likes" on public.post_likes;
+create policy "Public read post likes"
+  on public.post_likes for select
+  using (true);
+
+create or replace function public.toggle_post_like(p_post_id uuid, p_visitor_key text)
+returns table (is_liked boolean, likes_count integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_key text := coalesce(nullif(trim(p_visitor_key), ''), coalesce(auth.uid()::text, 'anon'));
+  v_exists boolean;
+  v_count integer;
+begin
+  select exists (
+    select 1 from public.post_likes
+    where post_id = p_post_id and visitor_key = v_key
+  ) into v_exists;
+
+  if v_exists then
+    delete from public.post_likes
+    where post_id = p_post_id and visitor_key = v_key;
+  else
+    insert into public.post_likes (post_id, visitor_key, user_id)
+    values (p_post_id, v_key, auth.uid())
+    on conflict (post_id, visitor_key) do nothing;
+  end if;
+
+  select count(*)::integer into v_count
+  from public.post_likes
+  where post_id = p_post_id;
+
+  update public.posts
+  set likes_count = v_count
+  where id = p_post_id;
+
+  return query select (not v_exists), v_count;
+end;
+$$;
+
+grant execute on function public.toggle_post_like(uuid, text) to anon, authenticated;
+
+-- Supabase Storage bucket 'shorts' (public read, authenticated upload)
+insert into storage.buckets (id, name, public)
+values ('shorts', 'shorts', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists "Public read shorts storage" on storage.objects;
+create policy "Public read shorts storage"
+  on storage.objects for select
+  using (bucket_id = 'shorts');
+
+drop policy if exists "Authenticated upload shorts storage" on storage.objects;
+create policy "Authenticated upload shorts storage"
+  on storage.objects for insert
+  to authenticated
+  with check (bucket_id = 'shorts');
+
+drop policy if exists "Authenticated update shorts storage" on storage.objects;
+create policy "Authenticated update shorts storage"
+  on storage.objects for update
+  to authenticated
+  using (bucket_id = 'shorts')
+  with check (bucket_id = 'shorts');
+
+-- ------------------------------------------------------------------------------
+-- 18. ADMIN-CREATED USER AUTO-CONFIRMATION VIA PROFILES TABLE (NO SERVICE KEY)
+-- ------------------------------------------------------------------------------
+-- Trigger: Whenever profiles.is_confirmed is set to true, confirm auth.users immediately
+create or replace function public.sync_profile_confirmation_to_auth()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+begin
+  if new.is_confirmed = true then
+    update auth.users
+    set
+      email_confirmed_at = coalesce(email_confirmed_at, now()),
+      raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || jsonb_build_object(
+        'name', new.name,
+        'username', new.username,
+        'avatar', new.avatar,
+        'email_verified', true
+      )
+    where id = new.id;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_sync_profile_confirmation_to_auth on public.profiles;
+create trigger trg_sync_profile_confirmation_to_auth
+  after insert or update of is_confirmed on public.profiles
+  for each row execute function public.sync_profile_confirmation_to_auth();
+
+-- RPC called by logged-in Admin/Owner using ONLY SUPABASE_URL + ANON KEY + Admin JWT
+create or replace function public.admin_provision_user_profile(
+  p_user_id uuid default null,
+  p_email text default null,
+  p_username text default null,
+  p_name text default null,
+  p_avatar text default null,
+  p_bio text default null,
+  p_banner_url text default null,
+  p_is_verified boolean default false,
+  p_password text default null,
+  p_reset_password_if_exists boolean default false
+)
+returns table (id uuid, username text, is_confirmed boolean)
+language plpgsql
+security definer
+set search_path = public, auth, extensions
+as $$
+declare
+  v_email text := nullif(lower(trim(coalesce(p_email, ''))), '');
+  v_uid uuid;
+  v_base_username text;
+  v_final_username text;
+begin
+  if not public.is_admin() then
+    raise exception 'Only the platform owner or admin can provision confirmed users.';
+  end if;
+
+  if p_user_id is not null then
+    select u.id into v_uid from auth.users u where u.id = p_user_id limit 1;
+  end if;
+
+  if v_uid is null and v_email is not null then
+    select u.id into v_uid from auth.users u where lower(u.email) = v_email limit 1;
+  end if;
+
+  if v_uid is null then
+    raise exception 'User account was not found in Supabase Auth.';
+  end if;
+
+  -- Confirm auth.users and optionally sync password if account pre-existed
+  update auth.users
+  set
+    email_confirmed_at = coalesce(email_confirmed_at, now()),
+    encrypted_password = case
+      when p_reset_password_if_exists = true and nullif(coalesce(p_password, ''), '') is not null
+        then extensions.crypt(p_password, extensions.gen_salt('bf'))
+      else encrypted_password
+    end,
+    raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || jsonb_build_object(
+      'name', coalesce(nullif(trim(coalesce(p_name, '')), ''), split_part(coalesce(v_email, 'creator'), '@', 1)),
+      'username', coalesce(nullif(trim(coalesce(p_username, '')), ''), split_part(coalesce(v_email, 'creator'), '@', 1)),
+      'email_verified', true
+    )
+  where auth.users.id = v_uid;
+
+  v_base_username := regexp_replace(
+    lower(coalesce(nullif(trim(coalesce(p_username, '')), ''), split_part(coalesce(v_email, 'creator'), '@', 1))),
+    '[^a-z0-9_]',
+    '_',
+    'g'
+  );
+  if v_base_username = '' then
+    v_base_username := 'creator';
+  end if;
+  v_final_username := v_base_username;
+
+  if exists (select 1 from public.profiles pr where pr.username = v_final_username and pr.id <> v_uid) then
+    v_final_username := left(v_base_username, 34) || '_' || substr(replace(v_uid::text, '-', ''), 1, 4);
+  end if;
+
+  insert into public.profiles (
+    id,
+    email,
+    username,
+    name,
+    avatar,
+    bio,
+    banner_url,
+    is_verified,
+    is_confirmed,
+    coins
+  )
+  values (
+    v_uid,
+    v_email,
+    v_final_username,
+    coalesce(nullif(trim(coalesce(p_name, '')), ''), v_final_username),
+    coalesce(nullif(trim(coalesce(p_avatar, '')), ''), '/assets/aistudio/momiroot_custom_logo.jpg'),
+    coalesce(nullif(trim(coalesce(p_bio, '')), ''), 'MomiCore Creator ✨'),
+    nullif(trim(coalesce(p_banner_url, '')), ''),
+    coalesce(p_is_verified, false),
+    true,
+    1000
+  )
+  on conflict (id) do update set
+    email = coalesce(excluded.email, profiles.email),
+    username = excluded.username,
+    name = excluded.name,
+    avatar = excluded.avatar,
+    bio = excluded.bio,
+    banner_url = coalesce(excluded.banner_url, profiles.banner_url),
+    is_verified = excluded.is_verified,
+    is_confirmed = true;
+
+  return query
+  select pr.id, pr.username, pr.is_confirmed
+  from public.profiles pr
+  where pr.id = v_uid;
+end;
+$$;
+
+grant execute on function public.admin_provision_user_profile(uuid, text, text, text, text, text, text, boolean, text, boolean) to authenticated;
 
 -- Refresh PostgREST API schema cache immediately
 notify pgrst, 'reload schema';

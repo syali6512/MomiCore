@@ -4,7 +4,7 @@ import { AuthLayout, savePendingAuth } from './AuthLayout';
 import { AlertCircle, Loader2, Mail } from 'lucide-react';
 
 interface ForgotPasswordPageProps {
-  onNavigate: (path: '/' | '/shorts' | '/signup' | '/verify' | '/login' | '/forgot-password') => void;
+  onNavigate: (path: any) => void;
 }
 
 export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNavigate }) => {

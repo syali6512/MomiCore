@@ -133,12 +133,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <X className="w-4 h-4" />
         </button>
 
-        <div className="text-center mb-5">
-          <img
-            src="/assets/aistudio/Meta_AI_932420184_2105717323451916_8593487535929690423_n_20261206_021407_87dfc2b2.webp"
-            alt="MomiCore Logo"
-            className="w-16 h-16 rounded-2xl object-cover border border-[#e5c158]/60 shadow-xl mx-auto mb-3"
-          />
+        <div className="text-center mb-5 flex flex-col items-center">
+          <div className="mb-3">
+            <svg width="64" height="64" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="MomiCore Logo">
+              <defs>
+                <linearGradient id="am_bg" x1="20" y1="0" x2="100" y2="120" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#720f28" />
+                  <stop offset="40%" stopColor="#460818" />
+                  <stop offset="64%" stopColor="#083d2e" />
+                  <stop offset="100%" stopColor="#04251c" />
+                </linearGradient>
+                <linearGradient id="am_gold" x1="22" y1="18" x2="98" y2="100" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#fae0b5" />
+                  <stop offset="50%" stopColor="#d89756" />
+                  <stop offset="100%" stopColor="#f0bd80" />
+                </linearGradient>
+              </defs>
+              <rect x="3" y="3" width="114" height="114" rx="26" fill="url(#am_bg)" stroke="url(#am_gold)" strokeWidth="2.5" />
+              <text x="60" y="74" textAnchor="middle" fill="url(#am_gold)" fontFamily="Cinzel, Georgia, serif" fontWeight="800" fontSize="50" letterSpacing="-1.5">MC</text>
+              <path d="M18 93 C40 79, 58 84, 72 91 C84 97, 94 97, 103 88 C92 94, 81 92, 68 85 C53 77, 36 77, 18 93 Z" fill="url(#am_gold)" />
+            </svg>
+          </div>
           <h2 className="font-display text-2xl font-bold tracking-wide text-[#f9eed4]">
             {activeMode === 'forgot'
               ? 'Reset Password'

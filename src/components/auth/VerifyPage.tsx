@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 
 interface VerifyPageProps {
-  onNavigate: (path: '/' | '/shorts' | '/signup' | '/verify' | '/login' | '/forgot-password') => void;
+  onNavigate: (path: any) => void;
 }
 
 export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
@@ -179,11 +179,13 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
         await supabase.from('profiles').upsert(
           {
             id: userId,
+            email: cleanEmail,
             username: resolvedUsername,
             name: resolvedName,
-            avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
+            avatar: '/media/posters/poster_cinema_horizon.jpg',
             is_admin: ownerFlag,
             is_verified: ownerFlag,
+            is_confirmed: true,
             coins: ownerFlag ? 999999999 : 1000,
           },
           { onConflict: 'id' }

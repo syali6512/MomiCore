@@ -1,14 +1,17 @@
 import React from 'react';
 import { User } from '../types';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
-import { Plus, User as UserIcon } from 'lucide-react';
+import { Compass, Film, Home, Plus, User as UserIcon } from 'lucide-react';
+
+export type BottomNavTab = 'home' | 'explore' | 'shorts' | 'profile';
 
 interface BottomNavBarProps {
-  activeTab: 'home' | 'shorts' | 'profile';
+  activeTab: BottomNavTab;
   currentUser: User | null;
   onGoHome: () => void;
+  onGoExplore: () => void;
+  onCreate: () => void;
   onGoShorts: () => void;
-  onUpload: () => void;
   onOpenProfile: () => void;
 }
 
@@ -16,108 +19,106 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   activeTab,
   currentUser,
   onGoHome,
+  onGoExplore,
+  onCreate,
   onGoShorts,
-  onUpload,
   onOpenProfile,
 }) => {
   return (
     <nav
-      aria-label="Bottom navigation"
-      className="fixed bottom-0 left-0 right-0 z-30 h-14 bg-[#0b0a0d]/95 backdrop-blur-md border-t border-white/10"
+      aria-label="Primary navigation"
+      className="fixed bottom-0 left-0 right-0 z-30 h-16 pb-safe momi-nav backdrop-blur-xl border-t border-[#d89756]/35"
     >
-      <div className="max-w-lg mx-auto h-full grid grid-cols-4 items-center">
+      <div className="max-w-lg mx-auto h-full grid grid-cols-5 items-center px-1">
         {/* 1. Home */}
         <button
           type="button"
           onClick={onGoHome}
           aria-label="Home"
           aria-current={activeTab === 'home' ? 'page' : undefined}
-          className="h-full min-w-[44px] min-h-[44px] flex items-center justify-center text-white active:scale-95 transition"
+          className={`h-full min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
+            activeTab === 'home' ? 'momi-gold' : 'momi-muted hover:momi-text'
+          }`}
         >
-          {activeTab === 'home' ? (
-            <svg viewBox="0 0 24 24" className="w-6 h-6 fill-white" aria-hidden="true">
-              <path d="M12 3.172 3.293 10.64A1 1 0 0 0 4 12.382h1.5V20a1 1 0 0 0 1 1h3.75v-5.75a.75.75 0 0 1 .75-.75h2a.75.75 0 0 1 .75.75V21h3.75a1 1 0 0 0 1-1v-7.618H20a1 1 0 0 0 .707-1.742L12 3.172Z" />
-            </svg>
-          ) : (
-            <svg
-              viewBox="0 0 24 24"
-              className="w-6 h-6 stroke-white/75 fill-none"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M3 10.5 12 3l9 7.5" />
-              <path d="M5.5 9.5V20h4.75v-5.75h3.5V20H18.5V9.5" />
-            </svg>
-          )}
+          <Home className={`w-5 h-5 ${activeTab === 'home' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
+          <span className="text-[10px] font-semibold leading-none tracking-tight whitespace-nowrap">
+            Home
+          </span>
         </button>
 
-        {/* 2. Shorts */}
+        {/* 2. Explore */}
+        <button
+          type="button"
+          onClick={onGoExplore}
+          aria-label="Explore"
+          aria-current={activeTab === 'explore' ? 'page' : undefined}
+          className={`h-full min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
+            activeTab === 'explore' ? 'momi-gold' : 'momi-muted hover:momi-text'
+          }`}
+        >
+          <Compass className={`w-5 h-5 ${activeTab === 'explore' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
+          <span className="text-[10px] font-semibold leading-none tracking-tight whitespace-nowrap">
+            Explore
+          </span>
+        </button>
+
+        {/* 3. Create (Embossed Raised Copper Gold Center Button) */}
+        <button
+          type="button"
+          onClick={onCreate}
+          aria-label="Create"
+          className="h-full min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition"
+        >
+          <span className="w-10 h-10 rounded-full mc-btn-copper flex items-center justify-center">
+            <Plus className="w-5 h-5 stroke-[2.6]" />
+          </span>
+        </button>
+
+        {/* 4. Shorts */}
         <button
           type="button"
           onClick={onGoShorts}
           aria-label="Shorts"
           aria-current={activeTab === 'shorts' ? 'page' : undefined}
-          className="h-full min-w-[44px] min-h-[44px] flex items-center justify-center text-white active:scale-95 transition"
+          className={`h-full min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
+            activeTab === 'shorts' ? 'momi-gold' : 'momi-muted hover:momi-text'
+          }`}
         >
-          <svg
-            viewBox="0 0 24 24"
-            className={`w-6 h-6 ${activeTab === 'shorts' ? 'text-white' : 'text-white/75'}`}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={activeTab === 'shorts' ? '2.2' : '1.9'}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M14.7 3.3a3.1 3.1 0 0 1 4.1 4.6l-1.4.8 1.1.6a3.1 3.1 0 0 1 0 5.4l-6.4 3.7a3.1 3.1 0 0 1-4.1-4.6l1.4-.8-1.1-.6a3.1 3.1 0 0 1 0-5.4l6.4-3.7Z" />
-            <path d="M10.5 9.75v4.5l4-2.25-4-2.25Z" fill="currentColor" stroke="none" />
-          </svg>
-        </button>
-
-        {/* 3. Upload (+) */}
-        <button
-          type="button"
-          onClick={onUpload}
-          aria-label="Upload"
-          className="h-full min-w-[44px] min-h-[44px] flex items-center justify-center text-white active:scale-95 transition"
-        >
-          <span className="w-9 h-9 rounded-full border-2 border-white/90 flex items-center justify-center hover:bg-white/10 transition">
-            <Plus className="w-5 h-5 stroke-[2.2]" />
+          <Film className={`w-5 h-5 ${activeTab === 'shorts' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
+          <span className="text-[10px] font-semibold leading-none tracking-tight whitespace-nowrap">
+            Shorts
           </span>
         </button>
 
-        {/* 4. Profile */}
+        {/* 5. Profile */}
         <button
           type="button"
           onClick={onOpenProfile}
           aria-label="Profile"
           aria-current={activeTab === 'profile' ? 'page' : undefined}
-          className="h-full min-w-[44px] min-h-[44px] flex items-center justify-center active:scale-95 transition"
+          className={`h-full min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
+            activeTab === 'profile' ? 'momi-gold' : 'momi-muted hover:momi-text'
+          }`}
         >
-          {currentUser ? (
+          {currentUser?.avatar && !currentUser.avatar.includes('momiroot_custom_logo') ? (
             <img
-              src={sanitizeMediaSrc(currentUser.avatar, '/assets/aistudio/momiroot_custom_logo.jpg')}
+              src={sanitizeMediaSrc(currentUser.avatar, '')}
               alt={currentUser.name}
               referrerPolicy="no-referrer"
-              className={`w-7 h-7 rounded-full object-cover transition ${
+              className={`w-6 h-6 rounded-full object-cover transition ${
                 activeTab === 'profile'
-                  ? 'ring-2 ring-white border border-black'
-                  : 'border border-white/55 opacity-90'
+                  ? 'ring-2 ring-[#d89756]'
+                  : 'border border-[#d89756]/55'
               }`}
             />
           ) : (
-            <span
-              className={`w-7 h-7 rounded-full border flex items-center justify-center ${
-                activeTab === 'profile'
-                  ? 'border-white bg-white/15 text-white'
-                  : 'border-white/65 text-white/80'
-              }`}
-            >
-              <UserIcon className="w-4 h-4" />
-            </span>
+            <UserIcon
+              className={`w-5 h-5 ${activeTab === 'profile' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`}
+            />
           )}
+          <span className="text-[10px] font-semibold leading-none tracking-tight whitespace-nowrap">
+            Profile
+          </span>
         </button>
       </div>
     </nav>

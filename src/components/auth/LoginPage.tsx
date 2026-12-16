@@ -51,11 +51,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onLoginSuccess
           onNavigate('/verify');
           return;
         }
-        setErrorMsg('Wrong email or password');
+        setErrorMsg(
+          msg.includes('invalid login credentials')
+            ? 'Wrong email or password'
+            : error.message || 'Sign in failed'
+        );
         return;
       }
 
-      if (data.user && !data.user.email_confirmed_at) {
+      const profile = await supabaseService.getCurrentProfile();
+      if (data.user && !data.user.email_confirmed_at && !profile?.isConfirmed) {
         await supabase.auth.signOut().catch(() => {});
         await supabase.auth.resend({ type: 'signup', email: cleanEmail }).catch(() => {});
         savePendingAuth({
@@ -67,13 +72,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate, onLoginSuccess
         return;
       }
 
-      const profile = await supabaseService.getCurrentProfile();
       if (profile) {
         onLoginSuccess(profile);
       }
       onNavigate('/shorts');
-    } catch {
-      setErrorMsg('Wrong email or password');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Sign in failed');
     } finally {
       setLoading(false);
     }

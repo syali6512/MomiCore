@@ -36,7 +36,7 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
   if (!isOpen) return null;
 
   const menuItems = [
-    { label: 'Channels & Long Videos', icon: Tv, view: 'videos' },
+    { label: 'Studios & Long Videos', icon: Tv, view: 'videos' },
     { label: 'No-Copyright Video & Audio', icon: Music2, view: 'library' },
     { label: 'Add Friends', icon: UserPlus, view: 'add_friends' },
     { label: 'Creator Center', icon: Sparkles, view: 'creator_center' },

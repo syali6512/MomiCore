@@ -162,10 +162,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         onUpdateUser(updated);
         await onRefresh?.();
         setSuccessMsg(
-          `${target === 'avatar' ? 'Channel Profile Image' : 'Channel Art'} updated & watermarked live.`
+          `${target === 'avatar' ? 'Studio Profile Image' : 'Studio Art'} updated & watermarked live.`
         );
       } else {
-        setSuccessMsg(`${target === 'avatar' ? 'DP' : 'Channel Art'} uploaded with automated MomiCore watermark.`);
+        setSuccessMsg(`${target === 'avatar' ? 'DP' : 'Studio Art'} uploaded with automated MomiCore watermark.`);
       }
       setTimeout(() => setSuccessMsg(''), 2500);
     } catch (err: any) {
@@ -206,7 +206,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       });
       onUpdateUser(updated);
       setIsEditing(false);
-      setSuccessMsg('Channel Art, DP & Creator Dossier saved.');
+      setSuccessMsg('Studio Art, DP & Creator Dossier saved.');
       setTimeout(() => setSuccessMsg(''), 2200);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to update profile.');
@@ -297,12 +297,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="flex items-end gap-3.5 min-w-0">
             <div className="relative shrink-0">
               <img
-                src={sanitizeMediaSrc(currentUser.avatar, '/assets/aistudio/momiroot_custom_logo.jpg')}
+                src={sanitizeMediaSrc(currentUser.avatar, '/media/posters/poster_cinema_horizon.jpg')}
                 alt={currentUser.name}
                 className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover ring-4 ring-[#09090d] border momi-border-strong shadow-xl bg-black"
               />
               <label
-                title="Change Channel Profile Image (DP)"
+                title="Change Studio Profile Image (DP)"
                 className="absolute bottom-0 right-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full momi-btn-primary flex items-center justify-center shadow-lg border-2 border-[#09090d] cursor-pointer hover:scale-105 transition-transform"
               >
                 {processingUpload === 'avatar' ? (
@@ -357,7 +357,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           </div>
 
-          {/* Horizontal Action Chips (View Channel · Edit · Creator Kit · Admin) */}
+          {/* Horizontal Action Chips (View Studio · Edit · Creator Kit · Admin) */}
           <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
             <button
               type="button"
@@ -365,7 +365,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="min-h-[38px] px-4 py-1.5 momi-btn-secondary text-xs font-semibold rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 momi-gold" />
-              <span>Edit Channel</span>
+              <span>Edit Studio</span>
             </button>
 
             {onNavigateView && (
@@ -376,7 +376,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   className="min-h-[38px] px-4 py-1.5 momi-btn-secondary text-xs font-semibold rounded-full flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <Tv className="w-3.5 h-3.5 momi-gold" />
-                  <span>View Channels</span>
+                  <span>View Studios</span>
                 </button>
 
                 <button
@@ -479,15 +479,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {isEditing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
           <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-6 space-y-4">
-            <h3 className="font-display text-base font-bold momi-text">Edit Channel Art, DP &amp; Dossier</h3>
+            <h3 className="font-display text-base font-bold momi-text">Edit Studio Art, DP &amp; Dossier</h3>
             <p className="text-[11px] momi-muted">
-              Uploaded Channel Art &amp; DP images are automatically stamped with the MomiCore watermark.
+              Uploaded Studio Art &amp; DP images are automatically stamped with the MomiCore watermark.
             </p>
             <form onSubmit={handleSaveProfile} className="space-y-4">
-              {/* Channel Art Upload & Preview */}
+              {/* Studio Art Upload & Preview */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold momi-muted">Channel Art (Banner)</label>
+                  <label className="block text-xs font-semibold momi-muted">Studio Art (Banner)</label>
                   <label className="text-[11px] font-semibold momi-gold hover:underline cursor-pointer flex items-center gap-1">
                     {processingUpload === 'banner' ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -504,14 +504,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </label>
                 </div>
                 <div className="relative h-24 w-full rounded-xl overflow-hidden border momi-border mb-2 bg-black">
-                  <img src={bannerUrl} alt="Channel Art Preview" className="w-full h-full object-cover" />
+                  <img src={bannerUrl} alt="Studio Art Preview" className="w-full h-full object-cover" />
                   <MomiWatermarkOverlay variant="compact" />
                 </div>
                 <input
                   type="text"
                   value={bannerUrl}
                   onChange={e => setBannerUrl(e.target.value)}
-                  placeholder="Or paste Channel Art image URL..."
+                  placeholder="Or paste Studio Art image URL..."
                   className="w-full momi-input rounded-xl px-4 py-2 text-xs"
                 />
               </div>
@@ -751,7 +751,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <Coins className="w-8 h-8 momi-gold shrink-0" />
             </div>
             <p className="text-xs momi-muted">
-              Acquire coin packages to fund your creator channel, unlock priority reach, and activate VIP benefits instantly.
+              Acquire coin packages to fund your creator studio, unlock priority reach, and activate VIP benefits instantly.
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">

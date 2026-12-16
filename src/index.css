@@ -348,10 +348,82 @@
   animation: momi-float-heart 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes momi-dt-hero {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.32) rotate(var(--dt-rot, -10deg));
+  }
+  24% {
+    opacity: 1;
+    transform: translate(-50%, -55%) scale(1.26) rotate(calc(var(--dt-rot, -10deg) * -0.35));
+  }
+  44% {
+    opacity: 1;
+    transform: translate(-50%, -60%) scale(0.94) rotate(var(--dt-rot, -10deg));
+  }
+  68% {
+    opacity: 1;
+    transform: translate(-50%, -70%) scale(1.08) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -125%) scale(1.25) rotate(0deg);
+  }
+}
+
+@keyframes momi-dt-ring {
+  0% {
+    opacity: 0.92;
+    transform: translate(-50%, -50%) scale(0.28);
+  }
+  60% {
+    opacity: 0.55;
+    transform: translate(-50%, -50%) scale(1.38);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2);
+  }
+}
+
+@keyframes momi-dt-particle {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.2) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--pt-x) * 0.35), calc(-50% + var(--pt-y) * 0.35)) scale(1.15) rotate(var(--pt-rot));
+  }
+  65% {
+    opacity: 0.95;
+    transform: translate(calc(-50% + var(--pt-x) * 0.85), calc(-50% + var(--pt-y) * 0.85 - 20px)) scale(0.98) rotate(calc(var(--pt-rot) * 1.35));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--pt-x)), calc(-50% + var(--pt-y) - 64px)) scale(0.5) rotate(calc(var(--pt-rot) * 1.8));
+  }
+}
+
+.animate-dt-hero {
+  animation: momi-dt-hero 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-dt-ring {
+  animation: momi-dt-ring 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-dt-particle {
+  animation: momi-dt-particle 960ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-heart-pop,
   .animate-heart-ring,
-  .animate-float-heart {
+  .animate-float-heart,
+  .animate-dt-hero,
+  .animate-dt-ring,
+  .animate-dt-particle {
     animation: none;
   }
 }

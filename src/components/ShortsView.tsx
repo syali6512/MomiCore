@@ -327,7 +327,24 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const [isMuted, setIsMuted] = useState(true);
   const [pausedIds, setPausedIds] = useState<Record<string, boolean>>({});
   const [likeAnimKeys, setLikeAnimKeys] = useState<Record<string, number>>({});
-  const [heartBursts, setHeartBursts] = useState<Array<{ key: number; shortId: string; x: number; y: number }>>([]);
+  const [heartBursts, setHeartBursts] = useState<
+    Array<{
+      key: number;
+      shortId: string;
+      x: number;
+      y: number;
+      tilt: number;
+      particles: Array<{
+        id: number;
+        dx: number;
+        dy: number;
+        rot: number;
+        size: number;
+        delay: number;
+        tone: 'rose' | 'copper' | 'blush';
+      }>;
+    }>
+  >([]);
   const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
   const [feedError, setFeedError] = useState<string | null>(null);
   const [showUploadSuccessAnim, setShowUploadSuccessAnim] = useState(false);
@@ -394,6 +411,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const tapTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<{ shortId: string; time: number } | null>(null);
+  const lastHandledUploadNonceRef = useRef(0);
   const visitorIdRef = useRef<string>(getOrCreateVisitorId());
 
   const showToast = useCallback((type: 'success' | 'info' | 'error', text: string) => {
@@ -413,11 +431,15 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     }
 
     try {
-      const [postsRes, profilesRes, likesRes] = await Promise.all([
+      const [postsRes, studiosRes, profilesRes, likesRes] = await Promise.all([
         supabase
           .from('posts')
           .select('*')
           .order('created_at', { ascending: false }),
+        supabase
+          .from('studios')
+          .select('*')
+          .limit(100),
         supabase
           .from('profiles')
           .select('id, username, name, avatar, banner_url, bio, is_verified'),
@@ -431,6 +453,16 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         setShorts([]);
         setFeedError(postsRes.error.message || 'Could not load posts from Supabase.');
         return;
+      }
+
+      const studioByKey = new Map<string, any>();
+      if (!studiosRes.error && Array.isArray(studiosRes.data)) {
+        for (const st of studiosRes.data) {
+          const keys = [st?.user_id, st?.owner_id, st?.profile_id, st?.id, st?.username, st?.handle];
+          for (const k of keys) {
+            if (k) studioByKey.set(String(k), st);
+          }
+        }
       }
 
       const profileById = new Map<string, any>();
@@ -453,14 +485,29 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         .map((row: any) => {
           const uid = String(row.user_id || '');
           const prof = profileById.get(uid);
-          const authorName = prof?.name || row.author_name || 'MomiCore Studio';
-          const authorUsername = prof?.username || row.author_username || 'studio';
+          const studio =
+            studioByKey.get(uid) ||
+            studioByKey.get(String(row.profile_id || '')) ||
+            studioByKey.get(String(row.author_username || ''));
+          const authorName = studio?.name || prof?.name || row.author_name || 'MomiCore Studio';
+          const authorUsername =
+            studio?.username || studio?.handle || prof?.username || row.author_username || 'studio';
           const authorAvatar =
-            prof?.avatar || row.author_avatar || '/media/posters/poster_cinema_horizon.jpg';
+            studio?.avatar ||
+            studio?.avatar_url ||
+            studio?.dp_url ||
+            prof?.avatar ||
+            '/media/posters/poster_cinema_horizon.jpg';
           const authorCover =
-            prof?.banner_url || row.author_cover || '/media/posters/poster_cinema_horizon.jpg';
-          const authorBio = prof?.bio || row.author_bio || 'MomiCore Studio';
-          const authorVerified = Boolean(prof?.is_verified ?? row.author_is_verified);
+            studio?.cover_url ||
+            studio?.banner_url ||
+            prof?.banner_url ||
+            row.author_cover ||
+            '/media/posters/poster_cinema_horizon.jpg';
+          const authorBio = studio?.bio || prof?.bio || row.author_bio || 'MomiCore Studio';
+          const authorVerified = Boolean(
+            studio?.is_verified ?? prof?.is_verified ?? row.author_is_verified
+          );
 
           return {
             id: String(row.id),
@@ -512,7 +559,12 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
   // Respond to bottom navigation bar Upload (+), Profile, and Shorts reset triggers
   useEffect(() => {
-    if (openUploadNonce <= 0) return;
+    if (openUploadNonce <= 0) {
+      lastHandledUploadNonceRef.current = 0;
+      return;
+    }
+    if (openUploadNonce === lastHandledUploadNonceRef.current) return;
+    lastHandledUploadNonceRef.current = openUploadNonce;
     setActiveProfile(null);
     if (!currentUser) {
       setPendingUploadAfterLogin(true);
@@ -648,10 +700,33 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
   const spawnFloatingHeartBurst = useCallback((shortId: string, x: number, y: number) => {
     const key = Date.now() + Math.random();
-    setHeartBursts(prev => [...prev.slice(-5), { key, shortId, x, y }]);
+    const tilt = Math.round((Math.random() - 0.5) * 24);
+    const tones: Array<'rose' | 'copper' | 'blush'> = ['rose', 'copper', 'blush'];
+    const baseVectors = [
+      { dx: -76, dy: -68, size: 18, delay: 0 },
+      { dx: -44, dy: -118, size: 24, delay: 35 },
+      { dx: -14, dy: -136, size: 16, delay: 70 },
+      { dx: 20, dy: -130, size: 22, delay: 20 },
+      { dx: 56, dy: -108, size: 26, delay: 55 },
+      { dx: 82, dy: -64, size: 17, delay: 90 },
+      { dx: -62, dy: -32, size: 15, delay: 110 },
+      { dx: 64, dy: -26, size: 15, delay: 125 },
+      { dx: 0, dy: -92, size: 20, delay: 45 },
+    ];
+    const particles = baseVectors.map((v, idx) => ({
+      id: idx,
+      dx: v.dx + Math.round((Math.random() - 0.5) * 18),
+      dy: v.dy + Math.round((Math.random() - 0.5) * 18),
+      rot: Math.round((Math.random() - 0.5) * 44),
+      size: v.size,
+      delay: v.delay,
+      tone: tones[idx % tones.length],
+    }));
+
+    setHeartBursts(prev => [...prev.slice(-5), { key, shortId, x, y, tilt, particles }]);
     window.setTimeout(() => {
       setHeartBursts(prev => prev.filter(b => b.key !== key));
-    }, 650);
+    }, 1050);
   }, []);
 
   const handleToggleLike = async (shortId: string, forceLikeOnly = false) => {
@@ -704,12 +779,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
   const handleMediaTap = (e: React.MouseEvent<HTMLDivElement>, item: ShortItem) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const x = Math.max(36, Math.min(rect.width - 36, e.clientX - rect.left));
+    const y = Math.max(48, Math.min(rect.height - 64, e.clientY - rect.top));
     const now = Date.now();
     const last = lastTapRef.current;
 
-    if (last && last.shortId === item.id && now - last.time < 240) {
+    if (last && last.shortId === item.id && now - last.time < 290) {
+      e.preventDefault();
       if (tapTimerRef.current) {
         window.clearTimeout(tapTimerRef.current);
         tapTimerRef.current = null;
@@ -726,7 +802,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       tapTimerRef.current = window.setTimeout(() => {
         tapTimerRef.current = null;
         handleTogglePlay(item.id);
-      }, 220);
+      }, 240);
     }
   };
 
@@ -869,14 +945,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
       // 3. INSERT directly into Supabase public.posts and wait for success BEFORE closing modal
       const nowIso = new Date().toISOString();
-      const { data: insertedPost, error: insertError } = await supabase
+      let { data: insertedPost, error: insertError } = await supabase
         .from('posts')
         .insert({
           user_id: sessionUser.id,
           profile_id: sessionUser.id,
           author_name: currentUser.name,
           author_username: currentUser.username,
-          author_avatar: currentUser.avatar,
           author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
           author_bio: currentUser.bio || 'MomiCore Creator',
           author_is_verified: Boolean(currentUser.isVerified),
@@ -889,8 +964,28 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
           likes_count: 0,
           created_at: nowIso,
         })
-        .select()
+        .select('id, user_id, media_type, media_url, caption, category, duration_seconds, likes_count, created_at')
         .single();
+
+      if (insertError && /column|schema cache/i.test(insertError.message || '')) {
+        const retryRes = await supabase
+          .from('posts')
+          .insert({
+            user_id: sessionUser.id,
+            media_type: detectedMediaType,
+            media_url: publicUrl,
+            thumbnail_url: uploadedThumbUrl || (detectedMediaType === 'image' ? publicUrl : null),
+            caption: caption.trim(),
+            category: chosenCategory,
+            duration_seconds: detectedMediaType === 'image' ? 0 : detectedDuration,
+            likes_count: 0,
+            created_at: nowIso,
+          })
+          .select('id, user_id, media_type, media_url, caption, category, duration_seconds, likes_count, created_at')
+          .single();
+        insertedPost = retryRes.data;
+        insertError = retryRes.error;
+      }
 
       if (insertError) {
         throw new Error(`Supabase insert failed: ${insertError.message}`);
@@ -924,7 +1019,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     setProfileTab('shorts');
     try {
       if (isSupabaseConfigured) {
-        const [profRes, postsRes, longRes] = await Promise.all([
+        const [studioRes, profRes, postsRes, longRes] = await Promise.all([
+          supabase.from('studios').select('*').eq('user_id', profileId).maybeSingle(),
           supabase.from('profiles').select('*').eq('id', profileId).maybeSingle(),
           supabase
             .from('posts')
@@ -938,6 +1034,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             .order('created_at', { ascending: false }),
         ]);
 
+        const studioRow = !studioRes.error ? studioRes.data : null;
         const profRow = profRes.data;
         const postRows = Array.isArray(postsRes.data) ? postsRes.data : [];
         const firstPost = postRows[0];
@@ -946,19 +1043,41 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         const resolvedProfile: ShortsProfile = {
           id: profileId,
           userId: profileId,
-          username: profRow?.username || firstPost?.author_username || (isSelf ? currentUser!.username : 'creator'),
-          name: profRow?.name || firstPost?.author_name || (isSelf ? currentUser!.name : 'MomiCore Creator'),
+          username:
+            studioRow?.username ||
+            studioRow?.handle ||
+            profRow?.username ||
+            firstPost?.author_username ||
+            (isSelf ? currentUser!.username : 'creator'),
+          name:
+            studioRow?.name ||
+            profRow?.name ||
+            firstPost?.author_name ||
+            (isSelf ? currentUser!.name : 'MomiCore Creator'),
           avatar:
+            studioRow?.avatar ||
+            studioRow?.avatar_url ||
+            studioRow?.dp_url ||
             profRow?.avatar ||
-            firstPost?.author_avatar ||
             (isSelf ? currentUser!.avatar : '/media/posters/poster_cinema_horizon.jpg'),
           coverUrl:
+            studioRow?.cover_url ||
+            studioRow?.banner_url ||
             profRow?.banner_url ||
             firstPost?.author_cover ||
             (isSelf && currentUser!.bannerUrl ? currentUser!.bannerUrl : '/media/posters/poster_cinema_horizon.jpg'),
-          category: firstPost?.category || 'General',
-          bio: profRow?.bio || firstPost?.author_bio || (isSelf ? currentUser!.bio : 'MomiCore Creator'),
-          isVerified: Boolean(profRow?.is_verified ?? firstPost?.author_is_verified ?? (isSelf && currentUser!.isVerified)),
+          category: studioRow?.category || firstPost?.category || 'General',
+          bio:
+            studioRow?.bio ||
+            profRow?.bio ||
+            firstPost?.author_bio ||
+            (isSelf ? currentUser!.bio : 'MomiCore Creator'),
+          isVerified: Boolean(
+            studioRow?.is_verified ??
+              profRow?.is_verified ??
+              firstPost?.author_is_verified ??
+              (isSelf && currentUser!.isVerified)
+          ),
         };
 
         setActiveProfile(resolvedProfile);
@@ -1482,14 +1601,53 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                     />
                   )}
 
-                  {/* Double-tap floating heart burst overlay */}
+                  {/* Interactive Double-Tap-to-Like Animation Overlay + Floating Heart Particles */}
                   {slideBursts.map(burst => (
                     <div
                       key={burst.key}
+                      aria-hidden="true"
                       style={{ left: burst.x, top: burst.y }}
-                      className="pointer-events-none absolute z-30 animate-float-heart"
+                      className="pointer-events-none absolute z-30 w-0 h-0"
                     >
-                      <Heart className="w-20 h-20 text-rose-500 fill-rose-500 drop-shadow-[0_6px_22px_rgba(244,63,94,0.65)]" />
+                      {/* Expanding Copper-Gold & Rose Pulse Ring */}
+                      <span className="absolute w-24 h-24 rounded-full border-2 border-[#eeb97a]/85 shadow-[0_0_24px_rgba(244,63,94,0.5)] animate-dt-ring" />
+
+                      {/* Main Center Heart Pop */}
+                      <div
+                        style={{ '--dt-rot': `${burst.tilt}deg` } as React.CSSProperties}
+                        className="absolute animate-dt-hero"
+                      >
+                        <Heart className="w-24 h-24 text-rose-500 fill-rose-500 drop-shadow-[0_8px_28px_rgba(244,63,94,0.8)]" />
+                      </div>
+
+                      {/* Floating Heart Particle Burst */}
+                      {burst.particles.map(pt => {
+                        const toneClass =
+                          pt.tone === 'copper'
+                            ? 'text-[#eeb97a] fill-[#eeb97a] drop-shadow-[0_4px_12px_rgba(238,185,122,0.75)]'
+                            : pt.tone === 'blush'
+                            ? 'text-rose-300 fill-rose-300 drop-shadow-[0_4px_12px_rgba(253,164,175,0.7)]'
+                            : 'text-rose-500 fill-rose-500 drop-shadow-[0_4px_14px_rgba(244,63,94,0.75)]';
+                        return (
+                          <div
+                            key={pt.id}
+                            style={
+                              {
+                                '--pt-x': `${pt.dx}px`,
+                                '--pt-y': `${pt.dy}px`,
+                                '--pt-rot': `${pt.rot}deg`,
+                                animationDelay: `${pt.delay}ms`,
+                              } as React.CSSProperties
+                            }
+                            className="absolute animate-dt-particle"
+                          >
+                            <Heart
+                              style={{ width: pt.size, height: pt.size }}
+                              className={toneClass}
+                            />
+                          </div>
+                        );
+                      })}
                     </div>
                   ))}
 
@@ -1727,7 +1885,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => {
+                onPointerDown={e => e.stopPropagation()}
+                onClick={e => {
+                  e.preventDefault();
+                  e.stopPropagation();
                   resetUploadForm();
                   setIsUploadOpen(false);
                 }}

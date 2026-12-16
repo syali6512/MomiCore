@@ -98,6 +98,8 @@ export default function App() {
     if (window.location.pathname !== nextPath) {
       window.history.pushState({}, '', nextPath);
     }
+    setHomeCreateNonce(0);
+    setOpenUploadNonce(0);
     setPathname(nextPath);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
@@ -192,6 +194,10 @@ export default function App() {
 
   const handleCycleTheme = useCallback(() => {
     setThemeMode(prev => saveThemeOption(nextThemeMode(prev)));
+  }, []);
+
+  const handleConsumeCreateNonce = useCallback(() => {
+    setHomeCreateNonce(0);
   }, []);
 
   const handleLogout = async () => {
@@ -370,6 +376,7 @@ export default function App() {
           onOpenProfile={() => navigateTo('/profile')}
           onOpenOwnerDashboard={() => setOwnerMode('dashboard')}
           openCreateNonce={homeCreateNonce}
+          onConsumeCreateNonce={handleConsumeCreateNonce}
         />
       )}
 

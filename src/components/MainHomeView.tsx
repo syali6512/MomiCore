@@ -88,6 +88,7 @@ interface MainHomeViewProps {
   onOpenProfile: () => void;
   onOpenOwnerDashboard: () => void;
   openCreateNonce?: number;
+  onConsumeCreateNonce?: () => void;
 }
 
 const CURATED_STORIES: StoryItem[] = [
@@ -277,6 +278,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   onOpenProfile,
   onOpenOwnerDashboard,
   openCreateNonce = 0,
+  onConsumeCreateNonce,
 }) => {
   const [landscapePosts, setLandscapePosts] = useState<LandscapePost[]>(CURATED_LANDSCAPE_POSTS);
   const [suggestedStudios, setSuggestedStudios] = useState<StudioCard[]>(CURATED_STUDIOS);
@@ -323,6 +325,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
   const logoTapCountRef = useRef(0);
   const logoTapTimerRef = useRef<number | null>(null);
+  const lastHandledCreateNonceRef = useRef(0);
+  const onOpenAuthRef = useRef(onOpenAuth);
+  onOpenAuthRef.current = onOpenAuth;
   const visitorIdRef = useRef(getOrCreateVisitorId());
 
   const showToast = useCallback((text: string) => {
@@ -342,8 +347,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     }
 
     try {
-      const [postsRes, profilesRes, likesRes] = await Promise.all([
+      const [postsRes, studiosRes, profilesRes, likesRes] = await Promise.all([
         supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(40),
+        supabase.from('studios').select('*').limit(50),
         supabase
           .from('profiles')
           .select('id, username, name, avatar, bio, is_verified')
@@ -355,20 +361,49 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           .eq('visitor_key', visitorIdRef.current),
       ]);
 
-      const profileById = new Map<string, any>();
+      const studioByKey = new Map<string, any>();
       const dbStudios: StudioCard[] = [];
+      if (!studiosRes.error && Array.isArray(studiosRes.data)) {
+        for (const st of studiosRes.data) {
+          const keys = [st?.user_id, st?.owner_id, st?.profile_id, st?.id, st?.username, st?.handle];
+          for (const k of keys) {
+            if (k) studioByKey.set(String(k), st);
+          }
+          const stHandle = st?.username || st?.handle;
+          if (stHandle && dbStudios.length < 6) {
+            dbStudios.push({
+              id: String(st.id || st.user_id || stHandle),
+              name: st.name || stHandle,
+              username: String(stHandle),
+              avatar: sanitizeMediaSrc(
+                st.avatar || st.avatar_url || st.dp_url,
+                '/media/posters/poster_cinema_horizon.jpg'
+              ),
+              category: String(st.category || 'Studio'),
+              followersLabel: 'Verified Creator',
+              isVerified: Boolean(st.is_verified),
+            });
+          }
+        }
+      }
+
+      const profileById = new Map<string, any>();
       for (const prof of profilesRes.data || []) {
         if (!prof?.id) continue;
         profileById.set(String(prof.id), prof);
-        if (prof.username && dbStudios.length < 6) {
+        const st = studioByKey.get(String(prof.id)) || studioByKey.get(String(prof.username || ''));
+        if (prof.username && dbStudios.length < 6 && !dbStudios.some(d => d.username === prof.username)) {
           dbStudios.push({
             id: String(prof.id),
-            name: prof.name || prof.username,
+            name: st?.name || prof.name || prof.username,
             username: prof.username,
-            avatar: sanitizeMediaSrc(prof.avatar, '/media/posters/poster_cinema_horizon.jpg'),
+            avatar: sanitizeMediaSrc(
+              st?.avatar || st?.avatar_url || st?.dp_url || prof.avatar,
+              '/media/posters/poster_cinema_horizon.jpg'
+            ),
             category: 'Studio',
             followersLabel: 'Verified Creator',
-            isVerified: Boolean(prof.is_verified),
+            isVerified: Boolean(st?.is_verified ?? prof.is_verified),
           });
         }
       }
@@ -385,6 +420,10 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       for (const row of postsRes.data || []) {
         const uid = String(row.user_id || '');
         const prof = profileById.get(uid);
+        const studio =
+          studioByKey.get(uid) ||
+          studioByKey.get(String(row.profile_id || '')) ||
+          studioByKey.get(String(row.author_username || ''));
         const cat = String(row.category || 'General');
         const dur = Number(row.duration_seconds || 0);
         const isLandscape =
@@ -395,13 +434,13 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             id: String(row.id),
             isDbPost: true,
             userId: uid,
-            studioName: prof?.name || row.author_name || 'MomiCore Studio',
-            username: prof?.username || row.author_username || 'studio',
+            studioName: studio?.name || prof?.name || row.author_name || 'MomiCore Studio',
+            username: studio?.username || studio?.handle || prof?.username || row.author_username || 'studio',
             avatar: sanitizeMediaSrc(
-              prof?.avatar || row.author_avatar,
+              studio?.avatar || studio?.avatar_url || studio?.dp_url || prof?.avatar,
               '/media/posters/poster_cinema_horizon.jpg'
             ),
-            isVerified: Boolean(prof?.is_verified ?? row.author_is_verified),
+            isVerified: Boolean(studio?.is_verified ?? prof?.is_verified ?? row.author_is_verified),
             timeLocation: cat.replace(/^Landscape\s*[·-]\s*/i, '') || 'MomiCore Studio',
             mediaType: row.media_type === 'video' ? 'video' : 'image',
             mediaUrl: String(row.media_url || ''),
@@ -456,14 +495,21 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   }, [loadHomeData]);
 
   useEffect(() => {
-    if (openCreateNonce <= 0) return;
+    if (openCreateNonce <= 0) {
+      lastHandledCreateNonceRef.current = 0;
+      return;
+    }
+    if (openCreateNonce === lastHandledCreateNonceRef.current) return;
+    lastHandledCreateNonceRef.current = openCreateNonce;
+    onConsumeCreateNonce?.();
+
     if (!currentUser) {
-      onOpenAuth();
+      onOpenAuthRef.current();
       return;
     }
     setUploadError('');
     setIsCreateOpen(true);
-  }, [openCreateNonce, currentUser, onOpenAuth]);
+  }, [openCreateNonce, currentUser, onConsumeCreateNonce]);
 
   useEffect(() => {
     return () => {
@@ -618,7 +664,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     }
   };
 
-  const resetCreateForm = () => {
+  const resetCreateForm = useCallback(() => {
     if (previewUrl && previewUrl.startsWith('blob:')) {
       URL.revokeObjectURL(previewUrl);
     }
@@ -628,7 +674,20 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     setDetectedDuration(0);
     setCaption('');
     setUploadError('');
-  };
+  }, [previewUrl]);
+
+  const handleCloseCreateModal = useCallback(
+    (e?: React.SyntheticEvent) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      resetCreateForm();
+      setIsCreateOpen(false);
+      onConsumeCreateNonce?.();
+    },
+    [resetCreateForm, onConsumeCreateNonce]
+  );
 
   const handleSubmitCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -672,28 +731,50 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       const categoryValue =
         createFormat === 'landscape' ? 'Landscape · Studio' : 'Shorts · Studio';
 
-      const { data: inserted, error: insertErr } = await supabase
+      const nowIso = new Date().toISOString();
+      const postPayload = {
+        user_id: sessionUser.id,
+        profile_id: sessionUser.id,
+        author_name: currentUser.name,
+        author_username: currentUser.username,
+        author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+        author_bio: currentUser.bio || 'MomiCore Studio Creator',
+        author_is_verified: Boolean(currentUser.isVerified),
+        media_type: mediaType,
+        media_url: publicUrl,
+        thumbnail_url: mediaType === 'image' ? publicUrl : '/media/posters/poster_cinema_horizon.jpg',
+        caption: caption.trim(),
+        category: categoryValue,
+        duration_seconds: mediaType === 'image' ? 0 : detectedDuration,
+        likes_count: 0,
+        created_at: nowIso,
+      };
+
+      let { data: inserted, error: insertErr } = await supabase
         .from('posts')
-        .insert({
-          user_id: sessionUser.id,
-          profile_id: sessionUser.id,
-          author_name: currentUser.name,
-          author_username: currentUser.username,
-          author_avatar: currentUser.avatar,
-          author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
-          author_bio: currentUser.bio || 'MomiCore Studio Creator',
-          author_is_verified: Boolean(currentUser.isVerified),
-          media_type: mediaType,
-          media_url: publicUrl,
-          thumbnail_url: mediaType === 'image' ? publicUrl : '/media/posters/poster_cinema_horizon.jpg',
-          caption: caption.trim(),
-          category: categoryValue,
-          duration_seconds: mediaType === 'image' ? 0 : detectedDuration,
-          likes_count: 0,
-          created_at: new Date().toISOString(),
-        })
-        .select()
+        .insert(postPayload)
+        .select('id, user_id, media_type, media_url, caption, category, duration_seconds, likes_count, created_at')
         .single();
+
+      if (insertErr && /column|schema cache/i.test(insertErr.message || '')) {
+        const retryRes = await supabase
+          .from('posts')
+          .insert({
+            user_id: sessionUser.id,
+            media_type: mediaType,
+            media_url: publicUrl,
+            thumbnail_url: mediaType === 'image' ? publicUrl : '/media/posters/poster_cinema_horizon.jpg',
+            caption: caption.trim(),
+            category: categoryValue,
+            duration_seconds: mediaType === 'image' ? 0 : detectedDuration,
+            likes_count: 0,
+            created_at: nowIso,
+          })
+          .select('id, user_id, media_type, media_url, caption, category, duration_seconds, likes_count, created_at')
+          .single();
+        inserted = retryRes.data;
+        insertErr = retryRes.error;
+      }
 
       if (insertErr || !inserted) {
         throw new Error(insertErr?.message || 'Supabase did not confirm saved post.');
@@ -1237,13 +1318,14 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       {/* Create Post / Short Modal */}
       {isCreateOpen && (
         <div
-          onClick={() => {
-            resetCreateForm();
-            setIsCreateOpen(false);
-          }}
+          onPointerDown={e => e.stopPropagation()}
+          onTouchStart={e => e.stopPropagation()}
+          onClick={handleCloseCreateModal}
           className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center"
         >
           <div
+            onPointerDown={e => e.stopPropagation()}
+            onTouchStart={e => e.stopPropagation()}
             onClick={e => e.stopPropagation()}
             className="w-full max-w-md max-h-[94dvh] overflow-y-auto momi-modal rounded-t-3xl sm:rounded-3xl p-5 space-y-4"
           >
@@ -1254,10 +1336,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  resetCreateForm();
-                  setIsCreateOpen(false);
-                }}
+                onPointerDown={e => e.stopPropagation()}
+                onTouchStart={e => e.stopPropagation()}
+                onClick={handleCloseCreateModal}
                 aria-label="Close create dialog"
                 className="w-9 h-9 rounded-full momi-btn-secondary flex items-center justify-center"
               >

@@ -264,13 +264,34 @@ async function getValidAccessToken(): Promise<string | null> {
 async function uploadBinaryToShortsServer(
   blobOrFile: Blob,
   mimeType: string,
-  accessToken: string
+  _accessToken: string
 ): Promise<{ mediaUrl: string; mediaType: 'image' | 'video' }> {
+  const ext = mimeType.includes('video') ? 'mp4' : mimeType.includes('png') ? 'png' : 'jpg';
+  const fileName = `media_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const filePath = `uploads/${fileName}`;
+
+  if (isSupabaseConfigured) {
+    const { error } = await supabase.storage.from('shorts').upload(filePath, blobOrFile, {
+      contentType: mimeType || 'application/octet-stream',
+      upsert: true,
+    });
+    if (!error) {
+      const { data: publicData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+      if (publicData?.publicUrl) {
+        return {
+          mediaUrl: publicData.publicUrl,
+          mediaType: mimeType.includes('video') ? 'video' : 'image',
+        };
+      }
+    }
+  }
+
+  // Fallback to server upload proxy if storage public URL fails
   const res = await fetch('/api/shorts/upload-media', {
     method: 'POST',
     headers: {
       'Content-Type': mimeType || 'application/octet-stream',
-      Authorization: `Bearer ${accessToken}`,
+      Authorization: `Bearer ${_accessToken}`,
     },
     body: blobOrFile,
   });
@@ -317,6 +338,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const [category, setCategory] = useState('Movies & Cinema');
   const [customCategory, setCustomCategory] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState('');
 
   // Profile overlay & Edit modal state
@@ -683,24 +705,74 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       category === '__custom__' ? customCategory.trim() || 'General' : category;
 
     setUploading(true);
+    setUploadProgress(0);
     try {
-      // 1. Upload main image/video binary
-      const uploadedMain = await uploadBinaryToShortsServer(
-        selectedFile,
-        selectedFile.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
-        token
-      );
+      // 1. Upload to Supabase Storage bucket 'shorts' (public) with simulated progress percentage
+      setUploadProgress(20);
+      const fileExt = selectedFile.name.split('.').pop() || (detectedMediaType === 'video' ? 'mp4' : 'jpg');
+      const fileName = `creator_${currentUser.id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${fileExt}`;
+      const filePath = `uploads/${fileName}`;
 
-      // 2. Upload extracted video thumbnail if available
-      let uploadedThumbUrl = uploadedMain.mediaType === 'image' ? uploadedMain.mediaUrl : '';
+      setUploadProgress(40);
+      let publicUrl = '';
+
+      if (isSupabaseConfigured) {
+        const { error: uploadErr } = await supabase.storage.from('shorts').upload(filePath, selectedFile, {
+          cacheControl: '3600',
+          upsert: true,
+          contentType: selectedFile.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
+        });
+
+        if (uploadErr) {
+          // If storage bucket upload fails, fall back to server binary upload endpoint
+          console.warn('Supabase storage direct upload failed, trying server proxy:', uploadErr.message);
+          const uploadedFallback = await uploadBinaryToShortsServer(
+            selectedFile,
+            selectedFile.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
+            token
+          );
+          publicUrl = uploadedFallback.mediaUrl;
+        } else {
+          const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+          publicUrl = pubData?.publicUrl || '';
+        }
+      } else {
+        const uploadedFallback = await uploadBinaryToShortsServer(
+          selectedFile,
+          selectedFile.type || (detectedMediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
+          token
+        );
+        publicUrl = uploadedFallback.mediaUrl;
+      }
+
+      setUploadProgress(75);
+      if (!publicUrl) {
+        throw new Error('Could not retrieve public URL for uploaded media from Supabase storage.');
+      }
+
+      // 2. Upload thumbnail if video
+      let uploadedThumbUrl = detectedMediaType === 'image' ? publicUrl : '';
       if (detectedMediaType === 'video' && thumbnailBlob) {
         try {
-          const thumbRes = await uploadBinaryToShortsServer(thumbnailBlob, 'image/jpeg', token);
-          uploadedThumbUrl = thumbRes.mediaUrl;
+          const thumbName = `thumb_${currentUser.id}_${Date.now()}.jpg`;
+          const thumbPath = `uploads/${thumbName}`;
+          if (isSupabaseConfigured) {
+            const { error: thumbErr } = await supabase.storage.from('shorts').upload(thumbPath, thumbnailBlob, {
+              cacheControl: '3600',
+              upsert: true,
+              contentType: 'image/jpeg',
+            });
+            if (!thumbErr) {
+              const { data: thumbPub } = supabase.storage.from('shorts').getPublicUrl(thumbPath);
+              uploadedThumbUrl = thumbPub?.publicUrl || '';
+            }
+          }
         } catch {
-          // Non-fatal; backend falls back to default poster
+          // Fallback to default poster
         }
       }
+
+      setUploadProgress(90);
 
       // 3. Create Short or Long Video according to <120s / >=120s auto rule
       const createRes = await fetch('/api/shorts', {
@@ -711,7 +783,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         },
         body: JSON.stringify({
           mediaType: detectedMediaType,
-          mediaUrl: uploadedMain.mediaUrl,
+          mediaUrl: publicUrl,
           thumbnailUrl: uploadedThumbUrl || undefined,
           durationSeconds: detectedDuration,
           caption: caption.trim(),
@@ -729,7 +801,9 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         throw new Error(created?.error || 'Could not publish your post.');
       }
 
-      // 4. Mirror cleanly to Supabase tables (non-blocking if RLS/schema differs)
+      setUploadProgress(100);
+
+      // 4. Mirror cleanly to Supabase tables (non-blocking)
       try {
         if (created.destination === 'long_video') {
           await supabaseService.createLongVideo({
@@ -741,7 +815,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             },
             title: titleInput.trim() || caption.trim() || 'MomiCore Long Video',
             description: `${chosenCategory} · ${caption.trim()}`,
-            videoUrl: uploadedMain.mediaUrl,
+            videoUrl: publicUrl,
             thumbnailUrl: uploadedThumbUrl || '/media/posters/poster_cinema_horizon.jpg',
             duration: Math.max(120, detectedDuration),
           });
@@ -757,11 +831,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             content: caption.trim() || `${chosenCategory} Short`,
             images:
               detectedMediaType === 'image'
-                ? [uploadedMain.mediaUrl]
+                ? [publicUrl]
                 : uploadedThumbUrl
                 ? [uploadedThumbUrl]
                 : [],
-            videoUrl: detectedMediaType === 'video' ? uploadedMain.mediaUrl : undefined,
+            videoUrl: detectedMediaType === 'video' ? publicUrl : undefined,
             tags: ['short', chosenCategory],
           });
         }
@@ -781,9 +855,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         window.setTimeout(() => scrollToSlide(0), 120);
       }
     } catch (err: any) {
-      setUploadError(err?.message || 'Upload failed. Please try again.');
+      setUploadError(err?.message || 'Upload failed. Please check your internet connection and try again.');
     } finally {
       setUploading(false);
+      setUploadProgress(0);
     }
   };
 
@@ -1403,7 +1478,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                 {uploading ? (
                   <>
                     <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>Posting...</span>
+                    <span>Uploading... {uploadProgress}%</span>
                   </>
                 ) : (
                   <>

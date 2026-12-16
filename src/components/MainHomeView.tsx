@@ -27,14 +27,17 @@ import {
   X,
 } from 'lucide-react';
 
-interface StoryItem {
+interface VibeItem {
   id: string;
   studioName: string;
   username: string;
   avatar: string;
+  mediaType: 'image' | 'video';
   mediaUrl: string;
   caption: string;
   isVerified: boolean;
+  createdAtMs: number;
+  likesCount: number;
 }
 
 interface LandscapePost {
@@ -62,7 +65,7 @@ interface StudioCard {
   username: string;
   avatar: string;
   category: string;
-  followersLabel: string;
+  audienceLabel: string;
   isVerified: boolean;
 }
 
@@ -91,51 +94,69 @@ interface MainHomeViewProps {
   onConsumeCreateNonce?: () => void;
 }
 
-const CURATED_STORIES: StoryItem[] = [
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+const NOW_MS = Date.now();
+
+const CURATED_VIBES: VibeItem[] = [
   {
-    id: 'story-aria',
+    id: 'vibe-aria',
     studioName: 'Aria Lens',
     username: 'aria.lens',
     avatar: '/media/posters/poster_travel_expedition.jpg',
+    mediaType: 'image',
     mediaUrl: '/media/posters/poster_travel_expedition.jpg',
-    caption: 'Golden hour frames across the Aegean coast.',
+    caption: 'Golden hour frames across the Aegean coast. #24hVibe',
     isVerified: true,
+    createdAtMs: NOW_MS - 2 * 60 * 60 * 1000,
+    likesCount: 428,
   },
   {
-    id: 'story-kai',
+    id: 'vibe-kai',
     studioName: 'Kai Creates',
     username: 'kai.creates',
     avatar: '/media/posters/poster_cinema_horizon.jpg',
+    mediaType: 'image',
     mediaUrl: '/media/posters/poster_cinema_horizon.jpg',
     caption: 'Anamorphic lens test in Kyoto tonight.',
     isVerified: true,
+    createdAtMs: NOW_MS - 4 * 60 * 60 * 1000,
+    likesCount: 612,
   },
   {
-    id: 'story-mia',
+    id: 'vibe-mia',
     studioName: 'Mia Films',
     username: 'mia.films',
     avatar: '/media/posters/poster_fashion_atelier.jpg',
+    mediaType: 'image',
     mediaUrl: '/media/posters/poster_fashion_atelier.jpg',
     caption: 'Behind the curtain — Autumn Couture cut.',
     isVerified: true,
+    createdAtMs: NOW_MS - 6 * 60 * 60 * 1000,
+    likesCount: 389,
   },
   {
-    id: 'story-leo',
+    id: 'vibe-leo',
     studioName: 'Leo Travels',
     username: 'leo.travels',
     avatar: '/media/posters/poster_drama_courtyard.jpg',
+    mediaType: 'image',
     mediaUrl: '/media/posters/poster_drama_courtyard.jpg',
     caption: 'Courtyard morning light, 35mm film.',
     isVerified: true,
+    createdAtMs: NOW_MS - 9 * 60 * 60 * 1000,
+    likesCount: 274,
   },
   {
-    id: 'story-nova',
+    id: 'vibe-nova',
     studioName: 'Nova Studio',
     username: 'nova.studio',
     avatar: '/media/posters/poster_music_nocturne.jpg',
+    mediaType: 'image',
     mediaUrl: '/media/posters/poster_music_nocturne.jpg',
     caption: 'Live midnight acoustic session.',
     isVerified: true,
+    createdAtMs: NOW_MS - 12 * 60 * 60 * 1000,
+    likesCount: 540,
   },
 ];
 
@@ -185,7 +206,7 @@ const CURATED_STUDIOS: StudioCard[] = [
     username: 'mia.films',
     avatar: '/media/posters/poster_fashion_atelier.jpg',
     category: 'Fashion',
-    followersLabel: '128K followers',
+    audienceLabel: '128K Audience',
     isVerified: true,
   },
   {
@@ -194,7 +215,7 @@ const CURATED_STUDIOS: StudioCard[] = [
     username: 'leo.travels',
     avatar: '/media/posters/poster_travel_expedition.jpg',
     category: 'Travel',
-    followersLabel: '96K followers',
+    audienceLabel: '96K Audience',
     isVerified: true,
   },
   {
@@ -203,7 +224,7 @@ const CURATED_STUDIOS: StudioCard[] = [
     username: 'nova.studio',
     avatar: '/media/posters/poster_music_nocturne.jpg',
     category: 'Music',
-    followersLabel: '210K followers',
+    audienceLabel: '210K Audience',
     isVerified: true,
   },
   {
@@ -212,7 +233,7 @@ const CURATED_STUDIOS: StudioCard[] = [
     username: 'zara.kitchen',
     avatar: '/media/posters/poster_culinary_alchemy.jpg',
     category: 'Culinary',
-    followersLabel: '74K followers',
+    audienceLabel: '74K Audience',
     isVerified: true,
   },
 ];
@@ -305,13 +326,39 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   });
 
   const [playingPostId, setPlayingPostId] = useState<string | null>(null);
-  const [activeStory, setActiveStory] = useState<StoryItem | null>(null);
+  const [vibesList, setVibesList] = useState<VibeItem[]>(() => {
+    try {
+      const saved = window.localStorage.getItem('momicore_vibes_24h');
+      const localVibes: VibeItem[] = saved ? JSON.parse(saved) : [];
+      const merged = [...localVibes, ...CURATED_VIBES].filter(
+        v => Date.now() - v.createdAtMs < TWENTY_FOUR_HOURS_MS
+      );
+      return merged;
+    } catch {
+      return CURATED_VIBES;
+    }
+  });
+  const [activeVibeIndex, setActiveVibeIndex] = useState<number | null>(null);
+  const [likedVibeIds, setLikedVibeIds] = useState<Record<string, boolean>>({});
+  const [savedVibeIds, setSavedVibeIds] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = window.localStorage.getItem('momicore_saved_vibes');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [vibeCommentsOpen, setVibeCommentsOpen] = useState(false);
+  const [vibeCommentsMap, setVibeCommentsMap] = useState<
+    Record<string, Array<{ id: string; author: string; text: string }>>
+  >({});
+  const [vibeCommentDraft, setVibeCommentDraft] = useState('');
   const [commentPost, setCommentPost] = useState<LandscapePost | null>(null);
   const [commentsList, setCommentsList] = useState<Array<{ id: string; author: string; text: string }>>([]);
   const [commentInput, setCommentInput] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Create Post / Story Modal state
+  // Create Post / Short Modal state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createFormat, setCreateFormat] = useState<'landscape' | 'short'>('landscape');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -380,7 +427,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 '/media/posters/poster_cinema_horizon.jpg'
               ),
               category: String(st.category || 'Studio'),
-              followersLabel: 'Verified Creator',
+              audienceLabel: 'Verified Studio',
               isVerified: Boolean(st.is_verified),
             });
           }
@@ -402,7 +449,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               '/media/posters/poster_cinema_horizon.jpg'
             ),
             category: 'Studio',
-            followersLabel: 'Verified Creator',
+            audienceLabel: 'Verified Studio',
             isVerified: Boolean(st?.is_verified ?? prof.is_verified),
           });
         }
@@ -1039,9 +1086,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       )}
 
       <main className="max-w-lg mx-auto px-3 sm:px-4 pt-3 space-y-4">
-        {/* 1. Stories Row ONLY at Top */}
-        <section aria-label="Stories" className="flex items-start gap-3 overflow-x-auto no-scrollbar py-1">
-          {/* Your Story */}
+        {/* 1. Vibes Circle Row ONLY at Top (24 hours only) */}
+        <section aria-label="Vibes" className="flex items-start gap-3 overflow-x-auto no-scrollbar py-1">
+          {/* Your Vibe */}
           <button
             type="button"
             onClick={() => {
@@ -1060,7 +1107,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                   currentUser?.avatar,
                   '/media/posters/poster_cinema_horizon.jpg'
                 )}
-                alt="Your Story"
+                alt="Your Vibe"
                 className="w-full h-full rounded-full object-cover"
               />
               <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full mc-btn-copper flex items-center justify-center">
@@ -1068,29 +1115,34 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               </span>
             </div>
             <span className="text-[11px] font-medium momi-text truncate w-full text-center">
-              Your Story
+              Your Vibe
             </span>
           </button>
 
-          {CURATED_STORIES.map(story => (
-            <button
-              key={story.id}
-              type="button"
-              onClick={() => setActiveStory(story)}
-              className="flex flex-col items-center gap-1.5 shrink-0 w-16"
-            >
-              <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63]">
-                <img
-                  src={story.avatar}
-                  alt={story.studioName}
-                  className="w-full h-full rounded-full object-cover border-2 border-[#160c11]"
-                />
-              </div>
-              <span className="text-[11px] font-medium momi-text truncate w-full text-center">
-                {story.studioName}
-              </span>
-            </button>
-          ))}
+          {vibesList
+            .filter(v => Date.now() - v.createdAtMs < TWENTY_FOUR_HOURS_MS)
+            .map((vibe, idx) => (
+              <button
+                key={vibe.id}
+                type="button"
+                onClick={() => {
+                  setVibeCommentsOpen(false);
+                  setActiveVibeIndex(idx);
+                }}
+                className="flex flex-col items-center gap-1.5 shrink-0 w-16"
+              >
+                <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63]">
+                  <img
+                    src={vibe.avatar}
+                    alt={vibe.studioName}
+                    className="w-full h-full rounded-full object-cover border-2 border-[#160c11]"
+                  />
+                </div>
+                <span className="text-[11px] font-medium momi-text truncate w-full text-center">
+                  {vibe.studioName}
+                </span>
+              </button>
+            ))}
         </section>
 
         {/* 2. First Landscape Post (16:9 Only) */}
@@ -1144,7 +1196,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                       <VerifiedBadge isVerified={studio.isVerified} mode="icon" />
                     </div>
                     <p className="text-[10px] momi-muted truncate w-full">
-                      {studio.category} · {studio.followersLabel}
+                      {studio.category} · {studio.audienceLabel}
                     </p>
                   </button>
 
@@ -1216,51 +1268,293 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         )}
       </main>
 
-      {/* Story Viewer Modal */}
-      {activeStory && (
-        <div
-          onClick={() => setActiveStory(null)}
-          className="fixed inset-0 z-50 bg-black/92 backdrop-blur-md flex items-center justify-center p-4"
-        >
+      {/* Full-Screen 24-Hour Vibe Viewer (Like / Comment / Share / Save on right) */}
+      {activeVibeIndex !== null && vibesList[activeVibeIndex] && (() => {
+        const activeVibe = vibesList[activeVibeIndex];
+        const remainingHours = Math.max(
+          1,
+          Math.ceil((activeVibe.createdAtMs + TWENTY_FOUR_HOURS_MS - Date.now()) / (60 * 60 * 1000))
+        );
+        const isVibeLiked = Boolean(likedVibeIds[activeVibe.id]);
+        const isVibeSaved = Boolean(savedVibeIds[activeVibe.id]);
+        const vibeLikeTotal = activeVibe.likesCount + (isVibeLiked ? 1 : 0);
+        const activeComments = vibeCommentsMap[activeVibe.id] || [
+          { id: 'vc-1', author: 'nova.studio', text: 'Clean 24h Vibe — love the lighting!' },
+        ];
+
+        return (
           <div
-            onClick={e => e.stopPropagation()}
-            className="relative w-full max-w-sm aspect-[9/16] rounded-3xl overflow-hidden border border-[#d89756]/55 bg-black shadow-2xl"
+            onClick={() => {
+              setVibeCommentsOpen(false);
+              setActiveVibeIndex(null);
+            }}
+            className="fixed inset-0 z-50 bg-black flex items-center justify-center"
           >
-            <img
-              src={activeStory.mediaUrl}
-              alt={activeStory.studioName}
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-x-0 top-0 p-4 bg-gradient-to-b from-black/80 to-transparent flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src={activeStory.avatar}
-                  alt={activeStory.studioName}
-                  className="w-9 h-9 rounded-full object-cover border border-[#d89756]"
+            <div
+              onClick={e => e.stopPropagation()}
+              className="relative w-full max-w-[430px] h-[100dvh] bg-black overflow-hidden md:border-x md:border-[#d89756]/45"
+            >
+              {activeVibe.mediaType === 'video' ? (
+                <video
+                  src={sanitizeMediaSrc(activeVibe.mediaUrl, '')}
+                  autoPlay
+                  loop
+                  playsInline
+                  className="w-full h-full object-cover"
                 />
-                <div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-xs font-bold text-white">{activeStory.studioName}</span>
-                    <VerifiedBadge isVerified={activeStory.isVerified} mode="icon" />
+              ) : (
+                <img
+                  src={sanitizeMediaSrc(activeVibe.mediaUrl, '/media/posters/poster_cinema_horizon.jpg')}
+                  alt={activeVibe.studioName}
+                  className="w-full h-full object-cover"
+                />
+              )}
+
+              {/* Top 24h Progress + Studio Bar */}
+              <div className="absolute inset-x-0 top-0 z-20 p-3.5 pt-4 bg-gradient-to-b from-black/85 via-black/40 to-transparent space-y-2.5">
+                <div className="flex items-center gap-1">
+                  {vibesList.map((v, i) => (
+                    <div
+                      key={v.id}
+                      className="h-1 flex-1 rounded-full bg-white/25 overflow-hidden"
+                    >
+                      <div
+                        className={`h-full transition-all ${
+                          i <= activeVibeIndex ? 'w-full bg-[#eab97c]' : 'w-0'
+                        }`}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={activeVibe.avatar}
+                      alt={activeVibe.studioName}
+                      className="w-9 h-9 rounded-full object-cover border border-[#d89756] shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span className="text-xs font-bold text-white truncate">
+                          {activeVibe.studioName}
+                        </span>
+                        <VerifiedBadge isVerified={activeVibe.isVerified} mode="icon" />
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#2f0613]/85 border border-[#d89756]/60 text-[9px] font-bold text-[#eab97c]">
+                          24h · {remainingHours}h left
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-[#eab97c] block truncate">
+                        @{activeVibe.username}
+                      </span>
+                    </div>
                   </div>
-                  <span className="text-[10px] text-[#eab97c]">@{activeStory.username}</span>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVibeCommentsOpen(false);
+                      setActiveVibeIndex(null);
+                    }}
+                    aria-label="Close Vibe"
+                    className="w-9 h-9 rounded-full bg-black/60 border border-white/20 text-white flex items-center justify-center shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveStory(null)}
-                aria-label="Close story"
-                className="w-9 h-9 rounded-full bg-black/60 border border-white/20 text-white flex items-center justify-center"
+
+              {/* Left / Right Tap Areas to Navigate 24h Vibes */}
+              <div className="absolute inset-y-20 left-0 w-1/3 z-10" onClick={() => {
+                if (activeVibeIndex > 0) setActiveVibeIndex(activeVibeIndex - 1);
+              }} />
+              <div className="absolute inset-y-20 left-1/3 right-20 z-10" onClick={() => {
+                if (activeVibeIndex < vibesList.length - 1) {
+                  setActiveVibeIndex(activeVibeIndex + 1);
+                } else {
+                  setActiveVibeIndex(null);
+                }
+              }} />
+
+              {/* Right-Side Action Rail: Like / Comment / Share / Save */}
+              <div
+                onClick={e => e.stopPropagation()}
+                className="absolute right-3 bottom-8 z-20 flex flex-col items-center gap-4"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="absolute inset-x-0 bottom-0 p-5 bg-gradient-to-t from-black/90 to-transparent">
-              <p className="text-sm text-white font-medium">{activeStory.caption}</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLikedVibeIds(prev => ({ ...prev, [activeVibe.id]: !prev[activeVibe.id] }))
+                  }
+                  aria-label="Like Vibe"
+                  className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
+                >
+                  <span
+                    className={`w-10 h-10 rounded-full border backdrop-blur-md flex items-center justify-center ${
+                      isVibeLiked
+                        ? 'bg-rose-600/95 border-rose-300/75 text-white'
+                        : 'bg-black/55 border-white/20 text-white'
+                    }`}
+                  >
+                    <Heart className={`w-5 h-5 ${isVibeLiked ? 'fill-white' : ''}`} />
+                  </span>
+                  <span className="text-[11px] font-bold font-mono-tabular text-white drop-shadow">
+                    {vibeLikeTotal}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setVibeCommentsOpen(v => !v)}
+                  aria-label="Comment on Vibe"
+                  className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
+                >
+                  <span className="w-10 h-10 rounded-full bg-black/55 border border-white/20 backdrop-blur-md flex items-center justify-center text-white">
+                    <MessageCircle className="w-5 h-5" />
+                  </span>
+                  <span className="text-[11px] font-bold text-white/95 drop-shadow">
+                    {activeComments.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const url = window.location.href;
+                    if (navigator.share) {
+                      try {
+                        await navigator.share({
+                          title: `${activeVibe.studioName} Vibe`,
+                          text: activeVibe.caption,
+                          url,
+                        });
+                        return;
+                      } catch {
+                        // Cancelled
+                      }
+                    }
+                    try {
+                      await navigator.clipboard.writeText(url);
+                      showToast('Vibe link copied!');
+                    } catch {
+                      showToast('Vibe ready to share.');
+                    }
+                  }}
+                  aria-label="Share Vibe"
+                  className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
+                >
+                  <span className="w-10 h-10 rounded-full bg-black/55 border border-white/20 backdrop-blur-md flex items-center justify-center text-white">
+                    <Send className="w-5 h-5" />
+                  </span>
+                  <span className="text-[11px] font-bold text-white/95 drop-shadow">Share</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSavedVibeIds(prev => {
+                      const next = { ...prev, [activeVibe.id]: !prev[activeVibe.id] };
+                      try {
+                        window.localStorage.setItem('momicore_saved_vibes', JSON.stringify(next));
+                      } catch {
+                        // Ignore
+                      }
+                      showToast(next[activeVibe.id] ? 'Saved Vibe!' : 'Removed saved Vibe');
+                      return next;
+                    });
+                  }}
+                  aria-label="Save Vibe"
+                  className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
+                >
+                  <span
+                    className={`w-10 h-10 rounded-full border backdrop-blur-md flex items-center justify-center ${
+                      isVibeSaved
+                        ? 'mc-btn-copper'
+                        : 'bg-black/55 border-white/20 text-white'
+                    }`}
+                  >
+                    <Bookmark className={`w-5 h-5 ${isVibeSaved ? 'fill-current' : ''}`} />
+                  </span>
+                  <span className="text-[11px] font-bold text-white/95 drop-shadow">
+                    {isVibeSaved ? 'Saved' : 'Save'}
+                  </span>
+                </button>
+              </div>
+
+              {/* Bottom Caption */}
+              <div className="absolute inset-x-0 bottom-0 z-10 p-5 pr-20 bg-gradient-to-t from-black/95 via-black/50 to-transparent pointer-events-none">
+                <p className="text-sm text-white font-medium drop-shadow">{activeVibe.caption}</p>
+                <p className="text-[10px] text-[#eab97c] mt-1 font-semibold">
+                  Vibe · Visible 24 hours only
+                </p>
+              </div>
+
+              {/* Vibe Comment Sheet */}
+              {vibeCommentsOpen && (
+                <div
+                  onClick={e => e.stopPropagation()}
+                  className="absolute inset-x-0 bottom-0 z-30 momi-modal rounded-t-3xl p-4 space-y-3 max-h-[58dvh] flex flex-col"
+                >
+                  <div className="flex items-center justify-between border-b momi-border pb-2">
+                    <span className="font-display text-xs font-bold momi-gold">
+                      Vibe Comments
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setVibeCommentsOpen(false)}
+                      aria-label="Close Vibe comments"
+                      className="w-7 h-7 rounded-full momi-btn-secondary flex items-center justify-center"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto space-y-2">
+                    {activeComments.map(c => (
+                      <div key={c.id} className="momi-surface rounded-xl p-2.5 text-xs">
+                        <span className="font-bold momi-gold">@{c.author}</span>{' '}
+                        <span className="momi-text">{c.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <form
+                    onSubmit={e => {
+                      e.preventDefault();
+                      if (!vibeCommentDraft.trim()) return;
+                      setVibeCommentsMap(prev => ({
+                        ...prev,
+                        [activeVibe.id]: [
+                          ...(prev[activeVibe.id] || activeComments),
+                          {
+                            id: `vc-${Date.now()}`,
+                            author: currentUser?.username || 'visitor',
+                            text: vibeCommentDraft.trim(),
+                          },
+                        ],
+                      }));
+                      setVibeCommentDraft('');
+                    }}
+                    className="flex items-center gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={vibeCommentDraft}
+                      onChange={e => setVibeCommentDraft(e.target.value)}
+                      placeholder="Reply to Vibe..."
+                      className="flex-1 min-h-[38px] rounded-xl momi-input px-3 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="mc-btn-copper min-h-[38px] px-3.5 rounded-xl text-xs font-bold"
+                    >
+                      Post
+                    </button>
+                  </form>
+                </div>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Comments Drawer Modal */}
       {commentPost && (

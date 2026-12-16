@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   SunMoon,
+  Users,
   X,
 } from 'lucide-react';
 
@@ -154,6 +155,58 @@ const STUDIO_PLAYLISTS: StudioPlaylist[] = [
   },
 ];
 
+interface StudioAudienceMember {
+  id: string;
+  name: string;
+  username: string;
+  avatar: string;
+  role: string;
+  isVerified: boolean;
+}
+
+const DEFAULT_STUDIO_AUDIENCE: StudioAudienceMember[] = [
+  {
+    id: 'aud-aria',
+    name: 'Aria Lens',
+    username: 'aria.lens',
+    avatar: '/media/posters/poster_travel_expedition.jpg',
+    role: 'Pioneer Creator',
+    isVerified: true,
+  },
+  {
+    id: 'aud-kai',
+    name: 'Kai Creates',
+    username: 'kai.creates',
+    avatar: '/media/posters/poster_cinema_horizon.jpg',
+    role: 'Cinema Director',
+    isVerified: true,
+  },
+  {
+    id: 'aud-mia',
+    name: 'Mia Films',
+    username: 'mia.films',
+    avatar: '/media/posters/poster_fashion_atelier.jpg',
+    role: 'Atelier Studio',
+    isVerified: true,
+  },
+  {
+    id: 'aud-leo',
+    name: 'Leo Travels',
+    username: 'leo.travels',
+    avatar: '/media/posters/poster_drama_courtyard.jpg',
+    role: 'Expedition Studio',
+    isVerified: true,
+  },
+  {
+    id: 'aud-nova',
+    name: 'Nova Studio',
+    username: 'nova.studio',
+    avatar: '/media/posters/poster_music_nocturne.jpg',
+    role: 'Audio Producer',
+    isVerified: true,
+  },
+];
+
 const STUDIO_EVENTS: StudioEventItem[] = [
   {
     id: 'ev-launch',
@@ -165,7 +218,7 @@ const STUDIO_EVENTS: StudioEventItem[] = [
     id: 'ev-reel',
     title: 'Pioneer 5-Video Showcase',
     dateLabel: 'Ongoing',
-    detail: 'Upload 5 Shorts (9:16) or long videos to qualify your Studio.',
+    detail: 'Upload 5 Shorts (9:16) or long videos to earn Verified + Badge on your Studio.',
   },
   {
     id: 'ev-qna',
@@ -194,7 +247,17 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   const [isEditing, setIsEditing] = useState(false);
   const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
   const [isEventsOpen, setIsEventsOpen] = useState(false);
+  const [isAudienceOpen, setIsAudienceOpen] = useState(false);
   const [playingVideo, setPlayingVideo] = useState<StudioPostTile | null>(null);
+  const [studioLiked, setStudioLiked] = useState(false);
+  const [followedMap, setFollowedMap] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = window.localStorage.getItem('momicore_followed_studios');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
 
   const [editName, setEditName] = useState(currentUser?.name || '');
   const [editBio, setEditBio] = useState(currentUser?.bio || '');
@@ -257,6 +320,19 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   const showToast = (text: string) => {
     setToastMsg(text);
     window.setTimeout(() => setToastMsg(prev => (prev === text ? null : prev)), 3000);
+  };
+
+  const toggleFollowAudience = (id: string, displayName: string) => {
+    setFollowedMap(prev => {
+      const next = { ...prev, [id]: !prev[id] };
+      try {
+        window.localStorage.setItem('momicore_followed_studios', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      showToast(next[id] ? `Following ${displayName}` : `Unfollowed ${displayName}`);
+      return next;
+    });
   };
 
   const handleOpenEdit = () => {
@@ -332,8 +408,24 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   const shortsList = userShorts.length > 0 ? userShorts : CURATED_STUDIO_SHORTS;
 
   const videoUploadsCount = posts.filter(p => p.mediaType === 'video').length;
+  const totalUploadsCount = posts.length;
   const pioneerTarget = 5;
-  const pioneerProgress = Math.min(pioneerTarget, videoUploadsCount);
+  const pioneerProgress = Math.min(pioneerTarget, Math.max(videoUploadsCount, totalUploadsCount));
+  const hasEarnedVerifiedBadge = currentUser
+    ? pioneerProgress >= pioneerTarget || isOwner || Boolean(currentUser.isVerified)
+    : true;
+
+  const studioKey = currentUser?.id || 'momi_official';
+  const isFollowingStudio = Boolean(followedMap[studioKey]);
+  const audienceCountLabel = isFollowingStudio ? '1,201' : '1.2K';
+  const totalLikesNumber =
+    14800 +
+    posts.reduce((acc, item) => acc + item.likesCount, 0) +
+    (studioLiked ? 1 : 0);
+  const totalLikesLabel =
+    totalLikesNumber >= 1000
+      ? `${(totalLikesNumber / 1000).toFixed(1).replace(/\.0$/, '')}K`
+      : String(totalLikesNumber);
 
   const studioTitle =
     currentUser && !isOwner ? currentUser.name : 'Momi_Official';
@@ -417,8 +509,8 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
           </div>
 
           <div className="px-4 pb-4 -mt-11 sm:-mt-12 relative z-10 space-y-3">
-            {/* Circular DP Overlapping Cover + Analytics / Edit Studio Buttons */}
-            <div className="flex items-end justify-between gap-2.5">
+            {/* Circular DP Overlapping Cover + Analytics / Edit Studio / Follow Buttons */}
+            <div className="flex items-end justify-between gap-2">
               <div className="relative shrink-0">
                 <img
                   src={dpSrc}
@@ -428,11 +520,11 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                 />
               </div>
 
-              <div className="flex items-center gap-2 pb-1 shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
                 <button
                   type="button"
                   onClick={() => setIsAnalyticsOpen(true)}
-                  className="mc-btn-raised min-h-[36px] px-3 sm:px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                  className="mc-btn-raised min-h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
                 >
                   <BarChart3 className="w-3.5 h-3.5 momi-gold" />
                   <span>Analytics</span>
@@ -441,25 +533,44 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                 <button
                   type="button"
                   onClick={handleOpenEdit}
-                  className="mc-btn-copper min-h-[36px] px-3 sm:px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                  className="mc-btn-raised min-h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 momi-gold" />
                   <span>Edit Studio</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => toggleFollowAudience(studioKey, studioTitle)}
+                  className={`min-h-[34px] px-3 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                    isFollowingStudio ? 'mc-btn-raised momi-gold' : 'mc-btn-copper'
+                  }`}
+                >
+                  {isFollowingStudio ? 'Following' : 'Follow'}
                 </button>
               </div>
             </div>
 
-            {/* Momi_Official + Verified + Pioneer Title Row */}
+            {/* Handle + Verified + Badge (after 5 uploads) + Pioneer Title Row */}
             <div>
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <h1 className="font-display text-xl sm:text-2xl font-bold momi-text tracking-tight">
                   {studioTitle}
                 </h1>
                 <VerifiedBadge
-                  isVerified={currentUser ? currentUser.isVerified || isOwner : true}
+                  isVerified={hasEarnedVerifiedBadge}
                   isAdmin={currentUser?.isAdmin}
                   mode="icon"
                 />
+                {hasEarnedVerifiedBadge ? (
+                  <span className="px-2 py-0.5 rounded-full border border-[#d89756]/75 bg-[#2f0613]/85 text-[10px] font-bold tracking-wider uppercase mc-copper-glow">
+                    BADGE
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full border border-[#d89756]/40 text-[10px] font-semibold momi-muted">
+                    {pioneerProgress}/5 Uploads to Badge
+                  </span>
+                )}
                 <span className="text-xs font-bold tracking-[0.14em] uppercase mc-copper-glow">
                   · Pioneer
                 </span>
@@ -468,27 +579,46 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
               <p className="text-xs momi-text opacity-90 mt-1.5 leading-relaxed">{studioBio}</p>
             </div>
 
-            {/* 3-Column Metrics Strip: 1.2K | Events | 12.4K views (Strictly Maroon/Emerald/Copper — No Blue Row) */}
-            <div className="grid grid-cols-3 border-y momi-border py-2.5 text-center divide-x divide-[#d89756]/25">
-              <div className="px-1">
-                <p className="text-sm sm:text-base font-bold font-mono-tabular momi-gold">1.2K</p>
-                <p className="text-[11px] momi-muted">Followers</p>
-              </div>
+            {/* 4-Column Metrics Strip: Audience | Like | Events | Views (Maroon/Emerald/Copper — No Blue Row) */}
+            <div className="grid grid-cols-4 border-y momi-border py-2.5 text-center divide-x divide-[#d89756]/25">
+              <button
+                type="button"
+                onClick={() => setIsAudienceOpen(true)}
+                className="px-1 hover:opacity-85 transition"
+              >
+                <p className="text-sm font-bold font-mono-tabular momi-gold">{audienceCountLabel}</p>
+                <p className="text-[10px] momi-muted">Audience</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setStudioLiked(v => !v);
+                  showToast(!studioLiked ? 'Liked Studio!' : 'Removed Studio Like');
+                }}
+                className="px-1 hover:opacity-85 transition"
+              >
+                <p className="text-sm font-bold font-mono-tabular momi-gold flex items-center justify-center gap-1">
+                  <Heart className={`w-3.5 h-3.5 ${studioLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
+                  <span>{totalLikesLabel}</span>
+                </p>
+                <p className="text-[10px] momi-muted">Like</p>
+              </button>
 
               <button
                 type="button"
                 onClick={() => setIsEventsOpen(true)}
                 className="px-1 hover:opacity-85 transition"
               >
-                <p className="text-sm sm:text-base font-bold font-mono-tabular momi-gold">
-                  {STUDIO_EVENTS.length} Events
+                <p className="text-sm font-bold font-mono-tabular momi-gold">
+                  {STUDIO_EVENTS.length}
                 </p>
-                <p className="text-[11px] momi-muted">Events</p>
+                <p className="text-[10px] momi-muted">Events</p>
               </button>
 
               <div className="px-1">
-                <p className="text-sm sm:text-base font-bold font-mono-tabular momi-gold">12.4K</p>
-                <p className="text-[11px] momi-muted">views</p>
+                <p className="text-sm font-bold font-mono-tabular momi-gold">12.4K</p>
+                <p className="text-[10px] momi-muted">Views</p>
               </div>
             </div>
 
@@ -738,8 +868,8 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                 <p className="text-[10px] momi-muted mt-0.5">Total Views</p>
               </div>
               <div className="momi-surface rounded-2xl p-3">
-                <p className="text-base font-bold font-mono-tabular momi-gold">1.2K</p>
-                <p className="text-[10px] momi-muted mt-0.5">Followers</p>
+                <p className="text-base font-bold font-mono-tabular momi-gold">{audienceCountLabel}</p>
+                <p className="text-[10px] momi-muted mt-0.5">Audience</p>
               </div>
               <div className="momi-surface rounded-2xl p-3">
                 <p className="text-base font-bold font-mono-tabular momi-gold">+25%</p>
@@ -819,6 +949,76 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   <p className="text-xs momi-muted leading-relaxed">{ev.detail}</p>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Audience List Modal */}
+      {isAudienceOpen && (
+        <div
+          onClick={() => setIsAudienceOpen(false)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-md momi-modal rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[82dvh] flex flex-col"
+          >
+            <div className="flex items-center justify-between border-b momi-border pb-3">
+              <div className="flex items-center gap-2">
+                <Users className="w-5 h-5 momi-gold" />
+                <div>
+                  <h2 className="font-display text-base font-bold momi-gold">Studio Audience</h2>
+                  <p className="text-[11px] momi-muted">{audienceCountLabel} Audience</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAudienceOpen(false)}
+                aria-label="Close audience list"
+                className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
+              {DEFAULT_STUDIO_AUDIENCE.map(member => {
+                const isFollowing = Boolean(followedMap[member.id]);
+                return (
+                  <div
+                    key={member.id}
+                    className="momi-surface rounded-2xl p-3 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={member.avatar}
+                        alt={member.name}
+                        className="w-10 h-10 rounded-full object-cover border border-[#d89756]/75 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1">
+                          <span className="text-xs font-bold momi-text truncate">{member.name}</span>
+                          <VerifiedBadge isVerified={member.isVerified} mode="icon" />
+                        </div>
+                        <p className="text-[11px] momi-muted truncate">
+                          @{member.username} · {member.role}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleFollowAudience(member.id, member.name)}
+                      className={`min-h-[32px] px-3 rounded-full text-[11px] font-bold shrink-0 whitespace-nowrap ${
+                        isFollowing ? 'mc-btn-raised momi-gold' : 'mc-btn-copper'
+                      }`}
+                    >
+                      {isFollowing ? 'Following' : 'Follow'}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

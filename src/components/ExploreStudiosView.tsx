@@ -22,7 +22,7 @@ interface ExploreStudioItem {
   avatar: string;
   coverUrl: string;
   category: string;
-  followersLabel: string;
+  audienceLabel: string;
   bio: string;
   isVerified: boolean;
 }
@@ -48,8 +48,8 @@ const FEATURED_STUDIOS: ExploreStudioItem[] = [
     avatar: '/media/posters/poster_travel_expedition.jpg',
     coverUrl: '/media/posters/poster_travel_expedition.jpg',
     category: 'Travel',
-    followersLabel: '142K followers',
-    bio: 'Mediterranean coastal cinematography & landscape stories.',
+    audienceLabel: '142K Audience',
+    bio: 'Mediterranean coastal cinematography & landscape Vibes.',
     isVerified: true,
   },
   {
@@ -59,7 +59,7 @@ const FEATURED_STUDIOS: ExploreStudioItem[] = [
     avatar: '/media/posters/poster_cinema_horizon.jpg',
     coverUrl: '/media/posters/poster_cinema_horizon.jpg',
     category: 'Cinema',
-    followersLabel: '185K followers',
+    audienceLabel: '185K Audience',
     bio: 'Anamorphic short films and behind-the-lens craft from Kyoto.',
     isVerified: true,
   },
@@ -70,7 +70,7 @@ const FEATURED_STUDIOS: ExploreStudioItem[] = [
     avatar: '/media/posters/poster_fashion_atelier.jpg',
     coverUrl: '/media/posters/poster_fashion_atelier.jpg',
     category: 'Fashion',
-    followersLabel: '128K followers',
+    audienceLabel: '128K Audience',
     bio: 'Atelier lookbooks, editorial reels, and studio design.',
     isVerified: true,
   },
@@ -81,7 +81,7 @@ const FEATURED_STUDIOS: ExploreStudioItem[] = [
     avatar: '/media/posters/poster_drama_courtyard.jpg',
     coverUrl: '/media/posters/poster_drama_courtyard.jpg',
     category: 'Travel',
-    followersLabel: '96K followers',
+    audienceLabel: '96K Audience',
     bio: 'Slow-travel expeditions across alpine passes & historic towns.',
     isVerified: true,
   },
@@ -92,7 +92,7 @@ const FEATURED_STUDIOS: ExploreStudioItem[] = [
     avatar: '/media/posters/poster_music_nocturne.jpg',
     coverUrl: '/media/posters/poster_music_nocturne.jpg',
     category: 'Music',
-    followersLabel: '210K followers',
+    audienceLabel: '210K Audience',
     bio: 'Nocturnal studio sessions, acoustic scores, and sound design.',
     isVerified: true,
   },
@@ -103,8 +103,8 @@ const FEATURED_STUDIOS: ExploreStudioItem[] = [
     avatar: '/media/posters/poster_academy_studio.jpg',
     coverUrl: '/media/posters/poster_academy_studio.jpg',
     category: 'Learning',
-    followersLabel: '64K followers',
-    bio: 'Creator workshops on color grading, editing & storytelling.',
+    audienceLabel: '64K Audience',
+    bio: 'Creator workshops on color grading, editing & filmmaking.',
     isVerified: true,
   },
 ];
@@ -155,7 +155,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
             avatar: sanitizeMediaSrc(p.avatar, '/media/posters/poster_cinema_horizon.jpg'),
             coverUrl: sanitizeMediaSrc(p.banner_url, '/media/posters/poster_cinema_horizon.jpg'),
             category: 'Cinema',
-            followersLabel: p.is_verified ? 'Verified Studio' : 'Creator Studio',
+            audienceLabel: p.is_verified ? 'Verified Studio' : 'Creator Studio',
             bio: String(p.bio || 'MomiCore Pioneer Studio'),
             isVerified: Boolean(p.is_verified),
           }));
@@ -347,7 +347,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                           <VerifiedBadge isVerified={studio.isVerified} mode="icon" />
                         </div>
                         <p className="text-[11px] momi-gold font-mono-tabular">
-                          @{studio.username} · {studio.followersLabel}
+                          @{studio.username} · {studio.audienceLabel}
                         </p>
                         <p className="text-xs momi-muted line-clamp-2 leading-relaxed">
                           {studio.bio}

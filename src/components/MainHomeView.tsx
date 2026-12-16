@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { User } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
-import { MomiThemeMode, formatThemeModeLabel } from '../lib/theme';
+import { MomiThemeMode } from '../lib/theme';
 import { MomiLogo } from './MomiLogo';
+import { ThemeMenuButton } from './ThemeMenuButton';
 import { VerifiedBadge } from './VerifiedBadge';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import {
@@ -22,7 +23,6 @@ import {
   Plus,
   Search,
   Send,
-  SunMoon,
   UploadCloud,
   X,
 } from 'lucide-react';
@@ -79,6 +79,7 @@ interface MainHomeViewProps {
   currentUser: User | null;
   isOwner: boolean;
   themeMode: MomiThemeMode;
+  onSelectTheme?: (mode: MomiThemeMode) => void;
   onCycleTheme: () => void;
   onOpenAuth: () => void;
   onOpenShorts: () => void;
@@ -267,6 +268,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   currentUser,
   isOwner,
   themeMode,
+  onSelectTheme,
   onCycleTheme,
   onOpenAuth,
   onOpenShorts,
@@ -891,15 +893,12 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               <span>Jan 13</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onCycleTheme}
-              aria-label={`Theme mode: ${formatThemeModeLabel(themeMode)}`}
-              className="mc-btn-raised h-9 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
-            >
-              <SunMoon className="w-3.5 h-3.5 momi-gold" />
-              <span className="hidden xs:inline">{formatThemeModeLabel(themeMode)}</span>
-            </button>
+            <ThemeMenuButton
+              themeMode={themeMode}
+              onSelectTheme={onSelectTheme}
+              onCycleTheme={onCycleTheme}
+              compactOnXs
+            />
 
             {!currentUser && (
               <button

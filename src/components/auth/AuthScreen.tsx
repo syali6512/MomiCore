@@ -4,7 +4,8 @@ import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { supabaseService, isOwnerEmail } from '../../services/supabaseService';
 import { MomiLogo } from '../MomiLogo';
 import { savePendingAuth } from './AuthLayout';
-import { MomiThemeMode, formatThemeModeLabel } from '../../lib/theme';
+import { MomiThemeMode } from '../../lib/theme';
+import { ThemeMenuButton } from '../ThemeMenuButton';
 import {
   AlertCircle,
   ArrowLeft,
@@ -15,12 +16,12 @@ import {
   Loader2,
   Lock,
   Mail,
-  SunMoon,
 } from 'lucide-react';
 
 interface AuthScreenProps {
   initialTab?: 'signin' | 'signup';
   themeMode: MomiThemeMode;
+  onSelectTheme?: (mode: MomiThemeMode) => void;
   onCycleTheme: () => void;
   onNavigate: (
     path: '/' | '/explore' | '/shorts' | '/profile' | '/signup' | '/verify' | '/login' | '/forgot-password' | '/january-13'
@@ -31,6 +32,7 @@ interface AuthScreenProps {
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   initialTab = 'signup',
   themeMode,
+  onSelectTheme,
   onCycleTheme,
   onNavigate,
   onAuthSuccess,
@@ -223,15 +225,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <span>Jan 13</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onCycleTheme}
-            aria-label={`Switch theme mode (${formatThemeModeLabel(themeMode)})`}
-            className="mc-btn-raised min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <SunMoon className="w-3.5 h-3.5 momi-gold" />
-            <span>{formatThemeModeLabel(themeMode)}</span>
-          </button>
+          <ThemeMenuButton
+            themeMode={themeMode}
+            onSelectTheme={onSelectTheme}
+            onCycleTheme={onCycleTheme}
+            size="sm"
+          />
         </div>
       </header>
 

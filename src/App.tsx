@@ -5,8 +5,9 @@ import { initAutoUpdate, applyAppUpdate, AppUpdateInfo } from './lib/autoUpdate'
 import {
   MomiThemeMode,
   applyThemeMode,
-  getSavedThemeMode,
+  getInitialThemeMode,
   nextThemeMode,
+  saveThemeOption,
 } from './lib/theme';
 import { useRealtimeVisitors } from './lib/visitorTracker';
 import { supabaseService, isOwnerEmail } from './services/supabaseService';
@@ -58,7 +59,7 @@ export default function App() {
   const [pathname, setPathname] = useState<string>(() =>
     typeof window !== 'undefined' ? window.location.pathname : '/'
   );
-  const [themeMode, setThemeMode] = useState<MomiThemeMode>(() => getSavedThemeMode());
+  const [themeMode, setThemeMode] = useState<MomiThemeMode>(() => getInitialThemeMode());
   const [exploreQuery, setExploreQuery] = useState('');
   const [ownerMode, setOwnerMode] = useState<'none' | 'dashboard' | 'legacy_studio'>('none');
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -185,8 +186,12 @@ export default function App() {
     };
   }, []);
 
+  const handleSelectTheme = useCallback((mode: MomiThemeMode) => {
+    setThemeMode(saveThemeOption(mode));
+  }, []);
+
   const handleCycleTheme = useCallback(() => {
-    setThemeMode(prev => nextThemeMode(prev));
+    setThemeMode(prev => saveThemeOption(nextThemeMode(prev)));
   }, []);
 
   const handleLogout = async () => {
@@ -245,6 +250,7 @@ export default function App() {
         <AuthScreen
           initialTab={isSignupRoute ? 'signup' : 'signin'}
           themeMode={themeMode}
+          onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
           onNavigate={navigateTo}
           onAuthSuccess={user => {
@@ -260,6 +266,7 @@ export default function App() {
         <January13Page
           currentUser={currentUser}
           themeMode={themeMode}
+          onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
           onBackHome={() => navigateTo('/')}
           onOpenAuth={() => navigateTo('/signup')}
@@ -283,6 +290,7 @@ export default function App() {
           currentUser={currentUser}
           initialQuery={exploreQuery}
           themeMode={themeMode}
+          onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
           onOpenShorts={() => navigateTo('/shorts')}
           onOpenJanuary13={() => navigateTo('/january-13')}
@@ -293,7 +301,7 @@ export default function App() {
           currentUser={currentUser}
           isOwner={isOwner}
           themeMode={themeMode}
-          onSelectTheme={m => setThemeMode(m)}
+          onSelectTheme={handleSelectTheme}
           onOpenAuth={() => navigateTo('/signup')}
           onOpenShorts={() => navigateTo('/shorts')}
           onOpenJanuary13={() => navigateTo('/january-13')}
@@ -350,6 +358,7 @@ export default function App() {
           currentUser={currentUser}
           isOwner={isOwner}
           themeMode={themeMode}
+          onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
           onOpenAuth={() => navigateTo('/signup')}
           onOpenShorts={() => navigateTo('/shorts')}

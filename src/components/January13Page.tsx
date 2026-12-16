@@ -1,12 +1,14 @@
 import React from 'react';
 import { User } from '../types';
 import { MomiLogo } from './MomiLogo';
-import { MomiThemeMode, formatThemeModeLabel } from '../lib/theme';
-import { ArrowLeft, SunMoon } from 'lucide-react';
+import { MomiThemeMode } from '../lib/theme';
+import { ThemeMenuButton } from './ThemeMenuButton';
+import { ArrowLeft } from 'lucide-react';
 
 interface January13PageProps {
   currentUser: User | null;
   themeMode: MomiThemeMode;
+  onSelectTheme?: (mode: MomiThemeMode) => void;
   onCycleTheme: () => void;
   onBackHome: () => void;
   onOpenAuth: () => void;
@@ -16,6 +18,7 @@ interface January13PageProps {
 export const January13Page: React.FC<January13PageProps> = ({
   currentUser,
   themeMode,
+  onSelectTheme,
   onCycleTheme,
   onBackHome,
   onOpenAuth,
@@ -35,15 +38,12 @@ export const January13Page: React.FC<January13PageProps> = ({
             <span>Home</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onCycleTheme}
-            aria-label={`Switch theme mode (${formatThemeModeLabel(themeMode)})`}
-            className="mc-btn-raised min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <SunMoon className="w-3.5 h-3.5 momi-gold" />
-            <span>{formatThemeModeLabel(themeMode)}</span>
-          </button>
+          <ThemeMenuButton
+            themeMode={themeMode}
+            onSelectTheme={onSelectTheme}
+            onCycleTheme={onCycleTheme}
+            size="sm"
+          />
         </div>
 
         <div className="flex items-center gap-3">

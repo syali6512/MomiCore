@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { User } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { MomiThemeMode, formatThemeModeLabel } from '../lib/theme';
+import { MomiThemeMode } from '../lib/theme';
 import { MomiLogo } from './MomiLogo';
+import { ThemeMenuButton } from './ThemeMenuButton';
 import { VerifiedBadge } from './VerifiedBadge';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import {
@@ -11,7 +12,6 @@ import {
   Film,
   Play,
   Search,
-  SunMoon,
   Users,
 } from 'lucide-react';
 
@@ -31,6 +31,7 @@ interface ExploreStudiosViewProps {
   currentUser: User | null;
   initialQuery?: string;
   themeMode: MomiThemeMode;
+  onSelectTheme?: (mode: MomiThemeMode) => void;
   onCycleTheme: () => void;
   onOpenShorts: () => void;
   onOpenJanuary13: () => void;
@@ -112,6 +113,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
   currentUser,
   initialQuery = '',
   themeMode,
+  onSelectTheme,
   onCycleTheme,
   onOpenShorts,
   onOpenJanuary13,
@@ -225,14 +227,11 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
               <span>Jan 13</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onCycleTheme}
-              className="mc-btn-raised h-9 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
-            >
-              <SunMoon className="w-3.5 h-3.5 momi-gold" />
-              <span>{formatThemeModeLabel(themeMode)}</span>
-            </button>
+            <ThemeMenuButton
+              themeMode={themeMode}
+              onSelectTheme={onSelectTheme}
+              onCycleTheme={onCycleTheme}
+            />
           </div>
         </div>
       </header>

@@ -2,22 +2,26 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { User } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { supabaseService } from '../services/supabaseService';
-import { MomiThemeMode, formatThemeModeLabel } from '../lib/theme';
+import { MomiThemeMode, THEME_OPTIONS } from '../lib/theme';
 import { MomiLogo } from './MomiLogo';
 import { VerifiedBadge } from './VerifiedBadge';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import {
   AlertCircle,
   Award,
-  Bookmark,
+  BarChart3,
   Calendar,
   Camera,
   CheckCircle2,
   Film,
   Heart,
+  ImagePlus,
+  ListVideo,
   Loader2,
+  LogIn,
   LogOut,
   MonitorPlay,
+  Play,
   ShieldCheck,
   SlidersHorizontal,
   SunMoon,
@@ -35,6 +39,22 @@ interface StudioPostTile {
   likesCount: number;
 }
 
+interface StudioPlaylist {
+  id: string;
+  title: string;
+  countLabel: string;
+  coverUrl: string;
+  subtitle: string;
+  target: 'videos' | 'shorts';
+}
+
+interface StudioEventItem {
+  id: string;
+  title: string;
+  dateLabel: string;
+  detail: string;
+}
+
 interface StudioProfileViewProps {
   currentUser: User | null;
   isOwner: boolean;
@@ -48,6 +68,113 @@ interface StudioProfileViewProps {
   onLogout: () => Promise<void> | void;
 }
 
+const DEFAULT_COVER_URL = '/media/posters/poster_cinema_horizon.jpg';
+const DEFAULT_AVATAR_URL = '/media/posters/poster_fashion_atelier.jpg';
+
+const CURATED_STUDIO_VIDEOS: StudioPostTile[] = [
+  {
+    id: 'sv-1',
+    mediaType: 'video',
+    mediaUrl: '/media/video/golden_horizon_broll.mp4',
+    thumbnailUrl: '/media/posters/poster_travel_expedition.jpg',
+    caption: 'Santorini Golden Hour — Momi_Official Premiere Cut',
+    category: 'Landscape · Travel',
+    durationSeconds: 142,
+    likesCount: 6420,
+  },
+  {
+    id: 'sv-2',
+    mediaType: 'video',
+    mediaUrl: '/media/video/atelier_editorial_reel.mp4',
+    thumbnailUrl: '/media/posters/poster_cinema_horizon.jpg',
+    caption: 'Kyoto Studio Lookbook — Anamorphic 16:9',
+    category: 'Landscape · Cinema',
+    durationSeconds: 198,
+    likesCount: 5980,
+  },
+];
+
+const CURATED_STUDIO_SHORTS: StudioPostTile[] = [
+  {
+    id: 'ss-1',
+    mediaType: 'video',
+    mediaUrl: '/media/video/intro_kinetic_creator_5s.mp4',
+    thumbnailUrl: '/media/posters/poster_academy_studio.jpg',
+    caption: 'Behind the Lens in 15s',
+    category: 'Shorts · Studio',
+    durationSeconds: 15,
+    likesCount: 4120,
+  },
+  {
+    id: 'ss-2',
+    mediaType: 'video',
+    mediaUrl: '/media/video/amber_spectrum_motion.mp4',
+    thumbnailUrl: '/media/posters/poster_culinary_alchemy.jpg',
+    caption: 'Copper & Emerald Lighting Setup',
+    category: 'Shorts · Studio',
+    durationSeconds: 22,
+    likesCount: 3840,
+  },
+  {
+    id: 'ss-3',
+    mediaType: 'video',
+    mediaUrl: '/media/video/crimson_ember_waves.mp4',
+    thumbnailUrl: '/media/posters/poster_music_nocturne.jpg',
+    caption: 'Midnight Studio Acoustic Session',
+    category: 'Shorts · Music',
+    durationSeconds: 28,
+    likesCount: 2910,
+  },
+];
+
+const STUDIO_PLAYLISTS: StudioPlaylist[] = [
+  {
+    id: 'pl-pioneer',
+    title: 'Pioneer Launch Series',
+    countLabel: '5 Videos',
+    coverUrl: '/media/posters/poster_cinema_horizon.jpg',
+    subtitle: 'Official First 100 Pioneers Verification Collection',
+    target: 'videos',
+  },
+  {
+    id: 'pl-reels',
+    title: 'Vertical 9:16 Highlights',
+    countLabel: '12 Shorts',
+    coverUrl: '/media/posters/poster_fashion_atelier.jpg',
+    subtitle: 'Curated Studio Reels & Visual Dispatches',
+    target: 'shorts',
+  },
+  {
+    id: 'pl-sound',
+    title: 'Nocturne Sessions',
+    countLabel: '8 Tracks',
+    coverUrl: '/media/posters/poster_music_nocturne.jpg',
+    subtitle: 'Original Studio Audio & Live Cuts',
+    target: 'videos',
+  },
+];
+
+const STUDIO_EVENTS: StudioEventItem[] = [
+  {
+    id: 'ev-launch',
+    title: 'MomiCore Global Launch',
+    dateLabel: 'Jan 13, 2027',
+    detail: 'First 100 Pioneers Verified Badge & Extra 25% Revenue tier activation.',
+  },
+  {
+    id: 'ev-reel',
+    title: 'Pioneer 5-Video Showcase',
+    dateLabel: 'Ongoing',
+    detail: 'Upload 5 Shorts (9:16) or long videos to qualify your Studio.',
+  },
+  {
+    id: 'ev-qna',
+    title: 'Official Studio Live Cut',
+    dateLabel: 'Weekly · Studio Stage',
+    detail: 'Behind-the-scenes lighting, color, and filmmaker Q&A.',
+  },
+];
+
 export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   currentUser,
   isOwner,
@@ -60,15 +187,21 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   onUpdateUser,
   onLogout,
 }) => {
-  const [tab, setTab] = useState<'shorts' | 'landscape' | 'saved'>('shorts');
+  const [tab, setTab] = useState<'videos' | 'shorts' | 'playlists'>('videos');
   const [posts, setPosts] = useState<StudioPostTile[]>([]);
   const [loading, setLoading] = useState(false);
 
   const [isEditing, setIsEditing] = useState(false);
+  const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
+  const [isEventsOpen, setIsEventsOpen] = useState(false);
+  const [playingVideo, setPlayingVideo] = useState<StudioPostTile | null>(null);
+
   const [editName, setEditName] = useState(currentUser?.name || '');
   const [editBio, setEditBio] = useState(currentUser?.bio || '');
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState(currentUser?.avatar || '');
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverPreview, setCoverPreview] = useState(currentUser?.bannerUrl || DEFAULT_COVER_URL);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -76,22 +209,28 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   useEffect(() => {
     setEditName(currentUser?.name || '');
     setEditBio(currentUser?.bio || '');
-    setAvatarPreview(currentUser?.avatar || '');
+    setAvatarPreview(currentUser?.avatar || DEFAULT_AVATAR_URL);
+    setCoverPreview(currentUser?.bannerUrl || DEFAULT_COVER_URL);
   }, [currentUser]);
 
-  const loadMyStudioPosts = useCallback(async () => {
-    if (!currentUser || !isSupabaseConfigured) {
+  const loadStudioPosts = useCallback(async () => {
+    if (!isSupabaseConfigured) {
       setPosts([]);
       return;
     }
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('posts')
         .select('id, media_type, media_url, thumbnail_url, caption, category, duration_seconds, likes_count')
-        .eq('user_id', currentUser.id)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(30);
 
+      if (currentUser) {
+        query = query.eq('user_id', currentUser.id);
+      }
+
+      const { data, error } = await query;
       if (!error && Array.isArray(data)) {
         setPosts(
           data.map((r: any) => ({
@@ -112,12 +251,23 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   }, [currentUser]);
 
   useEffect(() => {
-    void loadMyStudioPosts();
-  }, [loadMyStudioPosts]);
+    void loadStudioPosts();
+  }, [loadStudioPosts]);
 
   const showToast = (text: string) => {
     setToastMsg(text);
     window.setTimeout(() => setToastMsg(prev => (prev === text ? null : prev)), 3000);
+  };
+
+  const handleOpenEdit = () => {
+    if (!currentUser) {
+      onOpenAuth();
+      return;
+    }
+    setEditError('');
+    setAvatarFile(null);
+    setCoverFile(null);
+    setIsEditing(true);
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -127,6 +277,8 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     setEditError('');
     try {
       let nextAvatar = currentUser.avatar;
+      let nextCover = currentUser.bannerUrl || DEFAULT_COVER_URL;
+
       if (avatarFile && isSupabaseConfigured) {
         const ext = avatarFile.name.split('.').pop() || 'jpg';
         const filePath = `uploads/avatar_${currentUser.id}_${Date.now()}.${ext}`;
@@ -139,15 +291,29 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
         if (pubData?.publicUrl) nextAvatar = pubData.publicUrl;
       }
 
+      if (coverFile && isSupabaseConfigured) {
+        const ext = coverFile.name.split('.').pop() || 'jpg';
+        const filePath = `uploads/cover_${currentUser.id}_${Date.now()}.${ext}`;
+        const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, coverFile, {
+          upsert: true,
+          contentType: coverFile.type || 'image/jpeg',
+        });
+        if (upErr) throw new Error(upErr.message);
+        const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+        if (pubData?.publicUrl) nextCover = pubData.publicUrl;
+      }
+
       const updated = await supabaseService.updateProfile(currentUser.id, {
         name: editName.trim() || currentUser.name,
         bio: editBio.trim(),
         avatar: nextAvatar,
+        bannerUrl: nextCover,
       });
       onUpdateUser(updated);
       setIsEditing(false);
       setAvatarFile(null);
-      showToast('Studio profile saved!');
+      setCoverFile(null);
+      showToast('Studio Cover, DP & Profile saved!');
     } catch (err: any) {
       setEditError(err?.message || 'Could not save Studio changes.');
     } finally {
@@ -155,70 +321,34 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     }
   };
 
-  if (!currentUser) {
-    return (
-      <div className="min-h-[100dvh] w-full momi-shell pb-24 flex flex-col justify-between px-4 py-6">
-        <div className="max-w-md mx-auto w-full flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <MomiLogo size={32} />
-            <span className="font-display text-base font-bold momi-gold">Studio</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {(['momi', 'dark', 'light'] as MomiThemeMode[]).map(mode => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => onSelectTheme(mode)}
-                className={`px-3 py-1.5 rounded-full text-[11px] font-bold ${
-                  themeMode === mode ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
-                }`}
-              >
-                {formatThemeModeLabel(mode)}
-              </button>
-            ))}
-          </div>
-        </div>
+  const userVideos = posts.filter(
+    p => p.durationSeconds >= 120 || p.category.toLowerCase().startsWith('landscape')
+  );
+  const userShorts = posts.filter(
+    p => p.durationSeconds < 120 && !p.category.toLowerCase().startsWith('landscape')
+  );
 
-        <main className="max-w-sm mx-auto w-full my-auto momi-hero rounded-3xl p-6 text-center space-y-4">
-          <MomiLogo size={60} className="mx-auto" />
-          <div className="space-y-1">
-            <h1 className="font-display text-2xl font-bold momi-gold">Your Studio</h1>
-            <p className="text-xs momi-muted leading-relaxed">
-              Sign in or create your Studio to publish 9:16 Shorts, Landscape films, and unlock First 100 Pioneer Verified status.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenAuth}
-            className="w-full min-h-[44px] rounded-full mc-btn-copper text-sm font-bold"
-          >
-            Sign In / Create Studio
-          </button>
-          <button
-            type="button"
-            onClick={onOpenJanuary13}
-            className="w-full min-h-[40px] rounded-full mc-btn-raised text-xs font-semibold momi-gold flex items-center justify-center gap-1.5"
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>First 100 Pioneers · Jan 13, 2027</span>
-          </button>
-        </main>
-
-        <div className="h-8" />
-      </div>
-    );
-  }
+  const videosList = userVideos.length > 0 ? userVideos : CURATED_STUDIO_VIDEOS;
+  const shortsList = userShorts.length > 0 ? userShorts : CURATED_STUDIO_SHORTS;
 
   const videoUploadsCount = posts.filter(p => p.mediaType === 'video').length;
   const pioneerTarget = 5;
   const pioneerProgress = Math.min(pioneerTarget, videoUploadsCount);
-  const shortPosts = posts.filter(
-    p => p.durationSeconds < 120 && !p.category.toLowerCase().startsWith('landscape')
+
+  const studioTitle =
+    currentUser && !isOwner ? currentUser.name : 'Momi_Official';
+  const studioHandle =
+    currentUser && !isOwner ? `@${currentUser.username}` : '@Momi_Official';
+  const studioBio =
+    currentUser?.bio?.trim() ||
+    'Official Pioneer Studio — 9:16 Vertical Shorts, 16:9 Cinema & Curated Playlists.';
+  const coverSrc = sanitizeMediaSrc(currentUser?.bannerUrl, DEFAULT_COVER_URL);
+  const dpSrc = sanitizeMediaSrc(
+    currentUser?.avatar && !currentUser.avatar.includes('momiroot_custom_logo')
+      ? currentUser.avatar
+      : '',
+    DEFAULT_AVATAR_URL
   );
-  const landscapePosts = posts.filter(
-    p => p.durationSeconds >= 120 || p.category.toLowerCase().startsWith('landscape')
-  );
-  const displayedPosts = tab === 'landscape' ? landscapePosts : shortPosts;
 
   return (
     <div className="min-h-[100dvh] w-full momi-shell pb-24">
@@ -228,13 +358,13 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
         </div>
       )}
 
-      {/* Header */}
+      {/* Top Bar */}
       <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b px-3 sm:px-4 py-2.5">
-        <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
+        <div className="max-w-lg lg:max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <MomiLogo size={30} />
             <span className="font-display text-base font-bold momi-gold truncate">
-              @{currentUser.username}
+              {studioTitle}
             </span>
           </div>
 
@@ -242,113 +372,153 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             <button
               type="button"
               onClick={onOpenJanuary13}
-              className="mc-btn-copper h-8 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1"
+              className="mc-btn-copper h-8 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
             >
               <Calendar className="w-3 h-3" />
               <span>Jan 13</span>
             </button>
-            <button
-              type="button"
-              onClick={() => void onLogout()}
-              aria-label="Sign Out"
-              className="mc-btn-raised h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1"
-            >
-              <LogOut className="w-3.5 h-3.5 momi-gold" />
-              <span>Sign Out</span>
-            </button>
+
+            {currentUser ? (
+              <button
+                type="button"
+                onClick={() => void onLogout()}
+                aria-label="Sign Out"
+                className="mc-btn-raised h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5 momi-gold" />
+                <span>Sign Out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="mc-btn-raised h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 momi-gold whitespace-nowrap"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      <main className="max-w-lg mx-auto px-3 sm:px-4 pt-3 space-y-4">
-        {/* Studio Cover & Identity Card */}
+      <main className="max-w-lg lg:max-w-3xl mx-auto px-3 sm:px-4 pt-3 space-y-3.5">
+        {/* Studio Card: Cover Behind DP + Momi_Official + Pioneer + Analytics / Edit Studio + Metrics */}
         <section className="momi-card rounded-2xl overflow-hidden">
-          <div className="relative h-24 bg-black overflow-hidden">
+          {/* Cover Banner Directly Behind DP */}
+          <div className="relative h-32 sm:h-44 w-full bg-[#2f0613] overflow-hidden">
             <img
-              src={sanitizeMediaSrc(currentUser.bannerUrl, '/media/posters/poster_cinema_horizon.jpg')}
-              alt={currentUser.name}
-              className="w-full h-full object-cover opacity-85"
+              src={coverSrc}
+              alt={`${studioTitle} Cover`}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#160c11]/95 via-[#2f0613]/30 to-transparent" />
           </div>
 
-          <div className="px-4 pb-4 -mt-9 relative z-10 space-y-3">
-            <div className="flex items-end justify-between gap-3">
-              <img
-                src={sanitizeMediaSrc(
-                  currentUser.avatar?.includes('momiroot_custom_logo')
-                    ? ''
-                    : currentUser.avatar,
-                  '/media/posters/poster_cinema_horizon.jpg'
-                )}
-                alt={currentUser.name}
-                className="w-18 h-18 rounded-full object-cover border-2 border-[#d89756] bg-black shadow-xl"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setEditError('');
-                  setIsEditing(true);
-                }}
-                className="mc-btn-raised h-9 px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 momi-gold" />
-                <span>Edit Studio</span>
-              </button>
+          <div className="px-4 pb-4 -mt-11 sm:-mt-12 relative z-10 space-y-3">
+            {/* Circular DP Overlapping Cover + Analytics / Edit Studio Buttons */}
+            <div className="flex items-end justify-between gap-2.5">
+              <div className="relative shrink-0">
+                <img
+                  src={dpSrc}
+                  alt={studioTitle}
+                  referrerPolicy="no-referrer"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-2 border-[#eab97c] bg-[#160c11] shadow-2xl"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pb-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsAnalyticsOpen(true)}
+                  className="mc-btn-raised min-h-[36px] px-3 sm:px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 momi-gold" />
+                  <span>Analytics</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenEdit}
+                  className="mc-btn-copper min-h-[36px] px-3 sm:px-3.5 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Edit Studio</span>
+                </button>
+              </div>
             </div>
 
+            {/* Momi_Official + Verified + Pioneer Title Row */}
             <div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h1 className="font-display text-lg font-bold momi-text">{currentUser.name}</h1>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="font-display text-xl sm:text-2xl font-bold momi-text tracking-tight">
+                  {studioTitle}
+                </h1>
                 <VerifiedBadge
-                  isVerified={currentUser.isVerified}
-                  isAdmin={currentUser.isAdmin}
+                  isVerified={currentUser ? currentUser.isVerified || isOwner : true}
+                  isAdmin={currentUser?.isAdmin}
                   mode="icon"
                 />
-                {(currentUser.isVerified || pioneerProgress >= 5) && (
-                  <span className="px-2 py-0.5 rounded-full border border-[#d89756]/75 bg-[#2f0613]/85 text-[10px] font-bold uppercase tracking-wider text-[#eeb97a]">
-                    BADGE
-                  </span>
-                )}
+                <span className="text-xs font-bold tracking-[0.14em] uppercase mc-copper-glow">
+                  · Pioneer
+                </span>
               </div>
-              <p className="text-xs momi-muted mt-0.5">
-                @{currentUser.username} · {posts.length} Studio Posts
-              </p>
-              {currentUser.bio && (
-                <p className="text-xs momi-text opacity-90 mt-1.5 leading-relaxed">
-                  {currentUser.bio}
-                </p>
-              )}
+              <p className="text-xs momi-gold font-mono-tabular mt-0.5">{studioHandle}</p>
+              <p className="text-xs momi-text opacity-90 mt-1.5 leading-relaxed">{studioBio}</p>
             </div>
 
-            {/* Theme Mode Switcher (Light / Dark / Momi) */}
-            <div className="pt-2 border-t momi-border flex items-center justify-between gap-2">
+            {/* 3-Column Metrics Strip: 1.2K | Events | 12.4K views (Strictly Maroon/Emerald/Copper — No Blue Row) */}
+            <div className="grid grid-cols-3 border-y momi-border py-2.5 text-center divide-x divide-[#d89756]/25">
+              <div className="px-1">
+                <p className="text-sm sm:text-base font-bold font-mono-tabular momi-gold">1.2K</p>
+                <p className="text-[11px] momi-muted">Followers</p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsEventsOpen(true)}
+                className="px-1 hover:opacity-85 transition"
+              >
+                <p className="text-sm sm:text-base font-bold font-mono-tabular momi-gold">
+                  {STUDIO_EVENTS.length} Events
+                </p>
+                <p className="text-[11px] momi-muted">Events</p>
+              </button>
+
+              <div className="px-1">
+                <p className="text-sm sm:text-base font-bold font-mono-tabular momi-gold">12.4K</p>
+                <p className="text-[11px] momi-muted">views</p>
+              </div>
+            </div>
+
+            {/* Compact Momi (Default) / Dark / Light Theme Options */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
               <span className="text-[11px] font-semibold momi-muted flex items-center gap-1.5">
                 <SunMoon className="w-3.5 h-3.5 momi-gold" />
-                <span>Theme Mode</span>
+                <span>Theme</span>
               </span>
               <div className="flex items-center gap-1.5">
-                {(['momi', 'dark', 'light'] as MomiThemeMode[]).map(mode => (
+                {THEME_OPTIONS.map(opt => (
                   <button
-                    key={mode}
+                    key={opt.mode}
                     type="button"
-                    onClick={() => onSelectTheme(mode)}
-                    className={`min-h-[30px] px-3 rounded-full text-[11px] font-bold ${
-                      themeMode === mode ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+                    onClick={() => onSelectTheme(opt.mode)}
+                    className={`min-h-[30px] px-2.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                      themeMode === opt.mode ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
                     }`}
                   >
-                    {formatThemeModeLabel(mode)}
+                    {opt.label}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Owner Console Button (for Platform Owner) */}
             {isOwner && (
               <button
                 type="button"
                 onClick={onOpenOwnerDashboard}
-                className="w-full min-h-[40px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-2"
+                className="w-full min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-2"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>Open Owner Studio Dashboard</span>
@@ -357,116 +527,312 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
           </div>
         </section>
 
-        {/* Pioneer 5-Video Verification Tracker Card */}
-        <section className="momi-hero rounded-2xl p-4 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Award className="w-4 h-4 momi-gold" />
-              <h2 className="font-display text-xs sm:text-sm font-bold momi-gold uppercase tracking-wider">
-                First 100 Pioneers Status
-              </h2>
-            </div>
-            <span className="text-xs font-mono-tabular font-bold momi-gold">
-              {pioneerProgress} / {pioneerTarget} Videos
-            </span>
-          </div>
-          <div className="h-2 rounded-full bg-black/45 border border-[#d89756]/35 overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-[#c88644] to-[#eab97c] transition-all duration-300"
-              style={{ width: `${(pioneerProgress / pioneerTarget) * 100}%` }}
-            />
-          </div>
-          <p className="text-[11px] momi-text opacity-90">
-            Upload 5 videos (Shorts 9:16 / long) to unlock{' '}
-            <span className="mc-copper-glow">&ldquo;Verified&rdquo;</span> +{' '}
-            <span className="mc-copper-glow">&ldquo;BADGE&rdquo;</span> +{' '}
-            <span className="mc-copper-glow">&ldquo;EXTRA 25%&rdquo;</span> Revenue.
-          </p>
-        </section>
+        {/* 3-Tab Content Switcher: Videos / Shorts / Playlists */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('videos')}
+            className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              tab === 'videos' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+            }`}
+          >
+            <MonitorPlay className="w-3.5 h-3.5" />
+            <span>Videos</span>
+          </button>
 
-        {/* Studio Content Tabs */}
-        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => setTab('shorts')}
-            className={`min-h-[38px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 ${
+            className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap ${
               tab === 'shorts' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
             }`}
           >
             <Film className="w-3.5 h-3.5" />
-            <span>Shorts ({shortPosts.length})</span>
+            <span>Shorts</span>
           </button>
+
           <button
             type="button"
-            onClick={() => setTab('landscape')}
-            className={`min-h-[38px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 ${
-              tab === 'landscape' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+            onClick={() => setTab('playlists')}
+            className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              tab === 'playlists' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
             }`}
           >
-            <MonitorPlay className="w-3.5 h-3.5" />
-            <span>Landscape ({landscapePosts.length})</span>
+            <ListVideo className="w-3.5 h-3.5" />
+            <span>Playlists</span>
           </button>
         </div>
 
-        {/* Posts Grid */}
+        {/* Active Tab Grid */}
         {loading ? (
           <div className="py-10 flex items-center justify-center gap-2 text-xs momi-muted">
             <Loader2 className="w-5 h-5 animate-spin momi-gold" />
-            <span>Loading Studio uploads...</span>
+            <span>Loading Studio media...</span>
           </div>
-        ) : displayedPosts.length === 0 ? (
-          <div className="momi-card rounded-2xl p-8 text-center space-y-3">
-            <Bookmark className="w-8 h-8 momi-gold mx-auto opacity-80" />
-            <p className="text-xs momi-muted">
-              No {tab === 'landscape' ? 'Landscape 16:9' : '9:16 Short'} uploads in your Studio yet.
-            </p>
-            <button
-              type="button"
-              onClick={onOpenShorts}
-              className="mc-btn-copper px-5 py-2 rounded-full text-xs font-bold"
-            >
-              Upload Now
-            </button>
+        ) : tab === 'videos' ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {videosList.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setPlayingVideo(item)}
+                className="momi-card rounded-2xl overflow-hidden text-left group"
+              >
+                <div className="relative aspect-video bg-black overflow-hidden">
+                  <img
+                    src={sanitizeMediaSrc(
+                      item.mediaType === 'image' ? item.mediaUrl : item.thumbnailUrl,
+                      DEFAULT_COVER_URL
+                    )}
+                    alt={item.caption || 'Studio video'}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                  <span className="absolute bottom-2 left-2.5 w-7 h-7 rounded-full mc-btn-copper flex items-center justify-center">
+                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                  </span>
+                  <span className="absolute bottom-2 right-2.5 text-[11px] font-mono-tabular font-bold text-white flex items-center gap-1">
+                    <Heart className="w-3 h-3 fill-white" />
+                    <span>{item.likesCount.toLocaleString()}</span>
+                  </span>
+                </div>
+                <div className="p-3">
+                  <p className="text-xs font-bold momi-text line-clamp-1">
+                    {item.caption || 'Studio Feature Video'}
+                  </p>
+                  <p className="text-[11px] momi-muted mt-0.5">{item.category}</p>
+                </div>
+              </button>
+            ))}
           </div>
-        ) : (
-          <div className={`grid ${tab === 'landscape' ? 'grid-cols-1 gap-3' : 'grid-cols-3 gap-1.5'}`}>
-            {displayedPosts.map(item => (
+        ) : tab === 'shorts' ? (
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+            {shortsList.map(item => (
               <button
                 key={item.id}
                 type="button"
                 onClick={onOpenShorts}
-                className={`relative ${
-                  tab === 'landscape' ? 'aspect-video rounded-2xl' : 'aspect-[3/4] rounded-xl'
-                } overflow-hidden bg-black border border-[#d89756]/30 group`}
+                className="relative aspect-[3/4] rounded-xl overflow-hidden bg-black border border-[#d89756]/35 group text-left"
               >
                 <img
                   src={sanitizeMediaSrc(
                     item.mediaType === 'image' ? item.mediaUrl : item.thumbnailUrl,
-                    '/media/posters/poster_cinema_horizon.jpg'
+                    DEFAULT_COVER_URL
                   )}
-                  alt={item.caption || 'Studio upload'}
+                  alt={item.caption || 'Studio Short'}
                   className="w-full h-full object-cover group-hover:scale-105 transition"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
-                <span className="absolute bottom-1.5 left-2 text-[10px] font-bold text-white flex items-center gap-1">
-                  <Heart className="w-3 h-3 fill-white" />
-                  <span>{item.likesCount}</span>
-                </span>
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent" />
+                <div className="absolute bottom-1.5 left-1.5 right-1.5 space-y-0.5">
+                  <p className="text-[10px] font-bold text-white line-clamp-1">
+                    {item.caption || '9:16 Short'}
+                  </p>
+                  <span className="text-[10px] font-mono-tabular font-bold text-[#eeb97a] flex items-center gap-1">
+                    <Heart className="w-2.5 h-2.5 fill-current" />
+                    <span>{item.likesCount.toLocaleString()}</span>
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {STUDIO_PLAYLISTS.map(pl => (
+              <button
+                key={pl.id}
+                type="button"
+                onClick={() => (pl.target === 'shorts' ? onOpenShorts() : setTab('videos'))}
+                className="momi-card rounded-2xl overflow-hidden text-left flex items-center gap-3 p-2.5 group"
+              >
+                <div className="relative w-24 h-16 rounded-xl overflow-hidden shrink-0 bg-black border border-[#d89756]/40">
+                  <img
+                    src={pl.coverUrl}
+                    alt={pl.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition"
+                  />
+                  <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[9px] font-bold text-[#eeb97a]">
+                    {pl.countLabel}
+                  </span>
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <h3 className="text-xs font-bold momi-text truncate">{pl.title}</h3>
+                  <p className="text-[11px] momi-muted line-clamp-2 leading-snug">{pl.subtitle}</p>
+                </div>
               </button>
             ))}
           </div>
         )}
       </main>
 
-      {/* Edit Studio Modal */}
-      {isEditing && (
+      {/* Inline Video Player Modal */}
+      {playingVideo && (
+        <div
+          onClick={() => setPlayingVideo(null)}
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-xl momi-modal rounded-3xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b momi-border">
+              <p className="text-xs sm:text-sm font-bold momi-gold truncate">
+                {playingVideo.caption}
+              </p>
+              <button
+                type="button"
+                onClick={() => setPlayingVideo(null)}
+                aria-label="Close video"
+                className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {playingVideo.mediaType === 'video' ? (
+              <video
+                src={sanitizeMediaSrc(playingVideo.mediaUrl, '')}
+                poster={sanitizeMediaSrc(playingVideo.thumbnailUrl, DEFAULT_COVER_URL)}
+                controls
+                autoPlay
+                playsInline
+                className="w-full aspect-video bg-black"
+              />
+            ) : (
+              <img
+                src={sanitizeMediaSrc(playingVideo.mediaUrl, DEFAULT_COVER_URL)}
+                alt={playingVideo.caption}
+                className="w-full aspect-video object-cover"
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Analytics Modal */}
+      {isAnalyticsOpen && (
+        <div
+          onClick={() => setIsAnalyticsOpen(false)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-md momi-modal rounded-3xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b momi-border pb-3">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 momi-gold" />
+                <h2 className="font-display text-base font-bold momi-gold">Studio Analytics</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAnalyticsOpen(false)}
+                aria-label="Close analytics"
+                className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="momi-surface rounded-2xl p-3">
+                <p className="text-base font-bold font-mono-tabular momi-gold">12.4K</p>
+                <p className="text-[10px] momi-muted mt-0.5">Total Views</p>
+              </div>
+              <div className="momi-surface rounded-2xl p-3">
+                <p className="text-base font-bold font-mono-tabular momi-gold">1.2K</p>
+                <p className="text-[10px] momi-muted mt-0.5">Followers</p>
+              </div>
+              <div className="momi-surface rounded-2xl p-3">
+                <p className="text-base font-bold font-mono-tabular momi-gold">+25%</p>
+                <p className="text-[10px] momi-muted mt-0.5">Pioneer Bonus</p>
+              </div>
+            </div>
+
+            <div className="momi-hero rounded-2xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="flex items-center gap-1.5 momi-gold">
+                  <Award className="w-4 h-4" />
+                  <span>First 100 Pioneers Goal</span>
+                </span>
+                <span className="font-mono-tabular momi-gold">
+                  {pioneerProgress} / {pioneerTarget} Videos
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-black/45 border border-[#d89756]/35 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-[#c88644] to-[#eab97c]"
+                  style={{ width: `${(pioneerProgress / pioneerTarget) * 100}%` }}
+                />
+              </div>
+              <p className="text-xs momi-text opacity-90 leading-relaxed">
+                5 uploads (Shorts 9:16 / long) grant <span className="mc-copper-glow">&ldquo;Verified&rdquo;</span>,{' '}
+                <span className="mc-copper-glow">&ldquo;BADGE&rdquo;</span>, and{' '}
+                <span className="mc-copper-glow">&ldquo;EXTRA 25%&rdquo;</span> on Revenue.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsAnalyticsOpen(false);
+                onOpenJanuary13();
+              }}
+              className="w-full min-h-[42px] rounded-full mc-btn-copper text-xs font-bold"
+            >
+              View 13 January Pioneer Terms
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Studio Events Modal */}
+      {isEventsOpen && (
+        <div
+          onClick={() => setIsEventsOpen(false)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-md momi-modal rounded-3xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b momi-border pb-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-5 h-5 momi-gold" />
+                <h2 className="font-display text-base font-bold momi-gold">Studio Events</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsEventsOpen(false)}
+                aria-label="Close events"
+                className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {STUDIO_EVENTS.map(ev => (
+                <div key={ev.id} className="momi-surface rounded-2xl p-3.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold momi-text">{ev.title}</h3>
+                    <span className="text-[11px] font-semibold momi-gold">{ev.dateLabel}</span>
+                  </div>
+                  <p className="text-xs momi-muted leading-relaxed">{ev.detail}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Studio Modal (Cover + DP + Name + Bio) */}
+      {isEditing && currentUser && (
         <div
           onClick={() => setIsEditing(false)}
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
         >
           <div
             onClick={e => e.stopPropagation()}
-            className="w-full max-w-sm momi-modal rounded-3xl p-5 space-y-4"
+            className="w-full max-w-sm momi-modal rounded-3xl p-5 space-y-4 max-h-[92dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-bold momi-gold">Edit Studio</h3>
@@ -488,10 +854,38 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             )}
 
             <form onSubmit={handleSaveEdit} className="space-y-3.5">
+              {/* Cover Image Upload */}
+              <div>
+                <label className="block text-xs font-medium momi-muted mb-1">Studio Cover</label>
+                <label className="relative block h-24 rounded-2xl overflow-hidden border border-[#d89756]/50 cursor-pointer">
+                  <img
+                    src={sanitizeMediaSrc(coverPreview, DEFAULT_COVER_URL)}
+                    alt="Cover preview"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-black/45 flex items-center justify-center gap-1.5 text-xs font-bold text-white">
+                    <ImagePlus className="w-4 h-4 text-[#eeb97a]" />
+                    <span>Change Cover</span>
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      setCoverFile(f);
+                      setCoverPreview(URL.createObjectURL(f));
+                    }}
+                  />
+                </label>
+              </div>
+
+              {/* DP Image Upload */}
               <div className="flex items-center gap-3">
                 <label className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-[#d89756] cursor-pointer shrink-0">
                   <img
-                    src={sanitizeMediaSrc(avatarPreview, '/media/posters/poster_cinema_horizon.jpg')}
+                    src={sanitizeMediaSrc(avatarPreview, DEFAULT_AVATAR_URL)}
                     alt="Studio avatar"
                     className="w-full h-full object-cover"
                   />
@@ -510,7 +904,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                     }}
                   />
                 </label>
-                <span className="text-xs momi-muted">Tap photo to update Studio portrait</span>
+                <span className="text-xs momi-muted">Tap photo to update Studio DP</span>
               </div>
 
               <div>

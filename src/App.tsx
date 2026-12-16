@@ -57,6 +57,7 @@ export default function App() {
   const navigateTo = useCallback(
     (nextPath: '/' | '/shorts' | '/signup' | '/verify' | '/login' | '/forgot-password' | '/admin/slides') => {
       if (typeof window === 'undefined') return;
+      if (window.location.pathname === nextPath) { return; }
       if (window.location.pathname !== nextPath) {
         window.history.pushState({}, '', nextPath);
       }

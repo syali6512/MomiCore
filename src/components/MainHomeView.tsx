@@ -7,6 +7,7 @@ import { MomiLogo } from './MomiLogo';
 import { ThemeMenuButton } from './ThemeMenuButton';
 import { VerifiedBadge } from './VerifiedBadge';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
+import { inspectMediaUpload, DetectedOrientation } from '../utils/mediaInspect';
 import {
   AlertCircle,
   Bookmark,
@@ -358,13 +359,17 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [commentInput, setCommentInput] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Create Post / Short Modal state
+  // Create Post / Short / Vibe Modal state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [createFormat, setCreateFormat] = useState<'landscape' | 'short'>('landscape');
+  const [createFormat, setCreateFormat] = useState<'landscape' | 'short' | 'vibe'>('landscape');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [mediaType, setMediaType] = useState<'image' | 'video' | null>(null);
   const [detectedDuration, setDetectedDuration] = useState(0);
+  const [detectedOrientation, setDetectedOrientation] = useState<DetectedOrientation | null>(null);
+  const [detectedDims, setDetectedDims] = useState<{ w: number; h: number } | null>(null);
+  const [detectedThumbBlob, setDetectedThumbBlob] = useState<Blob | null>(null);
+  const [inspectingMedia, setInspectingMedia] = useState(false);
   const [caption, setCaption] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -394,8 +399,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     }
 
     try {
-      const [postsRes, studiosRes, profilesRes, likesRes] = await Promise.all([
+      const [postsRes, vibesRes, studiosRes, profilesRes, likesRes] = await Promise.all([
         supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(40),
+        supabase.from('vibes').select('*').order('created_at', { ascending: false }).limit(20),
         supabase.from('studios').select('*').limit(50),
         supabase
           .from('profiles')
@@ -463,6 +469,41 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
       const dbLandscape: LandscapePost[] = [];
       const dbShorts: ShortShelfCard[] = [];
+      const dbVibes: VibeItem[] = [];
+      const nowEpoch = Date.now();
+
+      if (!vibesRes.error && Array.isArray(vibesRes.data)) {
+        for (const vRow of vibesRes.data) {
+          const createdMs = vRow.created_at ? new Date(vRow.created_at).getTime() : nowEpoch;
+          const expiresMs = vRow.expires_at
+            ? new Date(vRow.expires_at).getTime()
+            : createdMs + TWENTY_FOUR_HOURS_MS;
+          if (nowEpoch - createdMs >= TWENTY_FOUR_HOURS_MS || nowEpoch > expiresMs) continue;
+
+          const uid = String(vRow.user_id || '');
+          const prof = profileById.get(uid);
+          const studio =
+            studioByKey.get(uid) ||
+            studioByKey.get(String(vRow.author_username || ''));
+
+          dbVibes.push({
+            id: `db-vibe-${String(vRow.id)}`,
+            studioName: studio?.name || prof?.name || vRow.author_name || 'MomiCore Studio',
+            username:
+              studio?.username || studio?.handle || prof?.username || vRow.author_username || 'studio',
+            avatar: sanitizeMediaSrc(
+              studio?.avatar || studio?.avatar_url || studio?.dp_url || prof?.avatar,
+              '/media/posters/poster_cinema_horizon.jpg'
+            ),
+            mediaType: vRow.media_type === 'video' ? 'video' : 'image',
+            mediaUrl: String(vRow.media_url || ''),
+            caption: String(vRow.caption || ''),
+            isVerified: Boolean(studio?.is_verified ?? prof?.is_verified ?? vRow.author_is_verified),
+            createdAtMs: createdMs,
+            likesCount: Number(vRow.likes_count || 0),
+          });
+        }
+      }
 
       for (const row of postsRes.data || []) {
         const uid = String(row.user_id || '');
@@ -472,9 +513,33 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           studioByKey.get(String(row.profile_id || '')) ||
           studioByKey.get(String(row.author_username || ''));
         const cat = String(row.category || 'General');
+        const catLower = cat.toLowerCase();
         const dur = Number(row.duration_seconds || 0);
-        const isLandscape =
-          cat.toLowerCase().startsWith('landscape') || dur >= 120;
+
+        if (catLower.startsWith('vibe')) {
+          const createdMs = row.created_at ? new Date(row.created_at).getTime() : nowEpoch;
+          if (nowEpoch - createdMs < TWENTY_FOUR_HOURS_MS) {
+            dbVibes.push({
+              id: `post-vibe-${String(row.id)}`,
+              studioName: studio?.name || prof?.name || row.author_name || 'MomiCore Studio',
+              username:
+                studio?.username || studio?.handle || prof?.username || row.author_username || 'studio',
+              avatar: sanitizeMediaSrc(
+                studio?.avatar || studio?.avatar_url || studio?.dp_url || prof?.avatar,
+                '/media/posters/poster_cinema_horizon.jpg'
+              ),
+              mediaType: row.media_type === 'video' ? 'video' : 'image',
+              mediaUrl: String(row.media_url || ''),
+              caption: String(row.caption || ''),
+              isVerified: Boolean(studio?.is_verified ?? prof?.is_verified ?? row.author_is_verified),
+              createdAtMs: createdMs,
+              likesCount: Number(row.likes_count || 0),
+            });
+          }
+          continue;
+        }
+
+        const isLandscape = catLower.startsWith('landscape') || dur >= 120;
 
         if (isLandscape) {
           dbLandscape.push({
@@ -520,6 +585,23 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           });
         }
       }
+
+      let localVibes: VibeItem[] = [];
+      try {
+        const savedVibes = window.localStorage.getItem('momicore_vibes_24h');
+        localVibes = savedVibes ? JSON.parse(savedVibes) : [];
+      } catch {
+        localVibes = [];
+      }
+      const seenVibeKeys = new Set<string>();
+      const mergedVibes = [...dbVibes, ...localVibes, ...CURATED_VIBES].filter(v => {
+        if (nowEpoch - v.createdAtMs >= TWENTY_FOUR_HOURS_MS) return false;
+        const dedupeKey = `${v.id}|${v.mediaUrl}`;
+        if (seenVibeKeys.has(dedupeKey)) return false;
+        seenVibeKeys.add(dedupeKey);
+        return true;
+      });
+      setVibesList(mergedVibes);
 
       setLandscapePosts([...dbLandscape, ...CURATED_LANDSCAPE_POSTS]);
       setSuggestedStudios(
@@ -685,29 +767,44 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     setCommentInput('');
   };
 
-  const handlePickMedia = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePickMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setUploadError('');
+    setInspectingMedia(true);
     if (previewUrl && previewUrl.startsWith('blob:')) {
       URL.revokeObjectURL(previewUrl);
     }
-    const nextUrl = URL.createObjectURL(file);
-    setSelectedFile(file);
-    setPreviewUrl(nextUrl);
+    try {
+      const info = await inspectMediaUpload(file);
+      setSelectedFile(info.normalizedFile || file);
+      setPreviewUrl(info.previewUrl);
+      setMediaType(info.mediaType);
+      setDetectedDuration(info.durationSeconds);
+      setDetectedOrientation(info.orientation);
+      setDetectedDims({ w: info.width, h: info.height });
+      setDetectedThumbBlob(info.thumbnailBlob);
 
-    if (file.type.startsWith('video/')) {
-      setMediaType('video');
-      const v = document.createElement('video');
-      v.preload = 'metadata';
-      v.src = nextUrl;
-      v.onloadedmetadata = () => {
-        setDetectedDuration(Math.max(1, Math.round(v.duration || 10)));
-      };
-    } else {
-      setMediaType('image');
+      // Auto-set tab: keep Vibe (24h) if user tapped Your Vibe, otherwise match orientation/duration
+      setCreateFormat(prev => {
+        if (prev === 'vibe') return 'vibe';
+        if (info.orientation === 'landscape' || info.durationSeconds >= 120) {
+          return 'landscape';
+        }
+        return 'short';
+      });
+    } catch (err: any) {
+      setSelectedFile(null);
+      setPreviewUrl('');
+      setMediaType(null);
       setDetectedDuration(0);
+      setDetectedOrientation(null);
+      setDetectedDims(null);
+      setDetectedThumbBlob(null);
+      setUploadError(err?.message || 'Unable to inspect selected photo or video.');
+    } finally {
+      setInspectingMedia(false);
     }
   };
 
@@ -719,6 +816,10 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     setPreviewUrl('');
     setMediaType(null);
     setDetectedDuration(0);
+    setDetectedOrientation(null);
+    setDetectedDims(null);
+    setDetectedThumbBlob(null);
+    setInspectingMedia(false);
     setCaption('');
     setUploadError('');
   }, [previewUrl]);
@@ -775,10 +876,162 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       const publicUrl = pubData?.publicUrl;
       if (!publicUrl) throw new Error('Failed to get media URL.');
 
+      // Best-effort thumbnail upload for videos
+      let uploadedThumbUrl =
+        mediaType === 'image' ? publicUrl : '/media/posters/poster_cinema_horizon.jpg';
+      if (mediaType === 'video' && detectedThumbBlob) {
+        const thumbPath = `uploads/thumb_${sessionUser.id}_${Date.now()}.jpg`;
+        const { error: thumbErr } = await supabase.storage
+          .from('shorts')
+          .upload(thumbPath, detectedThumbBlob, {
+            cacheControl: '3600',
+            upsert: true,
+            contentType: 'image/jpeg',
+          });
+        if (!thumbErr) {
+          const { data: thumbPub } = supabase.storage.from('shorts').getPublicUrl(thumbPath);
+          if (thumbPub?.publicUrl) uploadedThumbUrl = thumbPub.publicUrl;
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const finalDuration = mediaType === 'image' ? 0 : Math.max(1, detectedDuration);
+      const aspectRatioLabel =
+        detectedOrientation === 'landscape' || createFormat === 'landscape' ? '16:9' : '9:16';
+
+      if (createFormat === 'vibe') {
+        const expiresIso = new Date(Date.now() + TWENTY_FOUR_HOURS_MS).toISOString();
+        let savedToVibesTable = false;
+
+        // 1. Attempt saving to dedicated `vibes` table first
+        const vibePayload = {
+          user_id: sessionUser.id,
+          author_name: currentUser.name,
+          author_username: currentUser.username,
+          media_type: mediaType,
+          media_url: publicUrl,
+          thumbnail_url: uploadedThumbUrl,
+          caption: caption.trim(),
+          aspect_ratio: aspectRatioLabel,
+          duration_seconds: finalDuration,
+          created_at: nowIso,
+          expires_at: expiresIso,
+        };
+
+        let { data: vibeInserted, error: vibeErr } = await supabase
+          .from('vibes')
+          .insert(vibePayload)
+          .select('id, created_at')
+          .single();
+
+        if (vibeErr && /column|schema cache/i.test(vibeErr.message || '')) {
+          const retryVibe = await supabase
+            .from('vibes')
+            .insert({
+              user_id: sessionUser.id,
+              media_type: mediaType,
+              media_url: publicUrl,
+              caption: caption.trim(),
+              duration_seconds: finalDuration,
+              created_at: nowIso,
+              expires_at: expiresIso,
+            })
+            .select('id, created_at')
+            .single();
+          vibeInserted = retryVibe.data;
+          vibeErr = retryVibe.error;
+        }
+
+        if (!vibeErr && vibeInserted) {
+          savedToVibesTable = true;
+        } else {
+          // 2. Fallback: persist 24h Vibe inside `posts` (without author_avatar) if `vibes` table is absent
+          let { data: postVibe, error: postVibeErr } = await supabase
+            .from('posts')
+            .insert({
+              user_id: sessionUser.id,
+              profile_id: sessionUser.id,
+              author_name: currentUser.name,
+              author_username: currentUser.username,
+              author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+              author_bio: currentUser.bio || 'MomiCore Studio Creator',
+              author_is_verified: Boolean(currentUser.isVerified),
+              media_type: mediaType,
+              media_url: publicUrl,
+              thumbnail_url: uploadedThumbUrl,
+              caption: caption.trim(),
+              category: 'Vibe · 24h',
+              duration_seconds: finalDuration,
+              likes_count: 0,
+              created_at: nowIso,
+            })
+            .select('id, created_at')
+            .single();
+
+          if (postVibeErr && /column|schema cache/i.test(postVibeErr.message || '')) {
+            const retryPostVibe = await supabase
+              .from('posts')
+              .insert({
+                user_id: sessionUser.id,
+                media_type: mediaType,
+                media_url: publicUrl,
+                thumbnail_url: uploadedThumbUrl,
+                caption: caption.trim(),
+                category: 'Vibe · 24h',
+                duration_seconds: finalDuration,
+                likes_count: 0,
+                created_at: nowIso,
+              })
+              .select('id, created_at')
+              .single();
+            postVibe = retryPostVibe.data;
+            postVibeErr = retryPostVibe.error;
+          }
+
+          if (postVibeErr || !postVibe) {
+            throw new Error(postVibeErr?.message || vibeErr?.message || 'Could not save Vibe.');
+          }
+          vibeInserted = postVibe;
+        }
+
+        const newVibe: VibeItem = {
+          id: `${savedToVibesTable ? 'db-vibe' : 'post-vibe'}-${String(vibeInserted?.id || Date.now())}`,
+          studioName: currentUser.name,
+          username: currentUser.username,
+          avatar: sanitizeMediaSrc(currentUser.avatar, '/media/posters/poster_cinema_horizon.jpg'),
+          mediaType,
+          mediaUrl: publicUrl,
+          caption: caption.trim(),
+          isVerified: Boolean(currentUser.isVerified),
+          createdAtMs: Date.now(),
+          likesCount: 0,
+        };
+
+        setVibesList(prev => {
+          const next = [newVibe, ...prev.filter(v => v.id !== newVibe.id)];
+          try {
+            window.localStorage.setItem(
+              'momicore_vibes_24h',
+              JSON.stringify(next.filter(v => !v.id.startsWith('vibe-')))
+            );
+          } catch {
+            // Ignore
+          }
+          return next;
+        });
+
+        await loadHomeData();
+        resetCreateForm();
+        setIsCreateOpen(false);
+        setShowSuccessOverlay(true);
+        window.setTimeout(() => setShowSuccessOverlay(false), 1600);
+        showToast('Published 24h Vibe!');
+        return;
+      }
+
       const categoryValue =
         createFormat === 'landscape' ? 'Landscape · Studio' : 'Shorts · Studio';
 
-      const nowIso = new Date().toISOString();
       const postPayload = {
         user_id: sessionUser.id,
         profile_id: sessionUser.id,
@@ -789,10 +1042,10 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         author_is_verified: Boolean(currentUser.isVerified),
         media_type: mediaType,
         media_url: publicUrl,
-        thumbnail_url: mediaType === 'image' ? publicUrl : '/media/posters/poster_cinema_horizon.jpg',
+        thumbnail_url: uploadedThumbUrl,
         caption: caption.trim(),
         category: categoryValue,
-        duration_seconds: mediaType === 'image' ? 0 : detectedDuration,
+        duration_seconds: finalDuration,
         likes_count: 0,
         created_at: nowIso,
       };
@@ -810,10 +1063,10 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             user_id: sessionUser.id,
             media_type: mediaType,
             media_url: publicUrl,
-            thumbnail_url: mediaType === 'image' ? publicUrl : '/media/posters/poster_cinema_horizon.jpg',
+            thumbnail_url: uploadedThumbUrl,
             caption: caption.trim(),
             category: categoryValue,
-            duration_seconds: mediaType === 'image' ? 0 : detectedDuration,
+            duration_seconds: finalDuration,
             likes_count: 0,
             created_at: nowIso,
           })
@@ -835,7 +1088,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       if (createFormat === 'short') {
         showToast('Published to Shorts (9:16)!');
       } else {
-        showToast('Published Landscape post to Studio Feed!');
+        showToast('Published Landscape (16:9) post to Studio Feed!');
       }
     } catch (err: any) {
       setUploadError(err?.message || 'Upload failed.');
@@ -1096,7 +1349,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 onOpenAuth();
                 return;
               }
-              setCreateFormat('short');
+              setUploadError('');
+              setCreateFormat('vibe');
               setIsCreateOpen(true);
             }}
             className="flex flex-col items-center gap-1.5 shrink-0 w-16"
@@ -1640,11 +1894,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 onClick={() => setCreateFormat('landscape')}
-                className={`min-h-[38px] rounded-xl text-xs font-bold ${
+                className={`min-h-[38px] rounded-xl text-[11px] font-bold px-1.5 ${
                   createFormat === 'landscape' ? 'mc-btn-copper' : 'mc-btn-raised'
                 }`}
               >
@@ -1653,13 +1907,35 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCreateFormat('short')}
-                className={`min-h-[38px] rounded-xl text-xs font-bold ${
+                className={`min-h-[38px] rounded-xl text-[11px] font-bold px-1.5 ${
                   createFormat === 'short' ? 'mc-btn-copper' : 'mc-btn-raised'
                 }`}
               >
                 Short (9:16)
               </button>
+              <button
+                type="button"
+                onClick={() => setCreateFormat('vibe')}
+                className={`min-h-[38px] rounded-xl text-[11px] font-bold px-1.5 ${
+                  createFormat === 'vibe' ? 'mc-btn-copper' : 'mc-btn-raised'
+                }`}
+              >
+                Vibe (24h)
+              </button>
             </div>
+
+            {mediaType && (
+              <div className="rounded-xl px-3 py-2 border border-[#d89756]/45 bg-black/30 flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold momi-gold truncate">
+                  {mediaType === 'video' ? 'Video' : 'Photo'} ·{' '}
+                  {detectedOrientation === 'landscape' ? 'Landscape (16:9)' : 'Portrait (9:16)'}
+                </span>
+                <span className="font-mono-tabular momi-muted shrink-0">
+                  {mediaType === 'video' ? `${detectedDuration}s` : '0s'} →{' '}
+                  {createFormat === 'vibe' ? 'vibes' : 'posts'}
+                </span>
+              </div>
+            )}
 
             {uploadError && (
               <div className="p-3 rounded-xl bg-rose-950/85 border border-rose-400/50 text-rose-100 text-xs flex items-start gap-2">
@@ -1670,21 +1946,41 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
             <form onSubmit={handleSubmitCreate} className="space-y-3.5">
               <div
-                className={`relative w-full ${
-                  createFormat === 'landscape' ? 'aspect-video' : 'aspect-[4/5] max-h-[280px]'
+                style={
+                  detectedDims
+                    ? { aspectRatio: `${detectedDims.w} / ${detectedDims.h}` }
+                    : undefined
+                }
+                className={`relative ${
+                  detectedDims
+                    ? detectedOrientation === 'portrait'
+                      ? 'h-[260px] max-w-full mx-auto'
+                      : 'w-full max-h-[260px]'
+                    : createFormat === 'landscape'
+                    ? 'w-full aspect-video'
+                    : 'aspect-[9/16] max-h-[260px] mx-auto'
                 } rounded-2xl overflow-hidden bg-black/75 border border-[#d89756]/45 flex items-center justify-center`}
               >
-                {previewUrl && mediaType ? (
+                {inspectingMedia ? (
+                  <div className="flex flex-col items-center gap-2 p-6 text-center momi-gold">
+                    <Loader2 className="w-7 h-7 animate-spin" />
+                    <span className="text-xs font-semibold">Detecting format & aspect...</span>
+                  </div>
+                ) : previewUrl && mediaType ? (
                   mediaType === 'video' ? (
                     <video
                       src={previewUrl}
                       muted
                       playsInline
                       controls
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain bg-black"
                     />
                   ) : (
-                    <img src={previewUrl} alt="Preview" className="w-full h-full object-cover" />
+                    <img
+                      src={previewUrl}
+                      alt="Preview"
+                      className="w-full h-full object-contain bg-black"
+                    />
                   )
                 ) : (
                   <label className="absolute inset-0 cursor-pointer flex flex-col items-center justify-center gap-2 text-center p-4">
@@ -1720,13 +2016,17 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 required
                 value={caption}
                 onChange={e => setCaption(e.target.value)}
-                placeholder="Write a caption for your Studio..."
+                placeholder={
+                  createFormat === 'vibe'
+                    ? 'Write a caption for your 24h Vibe...'
+                    : 'Write a caption for your Studio...'
+                }
                 className="w-full rounded-xl momi-input px-4 py-3 text-sm resize-none"
               />
 
               <button
                 type="submit"
-                disabled={uploading || !selectedFile}
+                disabled={uploading || inspectingMedia || !selectedFile}
                 className="w-full min-h-[48px] rounded-full mc-btn-copper text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-45"
               >
                 {uploading ? (
@@ -1736,7 +2036,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                   </>
                 ) : (
                   <span>
-                    {createFormat === 'landscape' ? 'Post Landscape Video' : 'Post Short'}
+                    {createFormat === 'vibe'
+                      ? 'Post 24h Vibe'
+                      : createFormat === 'landscape'
+                      ? 'Post Landscape (16:9)'
+                      : 'Post Short (9:16)'}
                   </span>
                 )}
               </button>

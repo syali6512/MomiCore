@@ -4,6 +4,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { supabaseService, isOwnerEmail } from '../services/supabaseService';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
+import { inspectMediaUpload, DetectedOrientation } from '../utils/mediaInspect';
 import { VerifiedBadge } from './VerifiedBadge';
 import { MomiLogo } from './MomiLogo';
 import {
@@ -106,155 +107,6 @@ function formatDurationMMSS(seconds: number): string {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;
-}
-
-async function normalizeImageFileForUpload(
-  file: File,
-  maxDimension = 1600
-): Promise<{ blob: Blob; mimeType: string; previewUrl: string }> {
-  const rawPreviewUrl = URL.createObjectURL(file);
-  if (file.type === 'image/gif') {
-    return { blob: file, mimeType: 'image/gif', previewUrl: rawPreviewUrl };
-  }
-
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Image decode unavailable'));
-      el.src = rawPreviewUrl;
-    });
-
-    const origW = img.naturalWidth || img.width || 800;
-    const origH = img.naturalHeight || img.height || 800;
-    let w = origW;
-    let h = origH;
-    if (w > maxDimension || h > maxDimension) {
-      const ratio = Math.min(maxDimension / w, maxDimension / h);
-      w = Math.max(1, Math.round(w * ratio));
-      h = Math.max(1, Math.round(h * ratio));
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.drawImage(img, 0, 0, w, h);
-      const jpegBlob = await new Promise<Blob | null>(resolve =>
-        canvas.toBlob(b => resolve(b), 'image/jpeg', 0.9)
-      );
-      if (jpegBlob) {
-        URL.revokeObjectURL(rawPreviewUrl);
-        return {
-          blob: jpegBlob,
-          mimeType: 'image/jpeg',
-          previewUrl: URL.createObjectURL(jpegBlob),
-        };
-      }
-    }
-  } catch {
-    // Fall back to original file when browser canvas re-encode isn't needed
-  }
-
-  return {
-    blob: file,
-    mimeType: file.type || 'image/jpeg',
-    previewUrl: rawPreviewUrl,
-  };
-}
-
-async function inspectMobileMediaFile(file: File): Promise<{
-  mediaType: 'image' | 'video';
-  durationSeconds: number;
-  thumbnailBlob: Blob | null;
-  previewUrl: string;
-  normalizedFile?: File;
-}> {
-  if (file.type.startsWith('image/')) {
-    const normalized = await normalizeImageFileForUpload(file, 1600);
-    const outFile =
-      normalized.blob instanceof File
-        ? normalized.blob
-        : new File([normalized.blob], `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, {
-            type: normalized.mimeType,
-          });
-    return {
-      mediaType: 'image',
-      durationSeconds: 0,
-      thumbnailBlob: null,
-      previewUrl: normalized.previewUrl,
-      normalizedFile: outFile,
-    };
-  }
-
-  const previewUrl = URL.createObjectURL(file);
-
-  return await new Promise((resolve, reject) => {
-    const video = document.createElement('video');
-    video.preload = 'metadata';
-    video.muted = true;
-    video.playsInline = true;
-    video.src = previewUrl;
-
-    let settled = false;
-    const finish = (duration: number, thumbnailBlob: Blob | null) => {
-      if (settled) return;
-      settled = true;
-      resolve({
-        mediaType: 'video',
-        durationSeconds: Math.max(1, Math.round(Number.isFinite(duration) ? duration : 0)),
-        thumbnailBlob,
-        previewUrl,
-      });
-    };
-
-    const timeout = window.setTimeout(() => {
-      finish(video.duration || 10, null);
-    }, 8000);
-
-    video.onloadedmetadata = () => {
-      const dur = Number.isFinite(video.duration) ? video.duration : 0;
-      const seekTime = Math.min(0.8, Math.max(0.1, dur / 4));
-      try {
-        video.currentTime = seekTime;
-      } catch {
-        window.clearTimeout(timeout);
-        finish(dur, null);
-      }
-    };
-
-    video.onseeked = () => {
-      window.clearTimeout(timeout);
-      const dur = Number.isFinite(video.duration) ? video.duration : 0;
-      try {
-        const w = Math.min(540, video.videoWidth || 360);
-        const h = Math.round(w * ((video.videoHeight || 640) / Math.max(1, video.videoWidth || 360)));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(video, 0, 0, w, h);
-          canvas.toBlob(
-            blob => finish(dur, blob),
-            'image/jpeg',
-            0.78
-          );
-          return;
-        }
-      } catch {
-        // Fallback without canvas thumbnail
-      }
-      finish(dur, null);
-    };
-
-    video.onerror = () => {
-      window.clearTimeout(timeout);
-      URL.revokeObjectURL(previewUrl);
-      reject(new Error('Could not read this video on your device. Please try an MP4 or WebM file.'));
-    };
-  });
 }
 
 async function getValidAccessToken(): Promise<string | null> {
@@ -372,11 +224,14 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
   // Upload state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [uploadFormatTab, setUploadFormatTab] = useState<'short' | 'landscape' | 'vibe'>('short');
   const [pendingUploadAfterLogin, setPendingUploadAfterLogin] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [filePreviewUrl, setFilePreviewUrl] = useState('');
   const [detectedMediaType, setDetectedMediaType] = useState<'image' | 'video' | null>(null);
   const [detectedDuration, setDetectedDuration] = useState(0);
+  const [detectedOrientation, setDetectedOrientation] = useState<DetectedOrientation | null>(null);
+  const [detectedDims, setDetectedDims] = useState<{ w: number; h: number } | null>(null);
   const [thumbnailBlob, setThumbnailBlob] = useState<Blob | null>(null);
   const [inspectingFile, setInspectingFile] = useState(false);
   const [caption, setCaption] = useState('');
@@ -480,7 +335,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         .filter((row: any) => {
           const dur = Number(row.duration_seconds || 0);
           const cat = String(row.category || '').toLowerCase();
-          return dur < 120 && !cat.startsWith('landscape');
+          return dur < 120 && !cat.startsWith('landscape') && !cat.startsWith('vibe');
         })
         .map((row: any) => {
           const uid = String(row.user_id || '');
@@ -824,7 +679,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     setFilePreviewUrl('');
     setDetectedMediaType(null);
     setDetectedDuration(0);
+    setDetectedOrientation(null);
+    setDetectedDims(null);
     setThumbnailBlob(null);
+    setUploadFormatTab('short');
     setCaption('');
     setTitleInput('');
     setCustomCategory('');
@@ -840,31 +698,33 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       URL.revokeObjectURL(filePreviewUrl);
     }
     try {
-      const info = await inspectMobileMediaFile(file);
+      const info = await inspectMediaUpload(file);
       setSelectedFile(info.normalizedFile || file);
       setDetectedMediaType(info.mediaType);
       setDetectedDuration(info.durationSeconds);
+      setDetectedOrientation(info.orientation);
+      setDetectedDims({ w: info.width, h: info.height });
       setThumbnailBlob(info.thumbnailBlob);
       setFilePreviewUrl(info.previewUrl);
+      setUploadFormatTab(prev => {
+        if (prev === 'vibe') return 'vibe';
+        if (info.orientation === 'landscape' || info.durationSeconds >= 120) {
+          return 'landscape';
+        }
+        return 'short';
+      });
     } catch (err: any) {
       setSelectedFile(null);
       setDetectedMediaType(null);
       setDetectedDuration(0);
+      setDetectedOrientation(null);
+      setDetectedDims(null);
       setUploadError(err?.message || 'Unable to inspect selected file.');
     } finally {
       setInspectingFile(false);
       e.target.value = '';
     }
   };
-
-  const autoDestination: 'short' | 'long_video' | null =
-    detectedMediaType === 'image'
-      ? 'short'
-      : detectedMediaType === 'video'
-      ? detectedDuration >= 120
-        ? 'long_video'
-        : 'short'
-      : null;
 
   const handleSubmitUpload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -942,9 +802,140 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       }
 
       setUploadProgress(85);
+      const nowIso = new Date().toISOString();
+      const finalDuration = detectedMediaType === 'image' ? 0 : Math.max(1, detectedDuration);
+      const aspectRatioLabel =
+        detectedOrientation === 'landscape' || uploadFormatTab === 'landscape' ? '16:9' : '9:16';
+
+      if (uploadFormatTab === 'vibe') {
+        const twentyFourHoursMs = 24 * 60 * 60 * 1000;
+        const expiresIso = new Date(Date.now() + twentyFourHoursMs).toISOString();
+        let savedToVibes = false;
+
+        let { data: vibeRow, error: vibeErr } = await supabase
+          .from('vibes')
+          .insert({
+            user_id: sessionUser.id,
+            author_name: currentUser.name,
+            author_username: currentUser.username,
+            media_type: detectedMediaType,
+            media_url: publicUrl,
+            thumbnail_url: uploadedThumbUrl || null,
+            caption: caption.trim(),
+            aspect_ratio: aspectRatioLabel,
+            duration_seconds: finalDuration,
+            created_at: nowIso,
+            expires_at: expiresIso,
+          })
+          .select('id, created_at')
+          .single();
+
+        if (vibeErr && /column|schema cache/i.test(vibeErr.message || '')) {
+          const retryVibe = await supabase
+            .from('vibes')
+            .insert({
+              user_id: sessionUser.id,
+              media_type: detectedMediaType,
+              media_url: publicUrl,
+              caption: caption.trim(),
+              duration_seconds: finalDuration,
+              created_at: nowIso,
+              expires_at: expiresIso,
+            })
+            .select('id, created_at')
+            .single();
+          vibeRow = retryVibe.data;
+          vibeErr = retryVibe.error;
+        }
+
+        if (!vibeErr && vibeRow) {
+          savedToVibes = true;
+        } else {
+          let { data: fallbackPost, error: fallbackErr } = await supabase
+            .from('posts')
+            .insert({
+              user_id: sessionUser.id,
+              profile_id: sessionUser.id,
+              author_name: currentUser.name,
+              author_username: currentUser.username,
+              author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+              author_bio: currentUser.bio || 'MomiCore Creator',
+              author_is_verified: Boolean(currentUser.isVerified),
+              media_type: detectedMediaType,
+              media_url: publicUrl,
+              thumbnail_url: uploadedThumbUrl || (detectedMediaType === 'image' ? publicUrl : null),
+              caption: caption.trim(),
+              category: 'Vibe · 24h',
+              duration_seconds: finalDuration,
+              likes_count: 0,
+              created_at: nowIso,
+            })
+            .select('id, created_at')
+            .single();
+
+          if (fallbackErr && /column|schema cache/i.test(fallbackErr.message || '')) {
+            const retryFallback = await supabase
+              .from('posts')
+              .insert({
+                user_id: sessionUser.id,
+                media_type: detectedMediaType,
+                media_url: publicUrl,
+                thumbnail_url: uploadedThumbUrl || (detectedMediaType === 'image' ? publicUrl : null),
+                caption: caption.trim(),
+                category: 'Vibe · 24h',
+                duration_seconds: finalDuration,
+                likes_count: 0,
+                created_at: nowIso,
+              })
+              .select('id, created_at')
+              .single();
+            fallbackPost = retryFallback.data;
+            fallbackErr = retryFallback.error;
+          }
+
+          if (fallbackErr || !fallbackPost) {
+            throw new Error(fallbackErr?.message || vibeErr?.message || 'Could not save Vibe.');
+          }
+          vibeRow = fallbackPost;
+        }
+
+        try {
+          const existing = JSON.parse(window.localStorage.getItem('momicore_vibes_24h') || '[]');
+          const entry = {
+            id: `${savedToVibes ? 'db-vibe' : 'post-vibe'}-${String(vibeRow?.id || Date.now())}`,
+            studioName: currentUser.name,
+            username: currentUser.username,
+            avatar: sanitizeMediaSrc(currentUser.avatar, '/media/posters/poster_cinema_horizon.jpg'),
+            mediaType: detectedMediaType,
+            mediaUrl: publicUrl,
+            caption: caption.trim(),
+            isVerified: Boolean(currentUser.isVerified),
+            createdAtMs: Date.now(),
+            likesCount: 0,
+          };
+          window.localStorage.setItem(
+            'momicore_vibes_24h',
+            JSON.stringify([entry, ...(Array.isArray(existing) ? existing : [])])
+          );
+        } catch {
+          // Ignore storage restrictions
+        }
+
+        setUploadProgress(100);
+        resetUploadForm();
+        setIsUploadOpen(false);
+        setShowUploadSuccessAnim(true);
+        window.setTimeout(() => setShowUploadSuccessAnim(false), 1800);
+        showToast('success', 'Posted 24h Vibe!');
+        return;
+      }
+
+      const targetCategory =
+        uploadFormatTab === 'landscape'
+          ? `Landscape · ${chosenCategory}`
+          : chosenCategory;
 
       // 3. INSERT directly into Supabase public.posts and wait for success BEFORE closing modal
-      const nowIso = new Date().toISOString();
       let { data: insertedPost, error: insertError } = await supabase
         .from('posts')
         .insert({
@@ -959,8 +950,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
           media_url: publicUrl,
           thumbnail_url: uploadedThumbUrl || (detectedMediaType === 'image' ? publicUrl : null),
           caption: caption.trim(),
-          category: chosenCategory,
-          duration_seconds: detectedMediaType === 'image' ? 0 : detectedDuration,
+          category: targetCategory,
+          duration_seconds: finalDuration,
           likes_count: 0,
           created_at: nowIso,
         })
@@ -976,8 +967,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             media_url: publicUrl,
             thumbnail_url: uploadedThumbUrl || (detectedMediaType === 'image' ? publicUrl : null),
             caption: caption.trim(),
-            category: chosenCategory,
-            duration_seconds: detectedMediaType === 'image' ? 0 : detectedDuration,
+            category: targetCategory,
+            duration_seconds: finalDuration,
             likes_count: 0,
             created_at: nowIso,
           })
@@ -998,14 +989,19 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
       // 4. Re-fetch feed directly from Supabase (do NOT rely on local-only state)
       await loadShortsFeed();
+      const publishedFormat = uploadFormatTab;
       resetUploadForm();
       setIsUploadOpen(false);
       setShowUploadSuccessAnim(true);
       window.setTimeout(() => setShowUploadSuccessAnim(false), 1800);
 
-      showToast('success', 'Posted to Shorts!');
-      setActiveIndex(0);
-      window.setTimeout(() => scrollToSlide(0), 120);
+      if (publishedFormat === 'landscape') {
+        showToast('success', 'Posted Landscape (16:9) to Studio Feed!');
+      } else {
+        showToast('success', 'Posted to Shorts (9:16)!');
+        setActiveIndex(0);
+        window.setTimeout(() => scrollToSlide(0), 120);
+      }
     } catch (err: any) {
       setUploadError(err?.message || 'Upload failed. Please try again.');
     } finally {
@@ -1169,19 +1165,16 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     if (!file) return;
     setEditError('');
     try {
-      const normalized = await normalizeImageFileForUpload(file, kind === 'avatar' ? 720 : 1600);
-      const cleanFile =
-        normalized.blob instanceof File
-          ? normalized.blob
-          : new File([normalized.blob], `${kind}_${Date.now()}.jpg`, { type: normalized.mimeType });
+      const inspected = await inspectMediaUpload(file, kind === 'avatar' ? 720 : 1600);
+      const cleanFile = inspected.normalizedFile || file;
       if (kind === 'avatar') {
         if (editAvatarPreview.startsWith('blob:')) URL.revokeObjectURL(editAvatarPreview);
         setEditAvatarFile(cleanFile);
-        setEditAvatarPreview(normalized.previewUrl);
+        setEditAvatarPreview(inspected.previewUrl);
       } else {
         if (editCoverPreview.startsWith('blob:')) URL.revokeObjectURL(editCoverPreview);
         setEditCoverFile(cleanFile);
-        setEditCoverPreview(normalized.previewUrl);
+        setEditCoverPreview(inspected.previewUrl);
       }
     } catch (err: any) {
       setEditError(err?.message || 'Could not load the selected photo.');
@@ -1899,6 +1892,36 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               </button>
             </div>
 
+            <div className="grid grid-cols-3 gap-1.5 mb-3">
+              <button
+                type="button"
+                onClick={() => setUploadFormatTab('short')}
+                className={`min-h-[36px] rounded-xl text-[11px] font-bold px-1.5 ${
+                  uploadFormatTab === 'short' ? 'mc-btn-copper' : 'mc-btn-raised'
+                }`}
+              >
+                Short (9:16)
+              </button>
+              <button
+                type="button"
+                onClick={() => setUploadFormatTab('landscape')}
+                className={`min-h-[36px] rounded-xl text-[11px] font-bold px-1.5 ${
+                  uploadFormatTab === 'landscape' ? 'mc-btn-copper' : 'mc-btn-raised'
+                }`}
+              >
+                Landscape (16:9)
+              </button>
+              <button
+                type="button"
+                onClick={() => setUploadFormatTab('vibe')}
+                className={`min-h-[36px] rounded-xl text-[11px] font-bold px-1.5 ${
+                  uploadFormatTab === 'vibe' ? 'mc-btn-copper' : 'mc-btn-raised'
+                }`}
+              >
+                Vibe (24h)
+              </button>
+            </div>
+
             {uploadError && (
               <div className="mb-4 p-3.5 rounded-2xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs font-medium flex items-start gap-2.5 shadow-lg">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
@@ -1907,12 +1930,27 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             )}
 
             <form onSubmit={handleSubmitUpload} className="space-y-4">
-              {/* TOP: BIG PREVIEW BOX */}
-              <div className="relative w-full aspect-[4/5] max-h-[320px] rounded-2xl overflow-hidden bg-black/70 border border-[#d99b52]/40 shadow-xl flex items-center justify-center">
+              {/* TOP: AUTO-ADJUSTING PREVIEW BOX */}
+              <div
+                style={
+                  detectedDims
+                    ? { aspectRatio: `${detectedDims.w} / ${detectedDims.h}` }
+                    : undefined
+                }
+                className={`relative ${
+                  detectedDims
+                    ? detectedOrientation === 'portrait'
+                      ? 'h-[280px] max-w-full mx-auto'
+                      : 'w-full max-h-[280px]'
+                    : uploadFormatTab === 'landscape'
+                    ? 'w-full aspect-video'
+                    : 'aspect-[9/16] max-h-[280px] mx-auto'
+                } rounded-2xl overflow-hidden bg-black/70 border border-[#d99b52]/40 shadow-xl flex items-center justify-center`}
+              >
                 {inspectingFile ? (
                   <div className="flex flex-col items-center gap-2.5 text-[#f0cf7b] p-6 text-center">
                     <Loader2 className="w-8 h-8 animate-spin" />
-                    <span className="text-xs font-semibold">Checking video length on your phone...</span>
+                    <span className="text-xs font-semibold">Detecting photo/video & aspect...</span>
                   </div>
                 ) : filePreviewUrl && detectedMediaType ? (
                   <>
@@ -1922,13 +1960,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         muted
                         playsInline
                         controls
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain bg-black"
                       />
                     ) : (
                       <img
                         src={filePreviewUrl}
                         alt="Preview"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain bg-black"
                       />
                     )}
                     <label className="absolute bottom-3 right-3 cursor-pointer px-3 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 border border-white/25 text-xs font-semibold text-white backdrop-blur-md shadow-lg flex items-center gap-1.5 transition">
@@ -1953,14 +1991,14 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                       <UploadCloud className="w-7 h-7" />
                     </div>
                     <div className="space-y-1">
-                      <p className="text-sm font-bold text-[#f9eed4]">Big Preview Area</p>
-                      <p className="text-xs text-[#cbbba2]">Tap button below to choose photo or video</p>
+                      <p className="text-sm font-bold text-[#f9eed4]">Auto-Detect Preview</p>
+                      <p className="text-xs text-[#cbbba2]">Tap below to pick photo or video</p>
                     </div>
                   </label>
                 )}
               </div>
 
-              {/* MIDDLE: 1 BUTTON CHOOSE PHOTO / VIDEO + 1 BOX FOR CAPTION */}
+              {/* MIDDLE: CHOOSE PHOTO / VIDEO + DETECTED INFO + CAPTION */}
               <div className="space-y-3">
                 <label className="block cursor-pointer w-full">
                   <input
@@ -1975,19 +2013,21 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                   </div>
                 </label>
 
-                {autoDestination && (
+                {detectedMediaType && (
                   <div
                     className={`rounded-xl px-3.5 py-2.5 border flex items-center justify-between text-xs font-bold ${
-                      autoDestination === 'short'
+                      uploadFormatTab === 'short'
                         ? 'bg-emerald-950/60 border-emerald-400/45 text-emerald-200'
                         : 'bg-amber-950/60 border-[#f0cf7b]/45 text-[#f9eed4]'
                     }`}
                   >
                     <span>
-                      {autoDestination === 'short' ? 'This will post as Short' : 'This will post as Long Video'}
+                      {detectedMediaType === 'video' ? 'Video' : 'Photo'} ·{' '}
+                      {detectedOrientation === 'landscape' ? 'Landscape (16:9)' : 'Portrait (9:16)'}
                     </span>
                     <span className="text-[11px] font-mono opacity-85">
-                      {detectedMediaType === 'image' ? 'Image' : `${detectedDuration}s`}
+                      {detectedMediaType === 'image' ? '0s' : `${detectedDuration}s`} →{' '}
+                      {uploadFormatTab === 'vibe' ? 'vibes' : 'posts'}
                     </span>
                   </div>
                 )}
@@ -2004,7 +2044,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                 </div>
               </div>
 
-              {/* BOTTOM: 1 BIG BUTTON POST SHORT */}
+              {/* BOTTOM: POST BUTTON */}
               <button
                 type="submit"
                 disabled={uploading || inspectingFile || !selectedFile}
@@ -2019,7 +2059,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                   <>
                     <UploadCloud className="w-5 h-5" />
                     <span>
-                      {autoDestination === 'long_video' ? 'Post Long Video' : 'Post Short'}
+                      {uploadFormatTab === 'vibe'
+                        ? 'Post 24h Vibe'
+                        : uploadFormatTab === 'landscape'
+                        ? 'Post Landscape (16:9)'
+                        : 'Post Short (9:16)'}
                     </span>
                   </>
                 )}

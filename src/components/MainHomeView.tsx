@@ -6,6 +6,7 @@ import { MomiThemeMode } from '../lib/theme';
 import { MomiLogo } from './MomiLogo';
 import { ThemeMenuButton } from './ThemeMenuButton';
 import { VerifiedBadge } from './VerifiedBadge';
+import { StudioAvatar } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { inspectMediaUpload, DetectedOrientation } from '../utils/mediaInspect';
 import {
@@ -428,10 +429,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               id: String(st.id || st.user_id || stHandle),
               name: st.name || stHandle,
               username: String(stHandle),
-              avatar: sanitizeMediaSrc(
-                st.avatar || st.avatar_url || st.dp_url,
-                '/media/posters/poster_cinema_horizon.jpg'
-              ),
+              avatar: sanitizeMediaSrc(st.avatar || st.avatar_url || st.dp_url, ''),
               category: String(st.category || 'Studio'),
               audienceLabel: 'Verified Studio',
               isVerified: Boolean(st.is_verified),
@@ -450,10 +448,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             id: String(prof.id),
             name: st?.name || prof.name || prof.username,
             username: prof.username,
-            avatar: sanitizeMediaSrc(
-              st?.avatar || st?.avatar_url || st?.dp_url || prof.avatar,
-              '/media/posters/poster_cinema_horizon.jpg'
-            ),
+            avatar: sanitizeMediaSrc(st?.avatar || st?.avatar_url || st?.dp_url || prof.avatar, ''),
             category: 'Studio',
             audienceLabel: 'Verified Studio',
             isVerified: Boolean(st?.is_verified ?? prof.is_verified),
@@ -493,7 +488,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               studio?.username || studio?.handle || prof?.username || vRow.author_username || 'studio',
             avatar: sanitizeMediaSrc(
               studio?.avatar || studio?.avatar_url || studio?.dp_url || prof?.avatar,
-              '/media/posters/poster_cinema_horizon.jpg'
+              ''
             ),
             mediaType: vRow.media_type === 'video' ? 'video' : 'image',
             mediaUrl: String(vRow.media_url || ''),
@@ -526,7 +521,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 studio?.username || studio?.handle || prof?.username || row.author_username || 'studio',
               avatar: sanitizeMediaSrc(
                 studio?.avatar || studio?.avatar_url || studio?.dp_url || prof?.avatar,
-                '/media/posters/poster_cinema_horizon.jpg'
+                ''
               ),
               mediaType: row.media_type === 'video' ? 'video' : 'image',
               mediaUrl: String(row.media_url || ''),
@@ -550,7 +545,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             username: studio?.username || studio?.handle || prof?.username || row.author_username || 'studio',
             avatar: sanitizeMediaSrc(
               studio?.avatar || studio?.avatar_url || studio?.dp_url || prof?.avatar,
-              '/media/posters/poster_cinema_horizon.jpg'
+              ''
             ),
             isVerified: Boolean(studio?.is_verified ?? prof?.is_verified ?? row.author_is_verified),
             timeLocation: cat.replace(/^Landscape\s*[·-]\s*/i, '') || 'MomiCore Studio',
@@ -662,11 +657,25 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     }, 1800);
   };
 
+  useEffect(() => {
+    const syncFollows = () => {
+      try {
+        const saved = window.localStorage.getItem('momicore_followed_studios');
+        setFollowedStudios(saved ? JSON.parse(saved) : {});
+      } catch {
+        // Ignore
+      }
+    };
+    window.addEventListener('momicore-follows-updated', syncFollows);
+    return () => window.removeEventListener('momicore-follows-updated', syncFollows);
+  }, []);
+
   const handleToggleFollowStudio = (studioId: string, studioName: string) => {
     setFollowedStudios(prev => {
       const next = { ...prev, [studioId]: !prev[studioId] };
       try {
         window.localStorage.setItem('momicore_followed_studios', JSON.stringify(next));
+        window.dispatchEvent(new Event('momicore-follows-updated'));
       } catch {
         // Ignore storage restrictions
       }
@@ -953,7 +962,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               profile_id: sessionUser.id,
               author_name: currentUser.name,
               author_username: currentUser.username,
-              author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+              author_cover: currentUser.bannerUrl || '',
               author_bio: currentUser.bio || 'MomiCore Studio Creator',
               author_is_verified: Boolean(currentUser.isVerified),
               media_type: mediaType,
@@ -998,7 +1007,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           id: `${savedToVibesTable ? 'db-vibe' : 'post-vibe'}-${String(vibeInserted?.id || Date.now())}`,
           studioName: currentUser.name,
           username: currentUser.username,
-          avatar: sanitizeMediaSrc(currentUser.avatar, '/media/posters/poster_cinema_horizon.jpg'),
+          avatar: sanitizeMediaSrc(currentUser.avatar, ''),
           mediaType,
           mediaUrl: publicUrl,
           caption: caption.trim(),
@@ -1037,7 +1046,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         profile_id: sessionUser.id,
         author_name: currentUser.name,
         author_username: currentUser.username,
-        author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+        author_cover: currentUser.bannerUrl || '',
         author_bio: currentUser.bio || 'MomiCore Studio Creator',
         author_is_verified: Boolean(currentUser.isVerified),
         media_type: mediaType,
@@ -1106,10 +1115,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         {/* Card Header */}
         <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src={sanitizeMediaSrc(post.avatar, '/media/posters/poster_cinema_horizon.jpg')}
-              alt={post.studioName}
-              className="w-9 h-9 rounded-full object-cover border border-[#d89756]/70 shrink-0"
+            <StudioAvatar
+              src={post.avatar}
+              name={post.studioName}
+              className="w-9 h-9 rounded-full border border-[#d89756]/70 shrink-0"
+              textClassName="text-xs"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1">
@@ -1356,13 +1366,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             className="flex flex-col items-center gap-1.5 shrink-0 w-16"
           >
             <div className="relative w-14 h-14 rounded-full p-0.5 border-2 border-[#d89756]/75 bg-black/30">
-              <img
-                src={sanitizeMediaSrc(
-                  currentUser?.avatar,
-                  '/media/posters/poster_cinema_horizon.jpg'
-                )}
-                alt="Your Vibe"
-                className="w-full h-full rounded-full object-cover"
+              <StudioAvatar
+                src={currentUser?.avatar}
+                name={currentUser?.name || currentUser?.username || 'MC'}
+                className="w-full h-full rounded-full"
+                textClassName="text-sm"
               />
               <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full mc-btn-copper flex items-center justify-center">
                 <Plus className="w-3 h-3 stroke-[2.8]" />
@@ -1386,10 +1394,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 className="flex flex-col items-center gap-1.5 shrink-0 w-16"
               >
                 <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63]">
-                  <img
+                  <StudioAvatar
                     src={vibe.avatar}
-                    alt={vibe.studioName}
-                    className="w-full h-full rounded-full object-cover border-2 border-[#160c11]"
+                    name={vibe.studioName}
+                    className="w-full h-full rounded-full border-2 border-[#160c11]"
+                    textClassName="text-sm"
                   />
                 </div>
                 <span className="text-[11px] font-medium momi-text truncate w-full text-center">
@@ -1438,10 +1447,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     onClick={() => onOpenExplore(studio.name)}
                     className="flex flex-col items-center gap-1.5 min-w-0 w-full"
                   >
-                    <img
+                    <StudioAvatar
                       src={studio.avatar}
-                      alt={studio.name}
-                      className="w-12 h-12 rounded-full object-cover border border-[#d89756]/75"
+                      name={studio.name}
+                      className="w-12 h-12 rounded-full border border-[#d89756]/75"
+                      textClassName="text-sm"
                     />
                     <div className="flex items-center justify-center gap-1 max-w-full">
                       <span className="text-xs font-bold momi-text truncate">
@@ -1583,10 +1593,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <img
+                    <StudioAvatar
                       src={activeVibe.avatar}
-                      alt={activeVibe.studioName}
-                      className="w-9 h-9 rounded-full object-cover border border-[#d89756] shrink-0"
+                      name={activeVibe.studioName}
+                      className="w-9 h-9 rounded-full border border-[#d89756] shrink-0"
+                      textClassName="text-xs"
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
@@ -2012,14 +2023,13 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               </label>
 
               <textarea
-                rows={3}
-                required
+                rows={2}
                 value={caption}
                 onChange={e => setCaption(e.target.value)}
                 placeholder={
                   createFormat === 'vibe'
-                    ? 'Write a caption for your 24h Vibe...'
-                    : 'Write a caption for your Studio...'
+                    ? 'Optional caption — tap Post 24h Vibe to publish...'
+                    : 'Optional caption — 1 tap to post...'
                 }
                 className="w-full rounded-xl momi-input px-4 py-3 text-sm resize-none"
               />

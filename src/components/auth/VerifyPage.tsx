@@ -21,7 +21,8 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
   const initialPending = loadPendingAuth();
   const [email, setEmail] = useState(initialPending?.email || '');
   const [mode, setMode] = useState<'signup' | 'recovery'>(initialPending?.mode || 'signup');
-  const [fullName] = useState(initialPending?.fullName || '');
+  const [fullName] = useState(initialPending?.studioName || initialPending?.fullName || '');
+  const [pendingUsername] = useState(initialPending?.username || '');
   const [notice, setNotice] = useState(
     initialPending?.notice || 'We sent a 6-digit code to your email'
   );
@@ -160,16 +161,18 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
         return;
       }
 
-      // Create / upsert row in public.profiles
+      // Create / upsert row in public.profiles & public.studios with EMPTY DP and cover
       const userId = data.user?.id || data.session?.user?.id;
       if (userId) {
         const resolvedName =
           fullName.trim() ||
+          data.user?.user_metadata?.studio_name ||
           data.user?.user_metadata?.display_name ||
           data.user?.user_metadata?.full_name ||
           data.user?.user_metadata?.name ||
           cleanEmail.split('@')[0];
         const resolvedUsername = (
+          pendingUsername.trim() ||
           data.user?.user_metadata?.username ||
           resolvedName.toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
           cleanEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_')
@@ -182,7 +185,8 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
             email: cleanEmail,
             username: resolvedUsername,
             name: resolvedName,
-            avatar: '/media/posters/poster_cinema_horizon.jpg',
+            avatar: '',
+            banner_url: '',
             is_admin: ownerFlag,
             is_verified: ownerFlag,
             is_confirmed: true,
@@ -190,6 +194,30 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
           },
           { onConflict: 'id' }
         );
+
+        const { error: studioErr } = await supabase.from('studios').upsert(
+          {
+            user_id: userId,
+            name: resolvedName,
+            username: resolvedUsername,
+            avatar: '',
+            cover_url: '',
+            bio: '',
+            is_verified: ownerFlag,
+          },
+          { onConflict: 'user_id' }
+        );
+        if (studioErr && /column|constraint|conflict/i.test(studioErr.message || '')) {
+          await supabase
+            .from('studios')
+            .insert({
+              user_id: userId,
+              name: resolvedName,
+              handle: resolvedUsername,
+              is_verified: ownerFlag,
+            })
+            .then(() => undefined, () => undefined);
+        }
       }
 
       setVerifiedMsg('Verified!');

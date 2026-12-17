@@ -5,6 +5,7 @@ import { supabaseService } from '../services/supabaseService';
 import { MomiThemeMode, THEME_OPTIONS } from '../lib/theme';
 import { MomiLogo } from './MomiLogo';
 import { VerifiedBadge } from './VerifiedBadge';
+import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import {
   AlertCircle,
@@ -69,8 +70,7 @@ interface StudioProfileViewProps {
   onLogout: () => Promise<void> | void;
 }
 
-const DEFAULT_COVER_URL = '/media/posters/poster_cinema_horizon.jpg';
-const DEFAULT_AVATAR_URL = '/media/posters/poster_fashion_atelier.jpg';
+const CURATED_COVER_URL = '/media/posters/poster_cinema_horizon.jpg';
 
 const CURATED_STUDIO_VIDEOS: StudioPostTile[] = [
   {
@@ -264,7 +264,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState(currentUser?.avatar || '');
   const [coverFile, setCoverFile] = useState<File | null>(null);
-  const [coverPreview, setCoverPreview] = useState(currentUser?.bannerUrl || DEFAULT_COVER_URL);
+  const [coverPreview, setCoverPreview] = useState(currentUser?.bannerUrl || '');
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -272,9 +272,22 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   useEffect(() => {
     setEditName(currentUser?.name || '');
     setEditBio(currentUser?.bio || '');
-    setAvatarPreview(currentUser?.avatar || DEFAULT_AVATAR_URL);
-    setCoverPreview(currentUser?.bannerUrl || DEFAULT_COVER_URL);
+    setAvatarPreview(currentUser?.avatar || '');
+    setCoverPreview(currentUser?.bannerUrl || '');
   }, [currentUser]);
+
+  useEffect(() => {
+    const syncFollows = () => {
+      try {
+        const saved = window.localStorage.getItem('momicore_followed_studios');
+        setFollowedMap(saved ? JSON.parse(saved) : {});
+      } catch {
+        // Ignore
+      }
+    };
+    window.addEventListener('momicore-follows-updated', syncFollows);
+    return () => window.removeEventListener('momicore-follows-updated', syncFollows);
+  }, []);
 
   const loadStudioPosts = useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -327,6 +340,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
       const next = { ...prev, [id]: !prev[id] };
       try {
         window.localStorage.setItem('momicore_followed_studios', JSON.stringify(next));
+        window.dispatchEvent(new CustomEvent('momicore-follows-updated'));
       } catch {
         // Ignore storage errors
       }
@@ -352,8 +366,8 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     setSaving(true);
     setEditError('');
     try {
-      let nextAvatar = currentUser.avatar;
-      let nextCover = currentUser.bannerUrl || DEFAULT_COVER_URL;
+      let nextAvatar = currentUser.avatar || '';
+      let nextCover = currentUser.bannerUrl || '';
 
       if (avatarFile && isSupabaseConfigured) {
         const ext = avatarFile.name.split('.').pop() || 'jpg';
@@ -433,14 +447,20 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     currentUser && !isOwner ? `@${currentUser.username}` : '@Momi_Official';
   const studioBio =
     currentUser?.bio?.trim() ||
-    'Official Pioneer Studio — 9:16 Vertical Shorts, 16:9 Cinema & Curated Playlists.';
-  const coverSrc = sanitizeMediaSrc(currentUser?.bannerUrl, DEFAULT_COVER_URL);
-  const dpSrc = sanitizeMediaSrc(
-    currentUser?.avatar && !currentUser.avatar.includes('momiroot_custom_logo')
-      ? currentUser.avatar
-      : '',
-    DEFAULT_AVATAR_URL
-  );
+    (currentUser
+      ? 'MomiCore Studio — 9:16 Vertical Shorts & 16:9 Cinema.'
+      : 'Official Pioneer Studio — 9:16 Vertical Shorts, 16:9 Cinema & Curated Playlists.');
+  const coverSrc = currentUser
+    ? sanitizeMediaSrc(currentUser.bannerUrl, '')
+    : CURATED_COVER_URL;
+  const dpSrc = currentUser
+    ? sanitizeMediaSrc(
+        currentUser.avatar && !currentUser.avatar.includes('momiroot_custom_logo')
+          ? currentUser.avatar
+          : '',
+        ''
+      )
+    : '/media/posters/poster_fashion_atelier.jpg';
 
   return (
     <div className="min-h-[100dvh] w-full momi-shell pb-24">
@@ -497,26 +517,31 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
       <main className="max-w-lg lg:max-w-3xl mx-auto px-3 sm:px-4 pt-3 space-y-3.5">
         {/* Studio Card: Cover Behind DP + Momi_Official + Pioneer + Analytics / Edit Studio + Metrics */}
         <section className="momi-card rounded-2xl overflow-hidden">
-          {/* Cover Banner Directly Behind DP */}
-          <div className="relative h-32 sm:h-44 w-full bg-[#2f0613] overflow-hidden">
-            <img
-              src={coverSrc}
-              alt={`${studioTitle} Cover`}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#160c11]/95 via-[#2f0613]/30 to-transparent" />
-          </div>
+          {/* Cover Banner Directly Behind DP (Empty gradient for new users until uploaded) */}
+          <StudioCover src={coverSrc} alt={`${studioTitle} Cover`} className="h-32 sm:h-44 w-full">
+            <div className="absolute inset-0 bg-gradient-to-t from-[#160c11]/95 via-[#2f0613]/25 to-transparent" />
+            {currentUser && !coverSrc && (
+              <button
+                type="button"
+                onClick={handleOpenEdit}
+                className="absolute top-3 right-3 mc-btn-raised px-2.5 py-1 rounded-full text-[10px] font-bold momi-gold flex items-center gap-1"
+              >
+                <ImagePlus className="w-3 h-3" />
+                <span>Add Cover</span>
+              </button>
+            )}
+          </StudioCover>
 
           <div className="px-4 pb-4 -mt-11 sm:-mt-12 relative z-10 space-y-3">
             {/* Circular DP Overlapping Cover + Analytics / Edit Studio / Follow Buttons */}
             <div className="flex items-end justify-between gap-2">
               <div className="relative shrink-0">
-                <img
+                <StudioAvatar
                   src={dpSrc}
+                  name={studioTitle}
                   alt={studioTitle}
-                  referrerPolicy="no-referrer"
-                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-2 border-[#eab97c] bg-[#160c11] shadow-2xl"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border-2 border-[#eab97c] shadow-2xl"
+                  textClassName="text-2xl sm:text-3xl"
                 />
               </div>
 
@@ -648,10 +673,10 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenOwnerDashboard}
-                className="w-full min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-2"
+                className="w-full min-h-[38px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-2"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>Open Owner Studio Dashboard</span>
+                <span>Admin Control</span>
               </button>
             )}
           </div>
@@ -712,7 +737,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   <img
                     src={sanitizeMediaSrc(
                       item.mediaType === 'image' ? item.mediaUrl : item.thumbnailUrl,
-                      DEFAULT_COVER_URL
+                      CURATED_COVER_URL
                     )}
                     alt={item.caption || 'Studio video'}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -747,7 +772,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                 <img
                   src={sanitizeMediaSrc(
                     item.mediaType === 'image' ? item.mediaUrl : item.thumbnailUrl,
-                    DEFAULT_COVER_URL
+                    CURATED_COVER_URL
                   )}
                   alt={item.caption || 'Studio Short'}
                   className="w-full h-full object-cover group-hover:scale-105 transition"
@@ -820,7 +845,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             {playingVideo.mediaType === 'video' ? (
               <video
                 src={sanitizeMediaSrc(playingVideo.mediaUrl, '')}
-                poster={sanitizeMediaSrc(playingVideo.thumbnailUrl, DEFAULT_COVER_URL)}
+                poster={sanitizeMediaSrc(playingVideo.thumbnailUrl, CURATED_COVER_URL)}
                 controls
                 autoPlay
                 playsInline
@@ -828,7 +853,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
               />
             ) : (
               <img
-                src={sanitizeMediaSrc(playingVideo.mediaUrl, DEFAULT_COVER_URL)}
+                src={sanitizeMediaSrc(playingVideo.mediaUrl, CURATED_COVER_URL)}
                 alt={playingVideo.caption}
                 className="w-full aspect-video object-cover"
               />
@@ -1054,19 +1079,16 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             )}
 
             <form onSubmit={handleSaveEdit} className="space-y-3.5">
-              {/* Cover Image Upload */}
+              {/* Cover Image Upload (Empty until user uploads) */}
               <div>
                 <label className="block text-xs font-medium momi-muted mb-1">Studio Cover</label>
                 <label className="relative block h-24 rounded-2xl overflow-hidden border border-[#d89756]/50 cursor-pointer">
-                  <img
-                    src={sanitizeMediaSrc(coverPreview, DEFAULT_COVER_URL)}
-                    alt="Cover preview"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-black/45 flex items-center justify-center gap-1.5 text-xs font-bold text-white">
-                    <ImagePlus className="w-4 h-4 text-[#eeb97a]" />
-                    <span>Change Cover</span>
-                  </div>
+                  <StudioCover src={coverPreview} alt="Cover preview" className="w-full h-full">
+                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center gap-1.5 text-xs font-bold text-white">
+                      <ImagePlus className="w-4 h-4 text-[#eeb97a]" />
+                      <span>{coverPreview ? 'Change Cover' : 'Add Cover'}</span>
+                    </div>
+                  </StudioCover>
                   <input
                     type="file"
                     accept="image/*"
@@ -1081,15 +1103,17 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                 </label>
               </div>
 
-              {/* DP Image Upload */}
+              {/* DP Image Upload (Empty until user uploads) */}
               <div className="flex items-center gap-3">
                 <label className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-[#d89756] cursor-pointer shrink-0">
-                  <img
-                    src={sanitizeMediaSrc(avatarPreview, DEFAULT_AVATAR_URL)}
+                  <StudioAvatar
+                    src={avatarPreview}
+                    name={editName || studioTitle}
                     alt="Studio avatar"
-                    className="w-full h-full object-cover"
+                    className="w-full h-full rounded-full"
+                    textClassName="text-xl"
                   />
-                  <div className="absolute inset-0 bg-black/45 flex items-center justify-center">
+                  <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
                     <Camera className="w-4 h-4 text-white" />
                   </div>
                   <input

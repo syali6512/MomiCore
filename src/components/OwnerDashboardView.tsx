@@ -1,9 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { User, AppCountdown } from '../types';
-import { supabaseService } from '../services/supabaseService';
-import { ShowcaseEntryItem, ShowcaseUserItem } from './LandingPageView';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabaseService, isOwnerEmail } from '../services/supabaseService';
+import { ShowcaseEntryItem } from './LandingPageView';
 import { LiveVisitorsWidget } from './LiveVisitorsWidget';
 import { CreatorAnalyticsPanel } from './CreatorAnalyticsPanel';
+import { StudioAvatar, StudioCover } from './StudioMedia';
 import { applyMomiCoreWatermarkToImageFile } from '../utils/watermark';
 import { ownerFetch } from '../lib/ownerAuth';
 import { sanitizeCsvCell, sanitizeHttpUrl, sanitizeMediaSrc } from '../utils/safeUrl';
@@ -31,6 +33,10 @@ import {
   X,
   Check,
   BarChart3,
+  Ban,
+  Lock,
+  Sparkles,
+  Award,
 } from 'lucide-react';
 
 interface WaitlistRow {
@@ -62,6 +68,7 @@ interface ManagedUserItem {
   id: string;
   username: string;
   name: string;
+  studioName?: string;
   email?: string;
   category: string;
   role: string;
@@ -75,8 +82,17 @@ interface ManagedUserItem {
   isOwner?: boolean;
   isBanned?: boolean;
   postsCount?: number;
+  videoUploadsCount?: number;
   source?: string;
   createdAt: string;
+}
+
+interface AdminPlatformTotals {
+  users: number;
+  studios: number;
+  posts: number;
+  vibes: number;
+  pioneers: number;
 }
 
 interface OwnerDashboardViewProps {
@@ -117,7 +133,22 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   const [directoryEntries, setDirectoryEntries] = useState<CreatorDirectoryItem[]>([]);
   const [waitlist, setWaitlist] = useState<WaitlistRow[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
+  const [totals, setTotals] = useState<AdminPlatformTotals>({
+    users: 0,
+    studios: 0,
+    posts: 0,
+    vibes: 0,
+    pioneers: 0,
+  });
   const [loading, setLoading] = useState(true);
+
+  const isAdminAccount = Boolean(
+    currentUser &&
+      !currentUser.isBanned &&
+      (currentUser.isOwner ||
+        isOwnerEmail(currentUser.email) ||
+        String(currentUser.username || '').trim().toLowerCase() === 'syali6512')
+  );
 
   // Posts Create / Edit form
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
@@ -200,15 +231,48 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   };
 
   const loadAll = useCallback(async () => {
+    if (!isAdminAccount) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      const [usersRes, scRes, dirRes, wlRes, subRes, countdownData] = await Promise.all([
+      const [
+        usersRes,
+        scRes,
+        dirRes,
+        wlRes,
+        subRes,
+        countdownData,
+        sbProfilesRes,
+        sbStudiosRes,
+        sbPostsRes,
+        sbVibesRes,
+      ] = await Promise.all([
         ownerFetch('/api/owner/users'),
         fetch('/api/landing/showcase'),
         ownerFetch('/api/landing/creator-directory'),
         ownerFetch('/api/landing/waitlist'),
         ownerFetch('/api/landing/submissions'),
         supabaseService.getCountdown().catch(() => null as AppCountdown | null),
+        isSupabaseConfigured
+          ? supabase.from('profiles').select('*').order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
+        isSupabaseConfigured
+          ? supabase.from('studios').select('*').order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
+        isSupabaseConfigured
+          ? supabase
+              .from('posts')
+              .select('id, user_id, media_type, category, duration_seconds, created_at')
+              .order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
+        isSupabaseConfigured
+          ? supabase
+              .from('vibes')
+              .select('id, user_id, created_at, expires_at')
+              .order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
       ]);
 
       const usersPayload = usersRes.ok ? await parseJsonSafe(usersRes) : { users: [] };
@@ -229,18 +293,129 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       const wlData = wlRes.ok ? await parseJsonSafe(wlRes) : [];
       const subData = subRes.ok ? await parseJsonSafe(subRes) : [];
 
-      const safeUsers: ManagedUserItem[] = Array.isArray(usersPayload?.users)
+      const expressUsers: ManagedUserItem[] = Array.isArray(usersPayload?.users)
         ? usersPayload.users
         : Array.isArray(usersPayload)
           ? usersPayload
           : [];
+
+      const sbProfiles = !sbProfilesRes.error && Array.isArray(sbProfilesRes.data) ? sbProfilesRes.data : [];
+      const sbStudios = !sbStudiosRes.error && Array.isArray(sbStudiosRes.data) ? sbStudiosRes.data : [];
+      const sbPosts = !sbPostsRes.error && Array.isArray(sbPostsRes.data) ? sbPostsRes.data : [];
+      const sbVibes = !sbVibesRes.error && Array.isArray(sbVibesRes.data) ? sbVibesRes.data : [];
+
+      // Count Supabase posts & video uploads per user
+      const postCountByUser = new Map<string, number>();
+      const videoCountByUser = new Map<string, number>();
+      let dbNonVibePostsCount = 0;
+      let dbVibePostsCount = 0;
+
+      for (const row of sbPosts) {
+        const uid = String(row?.user_id || '');
+        const catLower = String(row?.category || '').toLowerCase();
+        if (catLower.startsWith('vibe')) {
+          dbVibePostsCount += 1;
+        } else {
+          dbNonVibePostsCount += 1;
+          if (uid) {
+            postCountByUser.set(uid, (postCountByUser.get(uid) || 0) + 1);
+            if (row?.media_type === 'video') {
+              videoCountByUser.set(uid, (videoCountByUser.get(uid) || 0) + 1);
+            }
+          }
+        }
+      }
+
+      const studioByUserId = new Map<string, any>();
+      for (const st of sbStudios) {
+        const uid = String(st?.user_id || st?.owner_id || st?.profile_id || '');
+        if (uid) studioByUserId.set(uid, st);
+      }
+
+      // Merge Express managed users + live Supabase profiles & studios
+      const mergedMap = new Map<string, ManagedUserItem>();
+      for (const u of expressUsers) {
+        mergedMap.set(u.id, {
+          ...u,
+          avatar: sanitizeMediaSrc(u.avatar, ''),
+          coverUrl: sanitizeMediaSrc(u.coverUrl || u.defaultCover, ''),
+          postsCount: (u.postsCount || 0) + (postCountByUser.get(u.id) || 0),
+          videoUploadsCount: videoCountByUser.get(u.id) || 0,
+        });
+      }
+
+      for (const prof of sbProfiles) {
+        const uid = String(prof?.id || '');
+        if (!uid) continue;
+        const st = studioByUserId.get(uid);
+        const existing = mergedMap.get(uid);
+        const uname = String(st?.username || st?.handle || prof.username || existing?.username || 'studio');
+        const ownerFlag =
+          Boolean(existing?.isOwner) ||
+          isOwnerEmail(prof.email) ||
+          uname.toLowerCase() === 'syali6512';
+        const verifiedFlag = Boolean(
+          prof.is_verified || st?.is_verified || prof.is_admin || ownerFlag || existing?.isVerified
+        );
+        const bannedFlag = Boolean(prof.is_banned ?? existing?.isBanned);
+        const avatarUrl = sanitizeMediaSrc(
+          st?.avatar || st?.avatar_url || st?.dp_url || prof.avatar || existing?.avatar,
+          ''
+        );
+        const coverUrl = sanitizeMediaSrc(
+          st?.cover_url || st?.banner_url || prof.banner_url || existing?.coverUrl,
+          ''
+        );
+
+        mergedMap.set(uid, {
+          id: uid,
+          username: uname,
+          name: String(st?.name || prof.name || existing?.name || uname),
+          studioName: String(st?.name || prof.name || uname),
+          email: typeof prof.email === 'string' ? prof.email : existing?.email,
+          category: String(st?.category || existing?.category || 'Studio'),
+          role: existing?.role || (ownerFlag ? 'Founder & Admin' : 'Studio Creator'),
+          bio: String(st?.bio || prof.bio || existing?.bio || ''),
+          avatar: avatarUrl,
+          coverUrl,
+          defaultCover: coverUrl,
+          isVerified: verifiedFlag,
+          isMonetized: Boolean(existing?.isMonetized ?? verifiedFlag),
+          isAdmin: Boolean(prof.is_admin || ownerFlag),
+          isOwner: ownerFlag,
+          isBanned: bannedFlag,
+          postsCount: Math.max(existing?.postsCount || 0, postCountByUser.get(uid) || 0),
+          videoUploadsCount: videoCountByUser.get(uid) || 0,
+          source: existing ? 'supabase+managed' : 'supabase',
+          createdAt: String(prof.created_at || existing?.createdAt || new Date().toISOString()),
+        });
+      }
+
+      const safeUsers = Array.from(mergedMap.values()).sort((a, b) => {
+        if (Boolean(a.isOwner) !== Boolean(b.isOwner)) return a.isOwner ? -1 : 1;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+
+      const scList = Array.isArray(scData) ? scData : [];
+      const pioneersCount = safeUsers.filter(
+        u => !u.isBanned && (u.isVerified || (u.videoUploadsCount || 0) >= 5)
+      ).length;
+
       setPlatformUsers(safeUsers);
+      setTotals({
+        users: safeUsers.length,
+        studios: Math.max(sbStudios.length, safeUsers.length),
+        posts: dbNonVibePostsCount + scList.length,
+        vibes: sbVibes.length + dbVibePostsCount,
+        pioneers: pioneersCount,
+      });
+
       if (safeUsers.length > 0 && !safeUsers.some(u => u.id === selectedCreatorId)) {
         setSelectedCreatorId(safeUsers[0].id);
       } else if (safeUsers.length === 0) {
         setSelectedCreatorId('');
       }
-      setShowcaseEntries(Array.isArray(scData) ? scData : []);
+      setShowcaseEntries(scList);
       setDirectoryEntries(Array.isArray(dirData) ? dirData : []);
       setWaitlist(Array.isArray(wlData) ? wlData : []);
       setSubmissions(Array.isArray(subData) ? subData : []);
@@ -253,7 +428,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [selectedCreatorId]);
+  }, [isAdminAccount, selectedCreatorId]);
 
   useEffect(() => {
     void loadAll();
@@ -551,20 +726,66 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
   const handleQuickToggleUser = async (
     u: ManagedUserItem,
-    patch: { isVerified?: boolean; isMonetized?: boolean }
+    patch: { isVerified?: boolean; isMonetized?: boolean; isBanned?: boolean }
   ) => {
     try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(u.id);
+      if (isSupabaseConfigured && isUuid) {
+        const profilePatch: Record<string, unknown> = {};
+        if (typeof patch.isVerified === 'boolean') profilePatch.is_verified = patch.isVerified;
+        if (typeof patch.isBanned === 'boolean') profilePatch.is_banned = patch.isBanned;
+        if (Object.keys(profilePatch).length > 0) {
+          const { error: profErr } = await supabase
+            .from('profiles')
+            .update(profilePatch)
+            .eq('id', u.id);
+          if (profErr) throw new Error(profErr.message);
+        }
+        if (typeof patch.isVerified === 'boolean') {
+          await supabase
+            .from('studios')
+            .update({ is_verified: patch.isVerified })
+            .eq('user_id', u.id);
+        }
+      }
+
       const res = await ownerFetch(`/api/owner/users/${encodeURIComponent(u.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'Update failed');
-      const updated: ManagedUserItem = data.user || data;
-      setPlatformUsers(prev => prev.map(row => (row.id === u.id ? updated : row)));
+      const data = await res.json().catch(() => null);
+      if (!res.ok && !isUuid) throw new Error(data?.error || 'Update failed');
+
+      setPlatformUsers(prev => {
+        const nextUsers = prev.map(row =>
+          row.id === u.id
+            ? {
+                ...row,
+                isVerified: patch.isVerified ?? row.isVerified,
+                isMonetized: patch.isMonetized ?? row.isMonetized,
+                isBanned: patch.isBanned ?? row.isBanned,
+              }
+            : row
+        );
+        setTotals(prevTotals => ({
+          ...prevTotals,
+          pioneers: nextUsers.filter(
+            item => !item.isBanned && (item.isVerified || (item.videoUploadsCount || 0) >= 5)
+          ).length,
+        }));
+        return nextUsers;
+      });
       broadcastSync();
-      notify('success', `Updated status for ${updated.name}.`);
+      const actionLabel =
+        typeof patch.isBanned === 'boolean'
+          ? patch.isBanned
+            ? `Banned ${u.name}`
+            : `Unbanned ${u.name}`
+          : patch.isVerified
+            ? `Verified ${u.name}`
+            : `Updated status for ${u.name}`;
+      notify('success', actionLabel);
     } catch (err: any) {
       notify('error', err?.message || 'Could not update user status.');
     }
@@ -572,17 +793,26 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
   const handleDeleteUser = async (id: string) => {
     try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      if (isSupabaseConfigured && isUuid) {
+        await supabase.from('posts').delete().eq('user_id', id);
+        await supabase.from('vibes').delete().eq('user_id', id);
+        await supabase.from('studios').delete().eq('user_id', id);
+        const { error: delErr } = await supabase.from('profiles').delete().eq('id', id);
+        if (delErr) throw new Error(delErr.message);
+      }
+
       const res = await ownerFetch(`/api/owner/users/${encodeURIComponent(id)}?cascadePosts=true`, {
         method: 'DELETE',
       });
       const data = await parseJsonSafe(res);
-      if (!res.ok) throw new Error(data?.error || 'Delete failed');
+      if (!res.ok && !isUuid) throw new Error(data?.error || 'Delete failed');
       setPlatformUsers(prev => prev.filter(u => u.id !== id));
       setShowcaseEntries(prev => prev.filter(e => e.creatorId !== id));
       setConfirmDeleteUserId(null);
       if (editingUserId === id) resetUserForm();
       broadcastSync();
-      notify('success', 'User and their posts removed.');
+      notify('success', 'User, Studio, and posts removed.');
     } catch (err: any) {
       notify('error', err?.message || 'Could not remove user.');
     }
@@ -936,27 +1166,61 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     }
   };
 
+  if (!isAdminAccount) {
+    return (
+      <div className="min-h-[100dvh] w-full momi-shell flex items-center justify-center p-4">
+        <div className="max-w-sm w-full momi-card rounded-3xl p-6 text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#4b091a] border border-[#d89756]/60 flex items-center justify-center text-[#eeb97a] shadow-lg">
+            <Lock className="w-6 h-6" />
+          </div>
+          <div className="space-y-1">
+            <h1 className="font-display text-xl font-bold momi-gold">Admin Account Only</h1>
+            <p className="text-xs momi-muted leading-relaxed">
+              Admin Control is restricted strictly to the MomiCore founder admin account.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onPreviewVisitorPage}
+              className="w-full min-h-[42px] rounded-full mc-btn-copper text-xs font-bold"
+            >
+              Return Home
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full min-h-[40px] rounded-full mc-btn-raised text-xs font-semibold momi-gold"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-[100dvh] w-full bg-[linear-gradient(155deg,#2b0612_0%,#111918_45%,#052b21_100%)] text-[#faf5ea]">
-      {/* Owner Header */}
-      <header className="sticky top-0 z-40 backdrop-blur-xl bg-[#1a060e]/90 border-b border-[#d99b52]/30">
+    <div className="min-h-[100dvh] w-full bg-[linear-gradient(180deg,#4b091a_0%,#2f0613_34%,#072e23_68%,#031b14_100%)] text-[#fbf4e8]">
+      {/* Admin Control Header */}
+      <header className="sticky top-0 z-40 backdrop-blur-xl bg-[#2a0611]/90 border-b border-[#d89756]/35">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-[4rem] py-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src={MC_LOGO_SRC}
               alt="MC Logo"
-              className="w-10 h-10 rounded-xl object-cover border border-[#e5c158]/70 shrink-0"
+              className="w-10 h-10 rounded-xl object-cover border border-[#eab97c]/75 shrink-0"
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-display font-bold text-lg text-[#f7e7c4]">
-                  Owner Upload &amp; Admin Studio
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-display font-bold text-lg momi-gold">
+                  Admin Control
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-[#e5c158]/20 border border-[#e5c158]/50 text-[10px] font-bold uppercase tracking-wider text-[#f0cf7b]">
-                  Owner
+                <span className="px-2 py-0.5 rounded-full bg-[#4b091a] border border-[#eab97c]/60 text-[10px] font-bold uppercase tracking-wider text-[#eeb97a]">
+                  Admin Account Only
                 </span>
               </div>
-              <p className="text-xs text-[#cbbba2] truncate">{currentUser.email || 'syali6512@gmail.com'}</p>
+              <p className="text-xs text-[#d2c1ab] truncate">{currentUser.email || 'syali6512@gmail.com'}</p>
             </div>
           </div>
 
@@ -964,17 +1228,17 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
             <button
               type="button"
               onClick={onPreviewVisitorPage}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 border border-emerald-400/45 text-xs font-semibold text-white flex items-center gap-1.5 transition"
+              className="mc-btn-raised min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5"
             >
-              <Eye className="w-3.5 h-3.5" />
-              <span>Preview Visitor Page</span>
+              <Eye className="w-3.5 h-3.5 momi-gold" />
+              <span>View App</span>
             </button>
 
             {onOpenAdminSlides && (
               <button
                 type="button"
                 onClick={onOpenAdminSlides}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 border border-[#f0cf7b]/40 text-xs font-semibold text-white flex items-center gap-1.5 transition"
+                className="mc-btn-copper min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5"
               >
                 <ImageIcon className="w-3.5 h-3.5" />
                 <span>Post Slides</span>
@@ -985,7 +1249,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenLegacyStudio}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-black/35 hover:bg-black/50 border border-[#d99b52]/35 text-xs font-semibold text-[#f0cf7b] flex items-center gap-1.5 transition"
+                className="mc-btn-raised min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold momi-gold flex items-center gap-1.5"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>Full Studio</span>
@@ -995,16 +1259,16 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-semibold flex items-center gap-1.5 transition"
+              className="mc-btn-raised min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5"
             >
-              <RefreshCw className="w-3.5 h-3.5 text-[#d99b52]" />
+              <RefreshCw className="w-3.5 h-3.5 momi-gold" />
               <span>Refresh</span>
             </button>
 
             <button
               type="button"
               onClick={onLogout}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-400/40 text-xs font-semibold text-rose-100 flex items-center gap-1.5 transition"
+              className="min-h-[36px] px-3 py-1.5 rounded-full bg-[#4b091a] hover:bg-[#610d23] border border-[#d89756]/55 text-xs font-semibold text-[#fbf4e8] flex items-center gap-1.5 transition"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Sign Out</span>
@@ -1013,13 +1277,13 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
         {feedback && (
           <div
             className={`p-3.5 rounded-xl text-xs font-medium flex items-center gap-2 border ${
               feedback.type === 'success'
-                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
-                : 'bg-rose-500/15 border-rose-400/45 text-rose-300'
+                ? 'bg-emerald-950/80 border-emerald-400/50 text-emerald-200'
+                : 'bg-rose-950/85 border-rose-400/50 text-rose-200'
             }`}
           >
             {feedback.type === 'success' ? (
@@ -1031,33 +1295,51 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
           </div>
         )}
 
-        {/* Quick Stats */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="rounded-2xl border border-[#d99b52]/30 bg-black/35 p-4">
-            <span className="text-[11px] uppercase tracking-wider text-[#cbbba2] block">Platform Users</span>
-            <p className="font-mono-tabular text-2xl font-bold text-[#f0cf7b] mt-1">{platformUsers.length}</p>
-            <span className="text-[11px] text-emerald-300">
-              {showcaseEntries.length} published posts
+        {/* 5 Live Totals: Users, Studios, Posts, Vibes, Pioneers */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div className="momi-card rounded-2xl p-4">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#d2c1ab] flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-[#eeb97a]" />
+              <span>Total Users</span>
             </span>
+            <p className="font-mono-tabular text-2xl font-bold text-[#eeb97a] mt-1">{totals.users}</p>
+            <span className="text-[11px] text-emerald-300">Registered Accounts</span>
           </div>
-          <div className="rounded-2xl border border-[#d99b52]/30 bg-black/35 p-4">
-            <span className="text-[11px] uppercase tracking-wider text-[#cbbba2] block">Waitlist Emails</span>
-            <p className="font-mono-tabular text-2xl font-bold text-emerald-300 mt-1">{waitlist.length}</p>
-            <span className="text-[11px] text-[#cbbba2]">Notify Me signups</span>
-          </div>
-          <div className="rounded-2xl border border-[#d99b52]/30 bg-black/35 p-4">
-            <span className="text-[11px] uppercase tracking-wider text-[#cbbba2] block">Video Submissions</span>
-            <p className="font-mono-tabular text-2xl font-bold text-[#f7e7c4] mt-1">{submissions.length}</p>
-            <span className="text-[11px] text-[#cbbba2]">
-              {submissions.filter(s => s.status === 'pending').length} pending review
+
+          <div className="momi-card rounded-2xl p-4">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#d2c1ab] flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#eeb97a]" />
+              <span>Total Studios</span>
             </span>
+            <p className="font-mono-tabular text-2xl font-bold text-[#eeb97a] mt-1">{totals.studios}</p>
+            <span className="text-[11px] text-emerald-300">Creator Studios</span>
           </div>
-          <div className="rounded-2xl border border-[#d99b52]/30 bg-black/35 p-4">
-            <span className="text-[11px] uppercase tracking-wider text-[#cbbba2] block">Launch Target</span>
-            <p className="font-mono-tabular text-sm font-bold text-[#f0cf7b] mt-2 truncate">
-              {new Date(`${cdEndsAt}`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-            </p>
-            <span className="text-[11px] text-emerald-300">Live Countdown Active</span>
+
+          <div className="momi-card rounded-2xl p-4">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#d2c1ab] flex items-center gap-1.5">
+              <Video className="w-3.5 h-3.5 text-[#eeb97a]" />
+              <span>Total Posts</span>
+            </span>
+            <p className="font-mono-tabular text-2xl font-bold text-[#fbf4e8] mt-1">{totals.posts}</p>
+            <span className="text-[11px] text-[#d2c1ab]">Shorts &amp; 16:9 Videos</span>
+          </div>
+
+          <div className="momi-card rounded-2xl p-4">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#d2c1ab] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#eeb97a]" />
+              <span>Total Vibes</span>
+            </span>
+            <p className="font-mono-tabular text-2xl font-bold text-emerald-300 mt-1">{totals.vibes}</p>
+            <span className="text-[11px] text-[#d2c1ab]">24h Vibes</span>
+          </div>
+
+          <div className="momi-card rounded-2xl p-4 col-span-2 sm:col-span-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#d2c1ab] flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5 text-[#eeb97a]" />
+              <span>Pioneers</span>
+            </span>
+            <p className="font-mono-tabular text-2xl font-bold text-[#eeb97a] mt-1">{totals.pioneers}</p>
+            <span className="text-[11px] text-emerald-300">Verified / 5+ Uploads</span>
           </div>
         </div>
 
@@ -1531,8 +1813,8 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                       />
                     </div>
                     {userCover && (
-                      <img
-                        src={sanitizeMediaSrc(userCover, '/media/posters/poster_cinema_horizon.jpg')}
+                      <StudioCover
+                        src={userCover}
                         alt="Cover preview"
                         className="w-full h-24 rounded-xl object-cover border border-[#d99b52]/40"
                       />
@@ -1581,14 +1863,14 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                   </button>
                 </form>
 
-                {/* Active Platform Users List */}
+                {/* Active Platform Users & Studios List */}
                 <div className="lg:col-span-7 rounded-3xl border border-[#d99b52]/30 bg-black/30 p-5 sm:p-6 space-y-4">
                   <div>
                     <h3 className="font-display text-base font-bold text-[#f7e7c4]">
-                      Registered Users ({platformUsers.length})
+                      Users &amp; Studios ({platformUsers.length})
                     </h3>
                     <p className="text-xs text-[#cbbba2]">
-                      Add users, edit DP &amp; cover images, verify, monetize, or remove any non-owner account.
+                      New accounts keep DP &amp; Cover empty. Manage with Verify, Ban, or Remove.
                     </p>
                   </div>
 
@@ -1599,25 +1881,26 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                   ) : (
                     <div className="space-y-3">
                       {platformUsers.map(u => {
-                        const safeAvatar = sanitizeMediaSrc(u.avatar, MC_LOGO_SRC);
-                        const safeCover = sanitizeMediaSrc(u.coverUrl || u.defaultCover, '/media/posters/poster_cinema_horizon.jpg');
+                        const safeAvatar = sanitizeMediaSrc(u.avatar, '');
+                        const safeCover = sanitizeMediaSrc(u.coverUrl || u.defaultCover, '');
+                        const isPioneer = !u.isBanned && (u.isVerified || (u.videoUploadsCount || 0) >= 5);
                         return (
                           <div
                             key={u.id}
-                            className="rounded-2xl border border-white/15 bg-black/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            className="rounded-2xl border border-[#d89756]/30 bg-black/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <img
+                              <StudioAvatar
                                 src={safeAvatar}
+                                name={u.name}
                                 alt={u.name}
-                                referrerPolicy="no-referrer"
-                                className="w-12 h-12 rounded-full object-cover border border-[#d99b52]/40 shrink-0"
+                                className="w-12 h-12 rounded-full border border-[#d99b52]/55 shrink-0"
+                                textClassName="text-base"
                               />
-                              <img
+                              <StudioCover
                                 src={safeCover}
                                 alt={`${u.name} cover`}
-                                referrerPolicy="no-referrer"
-                                className="w-16 h-12 rounded-lg object-cover border border-white/15 shrink-0 hidden sm:block"
+                                className="w-16 h-12 rounded-lg border border-white/15 shrink-0 hidden sm:block"
                               />
                               <div className="min-w-0 space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -1625,12 +1908,14 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                   <span className="text-[11px] text-[#cbbba2] font-mono-tabular">@{u.username}</span>
                                   {u.isOwner && (
                                     <span className="px-2 py-0.5 rounded-full bg-[#e5c158]/20 border border-[#e5c158]/50 text-[10px] font-bold text-[#f0cf7b]">
-                                      Owner
+                                      Admin
                                     </span>
                                   )}
-                                  <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-[#f0cf7b] font-semibold">
-                                    {u.category}
-                                  </span>
+                                  {isPioneer && (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-[#d89756]/60 text-[10px] font-bold text-[#eeb97a]">
+                                      Pioneer
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                                   <span
@@ -1642,16 +1927,15 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                   >
                                     {u.isVerified ? 'Verified' : 'Unverified'}
                                   </span>
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full border font-semibold ${
-                                      u.isMonetized
-                                        ? 'bg-[#e5c158]/15 border-[#e5c158]/40 text-[#f5dfaa]'
-                                        : 'bg-white/5 border-white/15 text-[#cbbba2]'
-                                    }`}
-                                  >
-                                    {u.isMonetized ? 'Monetized' : 'Standard'}
-                                  </span>
+                                  {u.isBanned && (
+                                    <span className="px-2 py-0.5 rounded-full border bg-rose-500/20 border-rose-400/50 text-rose-200 font-bold">
+                                      Banned
+                                    </span>
+                                  )}
                                   <span className="text-[#cbbba2] pl-1">{u.postsCount ?? 0} posts</span>
+                                  {!safeAvatar && !safeCover && (
+                                    <span className="text-[#a89b87]">· Empty DP/Cover</span>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -1659,43 +1943,43 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  resetPostForm();
-                                  setSelectedCreatorId(u.id);
-                                  setActiveTab('upload');
-                                }}
-                                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-semibold"
-                              >
-                                + Post
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => startEditUser(u)}
-                                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[#f0cf7b] text-[11px] font-semibold"
-                              >
-                                Edit DP / Cover
-                              </button>
-                              <button
-                                type="button"
                                 onClick={() => void handleQuickToggleUser(u, { isVerified: !u.isVerified })}
-                                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] text-[#dcd0bc]"
+                                className={`min-h-[32px] px-3 py-1 rounded-full text-[11px] font-bold ${
+                                  u.isVerified ? 'mc-btn-raised momi-gold' : 'mc-btn-copper'
+                                }`}
                               >
                                 {u.isVerified ? 'Unverify' : 'Verify'}
                               </button>
+
+                              {!u.isOwner && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleQuickToggleUser(u, { isBanned: !u.isBanned })}
+                                  className={`min-h-[32px] px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 border ${
+                                    u.isBanned
+                                      ? 'bg-emerald-800/80 border-emerald-400/50 text-white'
+                                      : 'bg-amber-950/75 hover:bg-amber-900 border-[#d89756]/55 text-[#eeb97a]'
+                                  }`}
+                                >
+                                  <Ban className="w-3 h-3" />
+                                  <span>{u.isBanned ? 'Unban' : 'Ban'}</span>
+                                </button>
+                              )}
+
                               {!u.isOwner && (
                                 confirmDeleteUserId === u.id ? (
                                   <div className="flex items-center gap-1">
                                     <button
                                       type="button"
                                       onClick={() => void handleDeleteUser(u.id)}
-                                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                                      className="min-h-[32px] px-2.5 py-1 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
                                     >
-                                      Confirm Remove
+                                      Confirm
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => setConfirmDeleteUserId(null)}
-                                      className="min-h-[32px] px-2 py-1 rounded-lg bg-white/10 text-xs"
+                                      className="min-h-[32px] px-2 py-1 rounded-full bg-white/10 text-xs"
                                     >
                                       <X className="w-3 h-3" />
                                     </button>
@@ -1704,12 +1988,20 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteUserId(u.id)}
-                                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-300 text-[11px] font-semibold"
+                                    className="min-h-[32px] px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/45 text-rose-200 text-[11px] font-bold"
                                   >
                                     Remove
                                   </button>
                                 )
                               )}
+
+                              <button
+                                type="button"
+                                onClick={() => startEditUser(u)}
+                                className="min-h-[32px] px-2.5 py-1 rounded-full mc-btn-raised text-[#f0cf7b] text-[11px] font-semibold"
+                              >
+                                Edit
+                              </button>
                             </div>
                           </div>
                         );

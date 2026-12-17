@@ -5,6 +5,7 @@ import { MomiThemeMode } from '../lib/theme';
 import { MomiLogo } from './MomiLogo';
 import { ThemeMenuButton } from './ThemeMenuButton';
 import { VerifiedBadge } from './VerifiedBadge';
+import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import {
   Calendar,
@@ -136,6 +137,19 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
   }, [initialQuery]);
 
   useEffect(() => {
+    const syncFollows = () => {
+      try {
+        const saved = window.localStorage.getItem('momicore_followed_studios');
+        setFollowed(saved ? JSON.parse(saved) : {});
+      } catch {
+        // Ignore
+      }
+    };
+    window.addEventListener('momicore-follows-updated', syncFollows);
+    return () => window.removeEventListener('momicore-follows-updated', syncFollows);
+  }, []);
+
+  useEffect(() => {
     if (!isSupabaseConfigured) return;
     let active = true;
     (async () => {
@@ -152,8 +166,8 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
             id: String(p.id),
             name: String(p.name || p.username),
             username: String(p.username),
-            avatar: sanitizeMediaSrc(p.avatar, '/media/posters/poster_cinema_horizon.jpg'),
-            coverUrl: sanitizeMediaSrc(p.banner_url, '/media/posters/poster_cinema_horizon.jpg'),
+            avatar: sanitizeMediaSrc(p.avatar, ''),
+            coverUrl: sanitizeMediaSrc(p.banner_url, ''),
             category: 'Cinema',
             audienceLabel: p.is_verified ? 'Verified Studio' : 'Creator Studio',
             bio: String(p.bio || 'MomiCore Pioneer Studio'),
@@ -179,6 +193,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
       const next = { ...prev, [id]: !prev[id] };
       try {
         window.localStorage.setItem('momicore_followed_studios', JSON.stringify(next));
+        window.dispatchEvent(new CustomEvent('momicore-follows-updated'));
       } catch {
         // Ignore
       }
@@ -311,24 +326,21 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                 const isFollowing = Boolean(followed[studio.id]);
                 return (
                   <article key={studio.id} className="momi-card rounded-2xl overflow-hidden flex flex-col">
-                    <div className="relative h-20 bg-black overflow-hidden">
-                      <img
-                        src={studio.coverUrl}
-                        alt={studio.name}
-                        className="w-full h-full object-cover opacity-85"
-                      />
+                    <StudioCover src={studio.coverUrl} alt={studio.name} className="h-20 w-full">
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
                       <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/65 border border-[#d89756]/45 text-[10px] font-semibold text-[#eeb97a]">
                         {studio.category}
                       </span>
-                    </div>
+                    </StudioCover>
 
                     <div className="px-3.5 pb-3.5 -mt-6 relative z-10 flex-1 flex flex-col justify-between gap-2.5">
                       <div className="flex items-end justify-between gap-2">
-                        <img
+                        <StudioAvatar
                           src={studio.avatar}
+                          name={studio.name}
                           alt={studio.name}
-                          className="w-12 h-12 rounded-full object-cover border-2 border-[#d89756] bg-black"
+                          className="w-12 h-12 rounded-full border-2 border-[#d89756]"
+                          textClassName="text-base"
                         />
                         <button
                           type="button"

@@ -25,7 +25,7 @@ import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { AuthModal } from './components/AuthModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
-import { RefreshCw, X as CloseIcon } from 'lucide-react';
+import { RefreshCw, X as CloseIcon, Lock } from 'lucide-react';
 
 const AdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard }))
@@ -41,6 +41,7 @@ export type AppRoute =
   | '/verify'
   | '/forgot-password'
   | '/january-13'
+  | '/admin'
   | '/admin/slides';
 
 function checkIsOwner(user: User | null): boolean {
@@ -75,6 +76,7 @@ export default function App() {
   const isOwner = checkIsOwner(currentUser);
 
   const isAdminSlidesRoute = pathname === '/admin/slides' || pathname.startsWith('/admin/slides/');
+  const isAdminRoute = !isAdminSlidesRoute && (pathname === '/admin' || pathname.startsWith('/admin/'));
   const isShortsRoute = pathname === '/shorts' || pathname.startsWith('/shorts/');
   const isExploreRoute = pathname === '/explore' || pathname.startsWith('/explore/');
   const isProfileRoute = pathname === '/profile' || pathname.startsWith('/profile/');
@@ -90,7 +92,13 @@ export default function App() {
   const isAuthRoute = isSignupRoute || isVerifyRoute || isLoginRoute || isForgotRoute;
 
   useRealtimeVisitors(
-    isShortsRoute ? 'shorts' : isAuthRoute ? 'auth' : isOwner || isAdminSlidesRoute ? 'admin' : 'home'
+    isShortsRoute
+      ? 'shorts'
+      : isAuthRoute
+      ? 'auth'
+      : isOwner || isAdminRoute || isAdminSlidesRoute
+      ? 'admin'
+      : 'home'
   );
 
   const navigateTo = useCallback((nextPath: AppRoute) => {
@@ -219,6 +227,7 @@ export default function App() {
   const showBottomNav =
     !isAuthRoute &&
     !isJanuary13Route &&
+    !isAdminRoute &&
     !isAdminSlidesRoute &&
     !(isOwner && ownerMode !== 'none');
 
@@ -311,7 +320,10 @@ export default function App() {
           onOpenAuth={() => navigateTo('/signup')}
           onOpenShorts={() => navigateTo('/shorts')}
           onOpenJanuary13={() => navigateTo('/january-13')}
-          onOpenOwnerDashboard={() => setOwnerMode('dashboard')}
+          onOpenOwnerDashboard={() => {
+            setOwnerMode('dashboard');
+            navigateTo('/admin');
+          }}
           onUpdateUser={updated => setCurrentUser(updated)}
           onLogout={handleLogout}
         />
@@ -322,13 +334,43 @@ export default function App() {
           onOpenAuth={() => setIsAuthOpen(true)}
           onBackDashboard={() => {
             setOwnerMode('dashboard');
-            navigateTo('/');
+            navigateTo('/admin');
           }}
           onViewHome={() => {
             setOwnerMode('none');
             navigateTo('/');
           }}
         />
+      ) : isAdminRoute && !isOwner ? (
+        <div className="min-h-[100dvh] w-full momi-shell flex items-center justify-center p-4">
+          <div className="max-w-sm w-full momi-card rounded-3xl p-6 text-center space-y-4">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#4b091a] border border-[#d89756]/60 flex items-center justify-center text-[#eeb97a] shadow-lg">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h1 className="font-display text-xl font-bold momi-gold">Admin Account Only</h1>
+              <p className="text-xs momi-muted leading-relaxed">
+                Admin Control is restricted strictly to the MomiCore Admin Account.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => navigateTo('/login')}
+                className="w-full min-h-[42px] rounded-full mc-btn-copper text-xs font-bold"
+              >
+                Admin Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('/')}
+                className="w-full min-h-[40px] rounded-full mc-btn-raised text-xs font-semibold momi-gold"
+              >
+                Return Home
+              </button>
+            </div>
+          </div>
+        </div>
       ) : isOwner && ownerMode === 'legacy_studio' ? (
         <div className="min-h-[100dvh] bg-[#0e0a10] text-[#f5f2eb]">
           <div className="border-b border-[#d89756]/30 px-4 py-3 flex items-center justify-between bg-[#1a060e]">
@@ -340,7 +382,7 @@ export default function App() {
               onClick={() => setOwnerMode('dashboard')}
               className="mc-btn-copper px-3.5 py-1.5 rounded-full text-xs font-bold"
             >
-              Back to Owner Dashboard
+              Back to Admin Control
             </button>
           </div>
           <Suspense
@@ -351,13 +393,19 @@ export default function App() {
             <AdminDashboard currentUser={currentUser} onRefresh={handleRefreshProfile} />
           </Suspense>
         </div>
-      ) : isOwner && ownerMode === 'dashboard' ? (
+      ) : isOwner && (isAdminRoute || ownerMode === 'dashboard') ? (
         <OwnerDashboardView
           currentUser={currentUser!}
-          onPreviewVisitorPage={() => setOwnerMode('none')}
+          onPreviewVisitorPage={() => {
+            setOwnerMode('none');
+            navigateTo('/');
+          }}
           onOpenAdminSlides={() => navigateTo('/admin/slides')}
           onOpenLegacyStudio={() => setOwnerMode('legacy_studio')}
-          onLogout={handleLogout}
+          onLogout={async () => {
+            await handleLogout();
+            navigateTo('/');
+          }}
         />
       ) : (
         <MainHomeView
@@ -374,7 +422,10 @@ export default function App() {
           }}
           onOpenJanuary13={() => navigateTo('/january-13')}
           onOpenProfile={() => navigateTo('/profile')}
-          onOpenOwnerDashboard={() => setOwnerMode('dashboard')}
+          onOpenOwnerDashboard={() => {
+            setOwnerMode('dashboard');
+            navigateTo('/admin');
+          }}
           openCreateNonce={homeCreateNonce}
           onConsumeCreateNonce={handleConsumeCreateNonce}
         />

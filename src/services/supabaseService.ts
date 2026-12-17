@@ -140,10 +140,9 @@ function mapProfile(row: any, emailOrIndex?: string | number): User {
 
   const rowAvatar = typeof row.avatar === 'string' ? row.avatar.trim() : '';
   const localAvatar = getLocalProfileAvatar(row.id);
-  const resolvedAvatar =
-    rowAvatar && rowAvatar !== DEFAULT_MC_AVATAR
-      ? rowAvatar
-      : localAvatar || rowAvatar || DEFAULT_MC_AVATAR;
+  const resolvedAvatar = rowAvatar || localAvatar || '';
+  const rowBanner = typeof row.banner_url === 'string' ? row.banner_url.trim() : '';
+  const resolvedBanner = rowBanner || getLocalProfileBanner(row.id) || '';
 
   return {
     id: row.id,
@@ -151,10 +150,7 @@ function mapProfile(row: any, emailOrIndex?: string | number): User {
     username: row.username,
     name: row.name,
     avatar: resolvedAvatar,
-    bannerUrl:
-      row.banner_url ||
-      getLocalProfileBanner(row.id) ||
-      '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
+    bannerUrl: resolvedBanner,
     bio: row.bio || (isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Creator ✨'),
     isAdmin,
     isOwner,
@@ -199,8 +195,8 @@ function mapChannel(row: any, isSubscribed?: boolean): Channel {
     handle: row.handle,
     name: row.name,
     description: row.description || '',
-    avatar: row.avatar || '/media/posters/poster_cinema_horizon.jpg',
-    bannerUrl: row.banner_url || '/src/assets/images/momi_hero_aesthetic_1795994627860.jpg',
+    avatar: row.avatar || '',
+    bannerUrl: row.banner_url || '',
     subscribersCount: Number(row.subscribers_count ?? 0),
     isSubscribed: Boolean(isSubscribed),
     createdAt: row.created_at,
@@ -402,7 +398,8 @@ export const supabaseService = {
         id: authUser.id,
         username: fallbackUsername,
         name: fallbackName,
-        avatar: authUser.user_metadata?.avatar || '/media/posters/poster_cinema_horizon.jpg',
+        avatar: authUser.user_metadata?.avatar || '',
+        banner_url: '',
         is_admin: isOwner,
         is_verified: isOwner,
         coins: isOwner ? 999999999 : 1000,
@@ -446,7 +443,8 @@ export const supabaseService = {
       email,
       username: fallbackUsername,
       name: fallbackName,
-      avatar: authUser.user_metadata?.avatar || '/media/posters/poster_cinema_horizon.jpg',
+      avatar: authUser.user_metadata?.avatar || '',
+      bannerUrl: '',
       bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Creator ✨',
       isAdmin: isOwner || Boolean(authUser.user_metadata?.is_admin),
       isOwner,
@@ -473,7 +471,8 @@ export const supabaseService = {
         email: cleanEmail,
         username: cleanUsername,
         name: name.trim() || cleanUsername,
-        avatar: '/media/posters/poster_cinema_horizon.jpg',
+        avatar: '',
+        bannerUrl: '',
         bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨',
         isAdmin: isOwner,
         isOwner,
@@ -541,7 +540,8 @@ export const supabaseService = {
         email: cleanEmail,
         username: cleanUsername,
         name: name.trim() || cleanUsername,
-        avatar: '/media/posters/poster_cinema_horizon.jpg',
+        avatar: '',
+        bannerUrl: '',
         bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨',
         isAdmin: isOwner,
         isOwner,
@@ -559,7 +559,8 @@ export const supabaseService = {
             id: authUserId,
             username: cleanUsername,
             name: name.trim() || cleanUsername,
-            avatar: '/media/posters/poster_cinema_horizon.jpg',
+            avatar: '',
+            banner_url: '',
             is_admin: isOwner,
             is_verified: isOwner,
             coins: isOwner ? 999999999 : 1000,
@@ -703,7 +704,8 @@ export const supabaseService = {
         email: cleanEmail,
         username: emailPrefix,
         name: emailPrefix,
-        avatar: '/media/posters/poster_cinema_horizon.jpg',
+        avatar: '',
+        bannerUrl: '',
         bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨',
         isAdmin: isOwner,
         isOwner,
@@ -732,7 +734,8 @@ export const supabaseService = {
         email: cleanEmail,
         username: emailPrefix,
         name: emailPrefix,
-        avatar: '/media/posters/poster_cinema_horizon.jpg',
+        avatar: '',
+        bannerUrl: '',
         bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨',
         isAdmin: isOwner,
         isOwner,
@@ -753,7 +756,8 @@ export const supabaseService = {
         email: cleanEmail,
         username: emailPrefix,
         name: emailPrefix,
-        avatar: '/media/posters/poster_cinema_horizon.jpg',
+        avatar: '',
+        bannerUrl: '',
         bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Member ✨',
         isAdmin: isOwner,
         isOwner,
@@ -805,7 +809,8 @@ export const supabaseService = {
       id: 'updated_user',
       username: 'member',
       name: 'MomiCore Member',
-      avatar: '/media/posters/poster_cinema_horizon.jpg',
+      avatar: '',
+      bannerUrl: '',
       bio: 'Exploring MomiCore ✨',
       isAdmin: false,
       isVerified: false,
@@ -1034,7 +1039,7 @@ export const supabaseService = {
           id: row.id,
           username: row.username,
           name: row.name,
-          avatar: row.avatar || '/media/posters/poster_cinema_horizon.jpg',
+          avatar: row.avatar || '',
           isVerified: Boolean(row.is_verified || row.is_admin),
           isAdmin: Boolean(row.is_admin),
           badgeTitle: row.badge_title || (row.is_admin ? 'Platform Master' : 'Verified Creator'),
@@ -1057,7 +1062,7 @@ export const supabaseService = {
       id: row.id,
       username: row.username,
       name: row.name,
-      avatar: row.avatar || '/media/posters/poster_cinema_horizon.jpg',
+      avatar: row.avatar || '',
       isVerified: Boolean(row.is_verified ?? true),
       isAdmin: Boolean(row.is_admin ?? false),
       badgeTitle: row.badge_title || 'Verified Creator',

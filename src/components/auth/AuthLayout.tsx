@@ -6,6 +6,8 @@ export interface PendingAuthState {
   email: string;
   mode: 'signup' | 'recovery';
   fullName?: string;
+  studioName?: string;
+  username?: string;
   notice?: string;
 }
 
@@ -29,6 +31,8 @@ export function loadPendingAuth(): PendingAuthState | null {
         email: parsed.email,
         mode: parsed.mode === 'recovery' ? 'recovery' : 'signup',
         fullName: typeof parsed.fullName === 'string' ? parsed.fullName : undefined,
+        studioName: typeof parsed.studioName === 'string' ? parsed.studioName : undefined,
+        username: typeof parsed.username === 'string' ? parsed.username : undefined,
         notice: typeof parsed.notice === 'string' ? parsed.notice : undefined,
       };
     }

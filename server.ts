@@ -648,6 +648,7 @@ async function startServer(): Promise<void> {
     sampleContent: string;
     isVerified: boolean;
     isMonetized: boolean;
+    isBanned?: boolean;
     createdAt: string;
   }
 
@@ -2306,6 +2307,7 @@ async function startServer(): Promise<void> {
     category: string;
     bio: string;
     isVerified: boolean;
+    isBanned?: boolean;
     updatedAt: string;
   }
 
@@ -2641,8 +2643,8 @@ async function startServer(): Promise<void> {
         userId: authUser.id,
         username: authUser.username,
         name: (typeof req.body?.authorName === 'string' && req.body.authorName.trim().slice(0, 80)) || authUser.name,
-        avatar: sanitizeSafeMediaUrl(req.body?.authorAvatar || authUser.avatar, DEFAULT_AVATAR_URL),
-        coverUrl: sanitizeSafeMediaUrl(req.body?.authorCover, '/media/posters/poster_cinema_horizon.jpg'),
+        avatar: sanitizeSafeMediaUrl(req.body?.authorAvatar || authUser.avatar, ''),
+        coverUrl: sanitizeSafeMediaUrl(req.body?.authorCover, ''),
         category,
         bio: (typeof req.body?.authorBio === 'string' && req.body.authorBio.trim().slice(0, 300)) || 'MomiCore Creator',
         isVerified: authUser.email === OWNER_EMAIL,
@@ -2719,8 +2721,8 @@ async function startServer(): Promise<void> {
         userId: profileId,
         username: authUser.username,
         name: authUser.name,
-        avatar: authUser.avatar || DEFAULT_AVATAR_URL,
-        coverUrl: '/media/posters/poster_cinema_horizon.jpg',
+        avatar: authUser.avatar || '',
+        coverUrl: '',
         category: 'General',
         bio: 'MomiCore Creator',
         isVerified: isPlatformOwner,
@@ -2857,8 +2859,8 @@ async function startServer(): Promise<void> {
         category: 'General',
         role: row.is_admin ? 'Administrator' : 'Creator',
         bio: String(row.bio || 'MomiCore Creator ✨'),
-        avatar: sanitizeSafeMediaUrl(row.avatar, DEFAULT_AVATAR_URL),
-        coverUrl: sanitizeSafeMediaUrl(row.banner_url, '/media/posters/poster_cinema_horizon.jpg'),
+        avatar: sanitizeSafeMediaUrl(row.avatar, ''),
+        coverUrl: sanitizeSafeMediaUrl(row.banner_url, ''),
         isVerified: Boolean(row.is_verified || row.is_admin),
         isMonetized: Boolean(row.is_verified || row.is_admin),
         isAdmin: Boolean(row.is_admin),
@@ -2882,13 +2884,13 @@ async function startServer(): Promise<void> {
         category: u.category || existing?.category || 'General',
         role: u.role || existing?.role || 'Original Creator',
         bio: u.bio || existing?.bio || '',
-        avatar: sanitizeSafeMediaUrl(u.avatar, existing?.avatar || DEFAULT_AVATAR_URL),
-        coverUrl: sanitizeSafeMediaUrl(u.defaultCover, existing?.coverUrl || '/media/posters/poster_cinema_horizon.jpg'),
+        avatar: sanitizeSafeMediaUrl(u.avatar, existing?.avatar || ''),
+        coverUrl: sanitizeSafeMediaUrl(u.defaultCover, existing?.coverUrl || ''),
         isVerified: u.isVerified,
         isMonetized: u.isMonetized,
         isAdmin: existing?.isAdmin || false,
         isOwner: existing?.isOwner || u.username.toLowerCase() === 'syali6512',
-        isBanned: existing?.isBanned || false,
+        isBanned: Boolean(u.isBanned ?? existing?.isBanned),
         postsCount: countPostsForUser(u.id),
         source: existing ? 'supabase+managed' : 'managed',
         createdAt: u.createdAt || existing?.createdAt || new Date().toISOString(),
@@ -2909,13 +2911,13 @@ async function startServer(): Promise<void> {
         category: p.category || existing?.category || 'General',
         role: existing?.role || (isOwnerAccount ? 'Founder & Owner' : 'Creator'),
         bio: p.bio ?? existing?.bio ?? '',
-        avatar: sanitizeSafeMediaUrl(p.avatar, existing?.avatar || DEFAULT_AVATAR_URL),
-        coverUrl: sanitizeSafeMediaUrl(p.coverUrl, existing?.coverUrl || '/media/posters/poster_cinema_horizon.jpg'),
+        avatar: sanitizeSafeMediaUrl(p.avatar, existing?.avatar || ''),
+        coverUrl: sanitizeSafeMediaUrl(p.coverUrl, existing?.coverUrl || ''),
         isVerified: Boolean(p.isVerified || existing?.isVerified),
         isMonetized: existing ? existing.isMonetized : Boolean(p.isVerified),
         isAdmin: existing?.isAdmin || isOwnerAccount,
         isOwner: isOwnerAccount,
-        isBanned: existing?.isBanned || false,
+        isBanned: Boolean(p.isBanned ?? existing?.isBanned),
         postsCount: countPostsForUser(p.id),
         source: existing ? existing.source : 'platform',
         createdAt: existing?.createdAt || p.updatedAt || new Date().toISOString(),
@@ -2954,11 +2956,8 @@ async function startServer(): Promise<void> {
       typeof req.body?.bio === 'string' && req.body.bio.trim()
         ? req.body.bio.trim().slice(0, 300)
         : `MomiCore Creator · ${category}`;
-    const avatar = sanitizeSafeMediaUrl(req.body?.avatar, DEFAULT_AVATAR_URL);
-    const coverUrl = sanitizeSafeMediaUrl(
-      req.body?.coverUrl || req.body?.defaultCover,
-      '/media/posters/poster_cinema_horizon.jpg'
-    );
+    const avatar = sanitizeSafeMediaUrl(req.body?.avatar, '');
+    const coverUrl = sanitizeSafeMediaUrl(req.body?.coverUrl || req.body?.defaultCover, '');
     const isVerified = typeof req.body?.isVerified === 'boolean' ? req.body.isVerified : true;
     const isMonetized = typeof req.body?.isMonetized === 'boolean' ? req.body.isMonetized : isVerified;
 
@@ -3261,23 +3260,25 @@ async function startServer(): Promise<void> {
       : shortsTarget?.bio ?? showcaseTarget?.bio ?? '';
     const rawAvatar = typeof req.body?.avatar === 'string' ? req.body.avatar.trim() : '';
     const nextAvatar = rawAvatar
-      ? sanitizeSafeMediaUrl(rawAvatar, shortsTarget?.avatar || showcaseTarget?.avatar || DEFAULT_AVATAR_URL)
-      : shortsTarget?.avatar || showcaseTarget?.avatar || DEFAULT_AVATAR_URL;
+      ? sanitizeSafeMediaUrl(rawAvatar, shortsTarget?.avatar || showcaseTarget?.avatar || '')
+      : shortsTarget?.avatar || showcaseTarget?.avatar || '';
     const rawCover = typeof req.body?.coverUrl === 'string' && req.body.coverUrl.trim()
       ? req.body.coverUrl.trim()
       : typeof req.body?.defaultCover === 'string' && req.body.defaultCover.trim()
         ? req.body.defaultCover.trim()
         : '';
     const nextCover = rawCover
-      ? sanitizeSafeMediaUrl(rawCover, shortsTarget?.coverUrl || showcaseTarget?.defaultCover || '/media/posters/poster_cinema_horizon.jpg')
-      : shortsTarget?.coverUrl || showcaseTarget?.defaultCover || '/media/posters/poster_cinema_horizon.jpg';
+      ? sanitizeSafeMediaUrl(rawCover, shortsTarget?.coverUrl || showcaseTarget?.defaultCover || '')
+      : shortsTarget?.coverUrl || showcaseTarget?.defaultCover || '';
     const nextVerified = typeof req.body?.isVerified === 'boolean'
       ? req.body.isVerified
       : shortsTarget?.isVerified ?? showcaseTarget?.isVerified ?? false;
     const nextMonetized = typeof req.body?.isMonetized === 'boolean'
       ? req.body.isMonetized
       : showcaseTarget?.isMonetized ?? nextVerified;
-    const nextBanned = typeof req.body?.isBanned === 'boolean' ? req.body.isBanned : false;
+    const nextBanned = typeof req.body?.isBanned === 'boolean'
+      ? req.body.isBanned
+      : shortsTarget?.isBanned ?? showcaseTarget?.isBanned ?? false;
 
     if (!shortsTarget) {
       shortsTarget = {
@@ -3290,6 +3291,7 @@ async function startServer(): Promise<void> {
         category: nextCategory,
         bio: nextBio,
         isVerified: nextVerified,
+        isBanned: nextBanned,
         updatedAt: nowIso,
       };
       shortsStore.profiles[userId] = shortsTarget;
@@ -3301,6 +3303,7 @@ async function startServer(): Promise<void> {
       shortsTarget.avatar = nextAvatar;
       shortsTarget.coverUrl = nextCover;
       shortsTarget.isVerified = nextVerified;
+      shortsTarget.isBanned = nextBanned;
       shortsTarget.updatedAt = nowIso;
     }
     persistShortsStore();
@@ -3315,6 +3318,7 @@ async function startServer(): Promise<void> {
       showcaseTarget.defaultCover = nextCover;
       showcaseTarget.isVerified = nextVerified;
       showcaseTarget.isMonetized = nextMonetized;
+      showcaseTarget.isBanned = nextBanned;
     }
     landingStore.showcaseEntries = landingStore.showcaseEntries.map(entry =>
       entry.creatorId === userId

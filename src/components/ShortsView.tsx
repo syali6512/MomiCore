@@ -7,6 +7,7 @@ import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { inspectMediaUpload, DetectedOrientation } from '../utils/mediaInspect';
 import { VerifiedBadge } from './VerifiedBadge';
 import { MomiLogo } from './MomiLogo';
+import { StudioAvatar, StudioCover } from './StudioMedia';
 import {
   ArrowLeft,
   Bookmark,
@@ -352,13 +353,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             studio?.avatar_url ||
             studio?.dp_url ||
             prof?.avatar ||
-            '/media/posters/poster_cinema_horizon.jpg';
+            '';
           const authorCover =
             studio?.cover_url ||
             studio?.banner_url ||
             prof?.banner_url ||
             row.author_cover ||
-            '/media/posters/poster_cinema_horizon.jpg';
+            '';
           const authorBio = studio?.bio || prof?.bio || row.author_bio || 'MomiCore Studio';
           const authorVerified = Boolean(
             studio?.is_verified ?? prof?.is_verified ?? row.author_is_verified
@@ -858,7 +859,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               profile_id: sessionUser.id,
               author_name: currentUser.name,
               author_username: currentUser.username,
-              author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+              author_cover: currentUser.bannerUrl || '',
               author_bio: currentUser.bio || 'MomiCore Creator',
               author_is_verified: Boolean(currentUser.isVerified),
               media_type: detectedMediaType,
@@ -905,7 +906,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             id: `${savedToVibes ? 'db-vibe' : 'post-vibe'}-${String(vibeRow?.id || Date.now())}`,
             studioName: currentUser.name,
             username: currentUser.username,
-            avatar: sanitizeMediaSrc(currentUser.avatar, '/media/posters/poster_cinema_horizon.jpg'),
+            avatar: sanitizeMediaSrc(currentUser.avatar, ''),
             mediaType: detectedMediaType,
             mediaUrl: publicUrl,
             caption: caption.trim(),
@@ -943,7 +944,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
           profile_id: sessionUser.id,
           author_name: currentUser.name,
           author_username: currentUser.username,
-          author_cover: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+          author_cover: currentUser.bannerUrl || '',
           author_bio: currentUser.bio || 'MomiCore Creator',
           author_is_verified: Boolean(currentUser.isVerified),
           media_type: detectedMediaType,
@@ -1055,13 +1056,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             studioRow?.avatar_url ||
             studioRow?.dp_url ||
             profRow?.avatar ||
-            (isSelf ? currentUser!.avatar : '/media/posters/poster_cinema_horizon.jpg'),
+            (isSelf ? currentUser!.avatar : ''),
           coverUrl:
             studioRow?.cover_url ||
             studioRow?.banner_url ||
             profRow?.banner_url ||
             firstPost?.author_cover ||
-            (isSelf && currentUser!.bannerUrl ? currentUser!.bannerUrl : '/media/posters/poster_cinema_horizon.jpg'),
+            (isSelf && currentUser!.bannerUrl ? currentUser!.bannerUrl : ''),
           category: studioRow?.category || firstPost?.category || 'General',
           bio:
             studioRow?.bio ||
@@ -1118,8 +1119,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
           userId: currentUser.id,
           username: currentUser.username,
           name: currentUser.name,
-          avatar: currentUser.avatar,
-          coverUrl: currentUser.bannerUrl || '/media/posters/poster_cinema_horizon.jpg',
+          avatar: currentUser.avatar || '',
+          coverUrl: currentUser.bannerUrl || '',
           category: 'General',
           bio: currentUser.bio || 'MomiCore Creator',
           isVerified: currentUser.isVerified,
@@ -1294,11 +1295,25 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     });
   };
 
+  useEffect(() => {
+    const syncFollows = () => {
+      try {
+        const saved = window.localStorage.getItem('momicore_followed_studios');
+        setFollowedCreators(saved ? JSON.parse(saved) : {});
+      } catch {
+        // Ignore
+      }
+    };
+    window.addEventListener('momicore-follows-updated', syncFollows);
+    return () => window.removeEventListener('momicore-follows-updated', syncFollows);
+  }, []);
+
   const handleToggleFollowCreator = (profileId: string, name: string) => {
     setFollowedCreators(prev => {
       const next = { ...prev, [profileId]: !prev[profileId] };
       try {
         window.localStorage.setItem('momicore_followed_studios', JSON.stringify(next));
+        window.dispatchEvent(new Event('momicore-follows-updated'));
       } catch {
         // Ignore
       }
@@ -1542,10 +1557,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               item.thumbnailUrl || '/media/posters/poster_cinema_horizon.jpg',
               '/media/posters/poster_cinema_horizon.jpg'
             );
-            const avatarSrc = sanitizeMediaSrc(
-              item.author?.avatar,
-              '/media/posters/poster_cinema_horizon.jpg'
-            );
+            const avatarSrc = sanitizeMediaSrc(item.author?.avatar, '');
             const isSaved = Boolean(savedIds[item.id]);
             const creatorId = item.author?.id || item.profileId;
             const isFollowing = Boolean(followedCreators[creatorId]);
@@ -1655,11 +1667,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         onClick={() => void openProfile(creatorId)}
                         className="min-h-[40px] flex items-center gap-2.5 text-left group w-fit max-w-full"
                       >
-                        <img
+                        <StudioAvatar
                           src={avatarSrc}
-                          alt={item.author?.name || 'Studio'}
-                          referrerPolicy="no-referrer"
-                          className="w-10 h-10 rounded-full object-cover border-2 border-[#d89756] shadow-lg shrink-0 group-hover:scale-105 transition"
+                          name={item.author?.name || handleLabel}
+                          className="w-10 h-10 rounded-full border-2 border-[#d89756] shadow-lg shrink-0 group-hover:scale-105 transition"
+                          textClassName="text-xs"
                         />
                         <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
                           <span className="font-bold text-sm text-white truncate drop-shadow">
@@ -1695,12 +1707,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         type="button"
                         onClick={() => void openProfile(creatorId)}
                         aria-label="Open Studio profile"
-                        className="w-11 h-11 rounded-full overflow-hidden border-2 border-[#d89756] shadow-lg block"
+                        className="w-11 h-11 rounded-full overflow-hidden shadow-lg block"
                       >
-                        <img
+                        <StudioAvatar
                           src={avatarSrc}
-                          alt={item.author?.name || 'Studio'}
-                          className="w-full h-full object-cover"
+                          name={item.author?.name || handleLabel}
+                          className="w-11 h-11 rounded-full border-2 border-[#d89756]"
+                          textClassName="text-xs"
                         />
                       </button>
                       <button
@@ -2034,11 +2047,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
                 <div>
                   <textarea
-                    rows={3}
-                    required
+                    rows={2}
                     value={caption}
                     onChange={e => setCaption(e.target.value)}
-                    placeholder="Write your caption here..."
+                    placeholder="Optional caption — 1 tap to post..."
                     className="w-full rounded-xl bg-black/45 border border-[#d99b52]/40 px-4 py-3 text-sm text-white placeholder:text-[#a89b87] focus:outline-none focus:border-[#e5c158] resize-none shadow-inner"
                   />
                 </div>
@@ -2085,8 +2097,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             <div className="max-w-xl mx-auto min-h-[100dvh] pb-12">
               {/* Cover Image */}
               <div className="relative h-48 sm:h-56 w-full bg-[#1a0a12] overflow-hidden">
-                <img
-                  src={sanitizeMediaSrc(activeProfile.coverUrl, '/media/posters/poster_cinema_horizon.jpg')}
+                <StudioCover
+                  src={activeProfile.coverUrl}
                   alt={`${activeProfile.name} cover`}
                   className="w-full h-full object-cover"
                 />
@@ -2118,11 +2130,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               {/* DP + Name + Category + Bio */}
               <div className="px-4 sm:px-6 -mt-12 relative z-10 space-y-3">
                 <div className="flex items-end justify-between gap-3">
-                  <img
-                    src={sanitizeMediaSrc(activeProfile.avatar, '/media/posters/poster_cinema_horizon.jpg')}
-                    alt={activeProfile.name}
-                    referrerPolicy="no-referrer"
-                    className="w-24 h-24 rounded-full object-cover border-4 border-[#0b060a] shadow-2xl bg-[#1a0a12]"
+                  <StudioAvatar
+                    src={activeProfile.avatar}
+                    name={activeProfile.name}
+                    className="w-24 h-24 rounded-full border-4 border-[#0b060a] shadow-2xl"
+                    textClassName="text-2xl"
                   />
                   <span className="mb-2 px-3 py-1 rounded-full bg-[#2a0813] border border-[#d99b52]/40 text-[11px] font-bold uppercase tracking-wider text-[#f0cf7b]">
                     {activeProfile.category || 'Creator'}
@@ -2326,8 +2338,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               <div>
                 <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Cover Image</label>
                 <label className="block relative h-28 rounded-2xl overflow-hidden border border-[#d99b52]/40 cursor-pointer group">
-                  <img
-                    src={sanitizeMediaSrc(editCoverPreview, '/media/posters/poster_cinema_horizon.jpg')}
+                  <StudioCover
+                    src={editCoverPreview}
                     alt="Cover preview"
                     className="w-full h-full object-cover"
                   />
@@ -2347,10 +2359,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               {/* DP Picker */}
               <div className="flex items-center gap-4">
                 <label className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-[#f0cf7b] cursor-pointer shrink-0">
-                  <img
-                    src={sanitizeMediaSrc(editAvatarPreview, '/media/posters/poster_cinema_horizon.jpg')}
-                    alt="DP preview"
-                    className="w-full h-full object-cover"
+                  <StudioAvatar
+                    src={editAvatarPreview}
+                    name={editName || activeProfile.name}
+                    className="w-full h-full rounded-full"
+                    textClassName="text-lg"
                   />
                   <div className="absolute inset-0 bg-black/45 flex items-center justify-center">
                     <Camera className="w-5 h-5 text-white" />

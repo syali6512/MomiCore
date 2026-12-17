@@ -16,6 +16,8 @@ import {
   Loader2,
   Lock,
   Mail,
+  Sparkles,
+  AtSign,
 } from 'lucide-react';
 
 interface AuthScreenProps {
@@ -38,6 +40,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onAuthSuccess,
 }) => {
   const [tab, setTab] = useState<'signin' | 'signup'>(initialTab);
+  const [studioName, setStudioName] = useState('');
+  const [studioHandle, setStudioHandle] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -72,15 +76,25 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       if (tab === 'signup') {
         const emailPrefix =
           cleanEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'studio';
+        const resolvedStudioName = studioName.trim() || emailPrefix;
+        const resolvedHandle = (
+          studioHandle.trim().replace(/^@+/, '') ||
+          resolvedStudioName
+        )
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, '_')
+          .slice(0, 32) || emailPrefix;
+
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
           options: {
             data: {
-              display_name: emailPrefix,
-              full_name: emailPrefix,
-              name: emailPrefix,
-              username: emailPrefix,
+              display_name: resolvedStudioName,
+              full_name: resolvedStudioName,
+              name: resolvedStudioName,
+              studio_name: resolvedStudioName,
+              username: resolvedHandle,
             },
           },
         });
@@ -102,9 +116,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             {
               id: data.user.id,
               email: cleanEmail,
-              username: emailPrefix,
-              name: emailPrefix,
-              avatar: '/media/posters/poster_cinema_horizon.jpg',
+              username: resolvedHandle,
+              name: resolvedStudioName,
+              avatar: '',
+              banner_url: '',
               is_admin: ownerFlag,
               is_verified: ownerFlag,
               is_confirmed: true,
@@ -112,6 +127,32 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             },
             { onConflict: 'id' }
           );
+
+          // Best-effort Studio creation with empty DP and Cover
+          const { error: studioErr } = await supabase.from('studios').upsert(
+            {
+              user_id: data.user.id,
+              name: resolvedStudioName,
+              username: resolvedHandle,
+              avatar: '',
+              cover_url: '',
+              bio: '',
+              is_verified: ownerFlag,
+            },
+            { onConflict: 'user_id' }
+          );
+          if (studioErr && /column|constraint|conflict/i.test(studioErr.message || '')) {
+            await supabase
+              .from('studios')
+              .insert({
+                user_id: data.user.id,
+                name: resolvedStudioName,
+                handle: resolvedHandle,
+                is_verified: ownerFlag,
+              })
+              .then(() => undefined, () => undefined);
+          }
+
           const profile = await supabaseService.getCurrentProfile();
           if (profile) onAuthSuccess(profile);
           onNavigate('/');
@@ -121,7 +162,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         savePendingAuth({
           email: cleanEmail,
           mode: 'signup',
-          fullName: emailPrefix,
+          fullName: resolvedStudioName,
+          studioName: resolvedStudioName,
+          username: resolvedHandle,
           notice: 'We sent a 6-digit code to your email',
         });
         onNavigate('/verify');
@@ -294,7 +337,37 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <form onSubmit={handleSubmit} className="space-y-2.5">
+          {tab === 'signup' && (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="relative">
+                <Sparkles className="absolute left-3 top-3.5 w-3.5 h-3.5 momi-gold pointer-events-none" />
+                <input
+                  type="text"
+                  required
+                  autoComplete="organization"
+                  aria-label="Studio Name"
+                  value={studioName}
+                  onChange={e => setStudioName(e.target.value)}
+                  placeholder="Studio Name"
+                  className="w-full min-h-[44px] rounded-xl momi-input pl-8 pr-3 py-2 text-xs sm:text-sm"
+                />
+              </div>
+              <div className="relative">
+                <AtSign className="absolute left-3 top-3.5 w-3.5 h-3.5 momi-gold pointer-events-none" />
+                <input
+                  type="text"
+                  autoComplete="username"
+                  aria-label="Studio Handle"
+                  value={studioHandle}
+                  onChange={e => setStudioHandle(e.target.value.replace(/\s+/g, '_').toLowerCase())}
+                  placeholder="handle"
+                  className="w-full min-h-[44px] rounded-xl momi-input pl-8 pr-3 py-2 text-xs sm:text-sm"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="relative">
             <Mail className="absolute left-3.5 top-3.5 w-4 h-4 momi-gold pointer-events-none" />
             <input
@@ -305,7 +378,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               value={email}
               onChange={e => setEmail(e.target.value)}
               placeholder="Email"
-              className="w-full min-h-[46px] rounded-xl momi-input pl-10 pr-4 py-2.5 text-sm"
+              className="w-full min-h-[44px] rounded-xl momi-input pl-10 pr-4 py-2 text-sm"
             />
           </div>
 

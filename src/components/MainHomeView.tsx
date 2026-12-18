@@ -3,10 +3,21 @@ import { User } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
 import { MomiThemeMode } from '../lib/theme';
+import {
+  fetchStudioFollows,
+  toggleStudioFollowPersisted,
+  fetchTargetComments,
+  postTargetComment,
+  fetchVibeLikes,
+  toggleVibeLikePersisted,
+  syncPioneerAutoVerification,
+  getCachedFollowedStudios,
+} from '../services/socialPersistence';
 import { MomiLogo } from './MomiLogo';
 import { ThemeMenuButton } from './ThemeMenuButton';
 import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar } from './StudioMedia';
+import type { StudioTargetInfo } from './StudioProfileView';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { inspectMediaUpload, DetectedOrientation } from '../utils/mediaInspect';
 import {
@@ -31,6 +42,7 @@ import {
 
 interface VibeItem {
   id: string;
+  userId?: string;
   studioName: string;
   username: string;
   avatar: string;
@@ -63,9 +75,12 @@ interface LandscapePost {
 
 interface StudioCard {
   id: string;
+  userId?: string;
   name: string;
   username: string;
   avatar: string;
+  coverUrl?: string;
+  bio?: string;
   category: string;
   audienceLabel: string;
   isVerified: boolean;
@@ -87,11 +102,13 @@ interface MainHomeViewProps {
   onSelectTheme?: (mode: MomiThemeMode) => void;
   onCycleTheme: () => void;
   onOpenAuth: () => void;
-  onOpenShorts: () => void;
+  onOpenShorts: (shortId?: string) => void;
   onOpenExplore: (searchQuery?: string) => void;
+  onOpenStudio: (studio: StudioTargetInfo) => void;
   onOpenJanuary13: () => void;
   onOpenProfile: () => void;
   onOpenOwnerDashboard: () => void;
+  onRefreshProfile?: () => void;
   openCreateNonce?: number;
   onConsumeCreateNonce?: () => void;
 }
@@ -297,9 +314,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   onOpenAuth,
   onOpenShorts,
   onOpenExplore,
+  onOpenStudio,
   onOpenJanuary13,
   onOpenProfile,
   onOpenOwnerDashboard,
+  onRefreshProfile,
   openCreateNonce = 0,
   onConsumeCreateNonce,
 }) => {
@@ -391,6 +410,13 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   }, []);
 
   const loadHomeData = useCallback(async () => {
+    const [followsSnapshot, vibeLikesSnapshot] = await Promise.all([
+      fetchStudioFollows(visitorIdRef.current),
+      fetchVibeLikes(visitorIdRef.current),
+    ]);
+    setFollowedStudios(followsSnapshot.followedMap);
+    setLikedVibeIds(vibeLikesSnapshot.likedMap);
+
     if (!isSupabaseConfigured) {
       setLandscapePosts(CURATED_LANDSCAPE_POSTS);
       setSuggestedStudios(CURATED_STUDIOS);
@@ -401,19 +427,28 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
     try {
       const [postsRes, vibesRes, studiosRes, profilesRes, likesRes] = await Promise.all([
-        supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(40),
+        supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(80),
         supabase.from('vibes').select('*').order('created_at', { ascending: false }).limit(20),
         supabase.from('studios').select('*').limit(50),
         supabase
           .from('profiles')
-          .select('id, username, name, avatar, bio, is_verified')
+          .select('id, username, name, avatar, banner_url, bio, is_verified')
           .order('created_at', { ascending: false })
-          .limit(12),
+          .limit(20),
         supabase
           .from('post_likes')
           .select('post_id')
           .eq('visitor_key', visitorIdRef.current),
       ]);
+
+      const videoCountsByUser = new Map<string, number>();
+      for (const row of postsRes.data || []) {
+        const uid = String(row.user_id || '');
+        const cat = String(row.category || '').toLowerCase();
+        if (uid && row.media_type === 'video' && !cat.startsWith('vibe')) {
+          videoCountsByUser.set(uid, (videoCountsByUser.get(uid) || 0) + 1);
+        }
+      }
 
       const studioByKey = new Map<string, any>();
       const dbStudios: StudioCard[] = [];
@@ -425,14 +460,20 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           }
           const stHandle = st?.username || st?.handle;
           if (stHandle && dbStudios.length < 6) {
+            const stUid = st.user_id ? String(st.user_id) : '';
+            const stKey = String(st.user_id || st.id || stHandle);
+            const liveCount = followsSnapshot.countsByStudio[stKey] || Number(st.audience_count || 0);
             dbStudios.push({
-              id: String(st.id || st.user_id || stHandle),
+              id: stKey,
+              userId: stUid || undefined,
               name: st.name || stHandle,
               username: String(stHandle),
               avatar: sanitizeMediaSrc(st.avatar || st.avatar_url || st.dp_url, ''),
+              coverUrl: sanitizeMediaSrc(st.cover_url || st.banner_url, ''),
+              bio: st.bio || '',
               category: String(st.category || 'Studio'),
-              audienceLabel: 'Verified Studio',
-              isVerified: Boolean(st.is_verified),
+              audienceLabel: `${formatCompactCount(liveCount)} Audience`,
+              isVerified: Boolean(st.is_verified || (stUid && (videoCountsByUser.get(stUid) || 0) >= 5)),
             });
           }
         }
@@ -444,14 +485,20 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         profileById.set(String(prof.id), prof);
         const st = studioByKey.get(String(prof.id)) || studioByKey.get(String(prof.username || ''));
         if (prof.username && dbStudios.length < 6 && !dbStudios.some(d => d.username === prof.username)) {
+          const liveCount = followsSnapshot.countsByStudio[String(prof.id)] || Number(st?.audience_count || 0);
           dbStudios.push({
             id: String(prof.id),
+            userId: String(prof.id),
             name: st?.name || prof.name || prof.username,
             username: prof.username,
             avatar: sanitizeMediaSrc(st?.avatar || st?.avatar_url || st?.dp_url || prof.avatar, ''),
-            category: 'Studio',
-            audienceLabel: 'Verified Studio',
-            isVerified: Boolean(st?.is_verified ?? prof.is_verified),
+            coverUrl: sanitizeMediaSrc(st?.cover_url || st?.banner_url || prof.banner_url, ''),
+            bio: st?.bio || prof.bio || '',
+            category: String(st?.category || 'Studio'),
+            audienceLabel: `${formatCompactCount(liveCount)} Audience`,
+            isVerified: Boolean(
+              st?.is_verified || prof.is_verified || (videoCountsByUser.get(String(prof.id)) || 0) >= 5
+            ),
           });
         }
       }
@@ -480,9 +527,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           const studio =
             studioByKey.get(uid) ||
             studioByKey.get(String(vRow.author_username || ''));
+          const vibeKey = `db-vibe-${String(vRow.id)}`;
 
           dbVibes.push({
-            id: `db-vibe-${String(vRow.id)}`,
+            id: vibeKey,
+            userId: uid || undefined,
             studioName: studio?.name || prof?.name || vRow.author_name || 'MomiCore Studio',
             username:
               studio?.username || studio?.handle || prof?.username || vRow.author_username || 'studio',
@@ -493,9 +542,17 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             mediaType: vRow.media_type === 'video' ? 'video' : 'image',
             mediaUrl: String(vRow.media_url || ''),
             caption: String(vRow.caption || ''),
-            isVerified: Boolean(studio?.is_verified ?? prof?.is_verified ?? vRow.author_is_verified),
+            isVerified: Boolean(
+              studio?.is_verified ||
+                prof?.is_verified ||
+                vRow.author_is_verified ||
+                (uid && (videoCountsByUser.get(uid) || 0) >= 5)
+            ),
             createdAtMs: createdMs,
-            likesCount: Number(vRow.likes_count || 0),
+            likesCount: Math.max(
+              Number(vRow.likes_count || 0),
+              vibeLikesSnapshot.countsByVibe[vibeKey] || 0
+            ),
           });
         }
       }
@@ -510,12 +567,20 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         const cat = String(row.category || 'General');
         const catLower = cat.toLowerCase();
         const dur = Number(row.duration_seconds || 0);
+        const rowVerified = Boolean(
+          studio?.is_verified ||
+            prof?.is_verified ||
+            row.author_is_verified ||
+            (uid && (videoCountsByUser.get(uid) || 0) >= 5)
+        );
 
         if (catLower.startsWith('vibe')) {
           const createdMs = row.created_at ? new Date(row.created_at).getTime() : nowEpoch;
           if (nowEpoch - createdMs < TWENTY_FOUR_HOURS_MS) {
+            const vibeKey = `post-vibe-${String(row.id)}`;
             dbVibes.push({
-              id: `post-vibe-${String(row.id)}`,
+              id: vibeKey,
+              userId: uid || undefined,
               studioName: studio?.name || prof?.name || row.author_name || 'MomiCore Studio',
               username:
                 studio?.username || studio?.handle || prof?.username || row.author_username || 'studio',
@@ -526,9 +591,12 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               mediaType: row.media_type === 'video' ? 'video' : 'image',
               mediaUrl: String(row.media_url || ''),
               caption: String(row.caption || ''),
-              isVerified: Boolean(studio?.is_verified ?? prof?.is_verified ?? row.author_is_verified),
+              isVerified: rowVerified,
               createdAtMs: createdMs,
-              likesCount: Number(row.likes_count || 0),
+              likesCount: Math.max(
+                Number(row.likes_count || 0),
+                vibeLikesSnapshot.countsByVibe[vibeKey] || 0
+              ),
             });
           }
           continue;
@@ -547,7 +615,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               studio?.avatar || studio?.avatar_url || studio?.dp_url || prof?.avatar,
               ''
             ),
-            isVerified: Boolean(studio?.is_verified ?? prof?.is_verified ?? row.author_is_verified),
+            isVerified: rowVerified,
             timeLocation: cat.replace(/^Landscape\s*[·-]\s*/i, '') || 'MomiCore Studio',
             mediaType: row.media_type === 'video' ? 'video' : 'image',
             mediaUrl: String(row.media_url || ''),
@@ -589,13 +657,18 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         localVibes = [];
       }
       const seenVibeKeys = new Set<string>();
-      const mergedVibes = [...dbVibes, ...localVibes, ...CURATED_VIBES].filter(v => {
-        if (nowEpoch - v.createdAtMs >= TWENTY_FOUR_HOURS_MS) return false;
-        const dedupeKey = `${v.id}|${v.mediaUrl}`;
-        if (seenVibeKeys.has(dedupeKey)) return false;
-        seenVibeKeys.add(dedupeKey);
-        return true;
-      });
+      const mergedVibes = [...dbVibes, ...localVibes, ...CURATED_VIBES]
+        .filter(v => {
+          if (nowEpoch - v.createdAtMs >= TWENTY_FOUR_HOURS_MS) return false;
+          const dedupeKey = `${v.id}|${v.mediaUrl}`;
+          if (seenVibeKeys.has(dedupeKey)) return false;
+          seenVibeKeys.add(dedupeKey);
+          return true;
+        })
+        .map(v => ({
+          ...v,
+          likesCount: Math.max(Number(v.likesCount || 0), vibeLikesSnapshot.countsByVibe[v.id] || 0),
+        }));
       setVibesList(mergedVibes);
 
       setLandscapePosts([...dbLandscape, ...CURATED_LANDSCAPE_POSTS]);
@@ -659,29 +732,20 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
   useEffect(() => {
     const syncFollows = () => {
-      try {
-        const saved = window.localStorage.getItem('momicore_followed_studios');
-        setFollowedStudios(saved ? JSON.parse(saved) : {});
-      } catch {
-        // Ignore
-      }
+      setFollowedStudios(getCachedFollowedStudios());
     };
     window.addEventListener('momicore-follows-updated', syncFollows);
     return () => window.removeEventListener('momicore-follows-updated', syncFollows);
   }, []);
 
-  const handleToggleFollowStudio = (studioId: string, studioName: string) => {
-    setFollowedStudios(prev => {
-      const next = { ...prev, [studioId]: !prev[studioId] };
-      try {
-        window.localStorage.setItem('momicore_followed_studios', JSON.stringify(next));
-        window.dispatchEvent(new Event('momicore-follows-updated'));
-      } catch {
-        // Ignore storage restrictions
-      }
-      showToast(next[studioId] ? `Following ${studioName}` : `Unfollowed ${studioName}`);
-      return next;
-    });
+  const handleToggleFollowStudio = async (
+    studioId: string,
+    studioName: string,
+    studioUserId?: string
+  ) => {
+    const res = await toggleStudioFollowPersisted(studioId, visitorIdRef.current, studioUserId);
+    setFollowedStudios(res.map);
+    showToast(res.isFollowing ? `Following ${studioName}` : `Unfollowed ${studioName}`);
   };
 
   const handleToggleSavePost = (postId: string) => {
@@ -753,27 +817,35 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     }
   };
 
-  const handleOpenComments = (post: LandscapePost) => {
+  const handleOpenComments = async (post: LandscapePost) => {
     setCommentPost(post);
     setCommentInput('');
-    setCommentsList([
-      { id: 'c1', author: 'nova.studio', text: 'Cinematography and color grading look surreal.' },
-      { id: 'c2', author: 'leo.travels', text: 'Pure MomiCore Studio quality!' },
-    ]);
+    const seed = post.isDbPost
+      ? []
+      : [
+          { id: 'c1', author: 'nova.studio', text: 'Cinematography and color grading look surreal.' },
+          { id: 'c2', author: 'leo.travels', text: 'Pure MomiCore Studio quality!' },
+        ];
+    setCommentsList(seed);
+    const persisted = await fetchTargetComments(`post:${post.id}`, seed);
+    setCommentsList(persisted);
   };
 
-  const handleAddComment = (e: React.FormEvent) => {
+  const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!commentInput.trim()) return;
-    setCommentsList(prev => [
-      ...prev,
-      {
-        id: `c-${Date.now()}`,
-        author: currentUser?.username || 'visitor',
-        text: commentInput.trim(),
-      },
-    ]);
+    if (!commentInput.trim() || !commentPost) return;
+    const textVal = commentInput.trim();
     setCommentInput('');
+    const saved = await postTargetComment({
+      targetKey: `post:${commentPost.id}`,
+      postId: commentPost.isDbPost ? commentPost.id : undefined,
+      authorName: currentUser?.name || 'Visitor',
+      authorUsername: currentUser?.username || 'visitor',
+      text: textVal,
+      userId: currentUser?.id,
+      visitorKey: visitorIdRef.current,
+    });
+    setCommentsList(prev => [...prev, saved]);
   };
 
   const handlePickMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1089,12 +1161,23 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         throw new Error(insertErr?.message || 'Supabase did not confirm saved post.');
       }
 
+      let pioneerUnlockedNow = false;
+      if (mediaType === 'video') {
+        const pioneerRes = await syncPioneerAutoVerification(sessionUser.id);
+        pioneerUnlockedNow = pioneerRes.newlyUnlocked;
+        if (pioneerUnlockedNow) {
+          onRefreshProfile?.();
+        }
+      }
+
       await loadHomeData();
       resetCreateForm();
       setIsCreateOpen(false);
       setShowSuccessOverlay(true);
       window.setTimeout(() => setShowSuccessOverlay(false), 1600);
-      if (createFormat === 'short') {
+      if (pioneerUnlockedNow) {
+        showToast('Verified + BADGE Unlocked! 5 videos live — Extra 25% active!');
+      } else if (createFormat === 'short') {
         showToast('Published to Shorts (9:16)!');
       } else {
         showToast('Published Landscape (16:9) post to Studio Feed!');
@@ -1114,27 +1197,49 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       <article key={post.id} className="momi-card rounded-2xl overflow-hidden">
         {/* Card Header */}
         <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() =>
+              onOpenStudio({
+                id: post.userId || post.username,
+                userId: post.userId || undefined,
+                username: post.username,
+                name: post.studioName,
+                avatar: post.avatar,
+                isVerified: post.isVerified,
+              })
+            }
+            className="flex items-center gap-2.5 min-w-0 text-left group"
+          >
             <StudioAvatar
               src={post.avatar}
               name={post.studioName}
-              className="w-9 h-9 rounded-full border border-[#d89756]/70 shrink-0"
+              className="w-9 h-9 rounded-full border border-[#d89756]/70 shrink-0 group-hover:scale-105 transition-transform"
               textClassName="text-xs"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1">
-                <span className="text-xs sm:text-sm font-bold momi-text truncate">
+                <span className="text-xs sm:text-sm font-bold momi-text truncate group-hover:underline">
                   {post.studioName}
                 </span>
                 <VerifiedBadge isVerified={post.isVerified} mode="icon" />
               </div>
               <p className="text-[11px] momi-muted truncate">{post.timeLocation}</p>
             </div>
-          </div>
+          </button>
           <button
             type="button"
-            onClick={() => onOpenExplore()}
-            aria-label="Studio options"
+            onClick={() =>
+              onOpenStudio({
+                id: post.userId || post.username,
+                userId: post.userId || undefined,
+                username: post.username,
+                name: post.studioName,
+                avatar: post.avatar,
+                isVerified: post.isVerified,
+              })
+            }
+            aria-label="Open Studio page"
             className="min-w-[36px] min-h-[36px] flex items-center justify-center momi-muted hover:momi-text rounded-full"
           >
             <MoreHorizontal className="w-4 h-4" />
@@ -1390,6 +1495,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 onClick={() => {
                   setVibeCommentsOpen(false);
                   setActiveVibeIndex(idx);
+                  void fetchTargetComments(`vibe:${vibe.id}`, [
+                    { id: 'vc-1', author: 'nova.studio', text: 'Clean 24h Vibe — love the lighting!' },
+                  ]).then(comments => {
+                    setVibeCommentsMap(prev => ({ ...prev, [vibe.id]: comments }));
+                  });
                 }}
                 className="flex flex-col items-center gap-1.5 shrink-0 w-16"
               >
@@ -1444,7 +1554,18 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 >
                   <button
                     type="button"
-                    onClick={() => onOpenExplore(studio.name)}
+                    onClick={() =>
+                      onOpenStudio({
+                        id: studio.id,
+                        userId: studio.userId,
+                        username: studio.username,
+                        name: studio.name,
+                        avatar: studio.avatar,
+                        coverUrl: studio.coverUrl,
+                        bio: studio.bio,
+                        isVerified: studio.isVerified,
+                      })
+                    }
                     className="flex flex-col items-center gap-1.5 min-w-0 w-full"
                   >
                     <StudioAvatar
@@ -1466,7 +1587,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => handleToggleFollowStudio(studio.id, studio.name)}
+                    onClick={() => void handleToggleFollowStudio(studio.id, studio.name, studio.userId)}
                     className={`w-full min-h-[32px] py-1 rounded-full text-[11px] font-bold whitespace-nowrap ${
                       isFollowing ? 'mc-btn-raised momi-gold' : 'mc-btn-copper'
                     }`}
@@ -1488,7 +1609,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             </h2>
             <button
               type="button"
-              onClick={onOpenShorts}
+              onClick={() => onOpenShorts()}
               className="text-xs font-semibold momi-gold hover:underline"
             >
               See All
@@ -1500,7 +1621,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               <button
                 key={item.id}
                 type="button"
-                onClick={onOpenShorts}
+                onClick={() => onOpenShorts(item.id.startsWith('shelf-') ? undefined : item.id)}
                 className="relative aspect-[4/3] rounded-2xl overflow-hidden border border-[#d89756]/35 bg-black text-left group"
               >
                 <img
@@ -1592,7 +1713,22 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVibeCommentsOpen(false);
+                      setActiveVibeIndex(null);
+                      onOpenStudio({
+                        id: activeVibe.userId || activeVibe.username,
+                        userId: activeVibe.userId,
+                        username: activeVibe.username,
+                        name: activeVibe.studioName,
+                        avatar: activeVibe.avatar,
+                        isVerified: activeVibe.isVerified,
+                      });
+                    }}
+                    className="flex items-center gap-2.5 min-w-0 text-left"
+                  >
                     <StudioAvatar
                       src={activeVibe.avatar}
                       name={activeVibe.studioName}
@@ -1601,7 +1737,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
-                        <span className="text-xs font-bold text-white truncate">
+                        <span className="text-xs font-bold text-white truncate hover:underline">
                           {activeVibe.studioName}
                         </span>
                         <VerifiedBadge isVerified={activeVibe.isVerified} mode="icon" />
@@ -1613,7 +1749,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                         @{activeVibe.username}
                       </span>
                     </div>
-                  </div>
+                  </button>
 
                   <button
                     type="button"
@@ -1648,9 +1784,21 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               >
                 <button
                   type="button"
-                  onClick={() =>
-                    setLikedVibeIds(prev => ({ ...prev, [activeVibe.id]: !prev[activeVibe.id] }))
-                  }
+                  onClick={() => {
+                    const currentId = activeVibe.id;
+                    const nextLiked = !likedVibeIds[currentId];
+                    setLikedVibeIds(prev => ({ ...prev, [currentId]: nextLiked }));
+                    void toggleVibeLikePersisted(currentId, visitorIdRef.current).then(res => {
+                      setLikedVibeIds(prev => ({ ...prev, [currentId]: res.isLiked }));
+                      if (typeof res.likesCount === 'number') {
+                        setVibesList(prev =>
+                          prev.map(v =>
+                            v.id === currentId ? { ...v, likesCount: res.likesCount! } : v
+                          )
+                        );
+                      }
+                    });
+                  }}
                   aria-label="Like Vibe"
                   className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
                 >
@@ -1670,7 +1818,17 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setVibeCommentsOpen(v => !v)}
+                  onClick={() => {
+                    const opening = !vibeCommentsOpen;
+                    setVibeCommentsOpen(opening);
+                    if (opening) {
+                      void fetchTargetComments(`vibe:${activeVibe.id}`, activeComments).then(
+                        comments => {
+                          setVibeCommentsMap(prev => ({ ...prev, [activeVibe.id]: comments }));
+                        }
+                      );
+                    }
+                  }}
                   aria-label="Comment on Vibe"
                   className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
                 >
@@ -1785,18 +1943,22 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     onSubmit={e => {
                       e.preventDefault();
                       if (!vibeCommentDraft.trim()) return;
-                      setVibeCommentsMap(prev => ({
-                        ...prev,
-                        [activeVibe.id]: [
-                          ...(prev[activeVibe.id] || activeComments),
-                          {
-                            id: `vc-${Date.now()}`,
-                            author: currentUser?.username || 'visitor',
-                            text: vibeCommentDraft.trim(),
-                          },
-                        ],
-                      }));
+                      const draftText = vibeCommentDraft.trim();
+                      const currentVibeId = activeVibe.id;
                       setVibeCommentDraft('');
+                      void postTargetComment({
+                        targetKey: `vibe:${currentVibeId}`,
+                        authorName: currentUser?.name || 'Visitor',
+                        authorUsername: currentUser?.username || 'visitor',
+                        text: draftText,
+                        userId: currentUser?.id,
+                        visitorKey: visitorIdRef.current,
+                      }).then(saved => {
+                        setVibeCommentsMap(prev => ({
+                          ...prev,
+                          [currentVibeId]: [...(prev[currentVibeId] || activeComments), saved],
+                        }));
+                      });
                     }}
                     className="flex items-center gap-2"
                   >

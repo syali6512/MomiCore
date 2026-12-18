@@ -106,7 +106,7 @@ begin
     nullif(lower(trim(coalesce(new.email, ''))), ''),
     final_username,
     display_name,
-    coalesce(nullif(new.raw_user_meta_data->>'avatar', ''), '/assets/aistudio/momiroot_custom_logo.jpg'),
+    coalesce(nullif(new.raw_user_meta_data->>'avatar', ''), ''),
     -- syali6512@gmail.com or the very first account is owner / master admin
     (lower(coalesce(new.email, '')) = 'syali6512@gmail.com' or not exists (select 1 from public.profiles)),
     (lower(coalesce(new.email, '')) = 'syali6512@gmail.com' or not exists (select 1 from public.profiles)),
@@ -1977,7 +1977,7 @@ begin
     v_email,
     v_final_username,
     coalesce(nullif(trim(coalesce(p_name, '')), ''), v_final_username),
-    coalesce(nullif(trim(coalesce(p_avatar, '')), ''), '/assets/aistudio/momiroot_custom_logo.jpg'),
+    coalesce(nullif(trim(coalesce(p_avatar, '')), ''), ''),
     coalesce(nullif(trim(coalesce(p_bio, '')), ''), 'MomiCore Creator ✨'),
     nullif(trim(coalesce(p_banner_url, '')), ''),
     coalesce(p_is_verified, false),
@@ -2002,6 +2002,321 @@ end;
 $$;
 
 grant execute on function public.admin_provision_user_profile(uuid, text, text, text, text, text, text, boolean, text, boolean) to authenticated;
+
+-- ------------------------------------------------------------------------------
+-- 19. STUDIOS, 24H VIBES, AUDIENCE FOLLOWS, COMMENTS, VIBE LIKES & PIONEER AUTO-VERIFY
+-- ------------------------------------------------------------------------------
+create table if not exists public.studios (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid unique not null references auth.users(id) on delete cascade,
+  name text not null,
+  username text unique not null,
+  category text not null default 'Cinema',
+  bio text not null default '',
+  avatar text not null default '',
+  cover_url text not null default '',
+  is_verified boolean not null default false,
+  audience_count integer not null default 0 check (audience_count >= 0),
+  created_at timestamptz not null default now()
+);
+
+alter table public.studios enable row level security;
+
+drop policy if exists "Public read studios" on public.studios;
+create policy "Public read studios"
+  on public.studios for select
+  using (true);
+
+drop policy if exists "Owners insert own studio" on public.studios;
+create policy "Owners insert own studio"
+  on public.studios for insert
+  to authenticated
+  with check (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Owners or admin update studios" on public.studios;
+create policy "Owners or admin update studios"
+  on public.studios for update
+  to authenticated
+  using (auth.uid() = user_id or public.is_admin())
+  with check (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Admins delete studios" on public.studios;
+create policy "Admins delete studios"
+  on public.studios for delete
+  to authenticated
+  using (public.is_admin());
+
+create table if not exists public.vibes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  author_name text not null default 'MomiCore Studio',
+  author_username text not null default 'studio',
+  media_type text not null default 'image' check (media_type in ('image', 'video')),
+  media_url text not null,
+  thumbnail_url text,
+  caption text not null default '',
+  aspect_ratio text not null default '9:16',
+  duration_seconds integer not null default 0,
+  likes_count integer not null default 0,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '24 hours')
+);
+
+create index if not exists idx_vibes_expires_at on public.vibes (expires_at desc);
+alter table public.vibes enable row level security;
+
+drop policy if exists "Public read active vibes" on public.vibes;
+create policy "Public read active vibes"
+  on public.vibes for select
+  using (true);
+
+drop policy if exists "Authenticated insert own vibes" on public.vibes;
+create policy "Authenticated insert own vibes"
+  on public.vibes for insert
+  to authenticated
+  with check (auth.uid() = user_id or public.is_admin());
+
+drop policy if exists "Users delete own vibes or admin" on public.vibes;
+create policy "Users delete own vibes or admin"
+  on public.vibes for delete
+  to authenticated
+  using (auth.uid() = user_id or public.is_admin());
+
+-- Audience Follows (persisted across all devices)
+create table if not exists public.studio_follows (
+  id uuid primary key default gen_random_uuid(),
+  studio_key text not null,
+  studio_user_id uuid references auth.users(id) on delete cascade,
+  visitor_key text not null,
+  follower_user_id uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (studio_key, visitor_key)
+);
+
+create index if not exists idx_studio_follows_key on public.studio_follows (studio_key);
+alter table public.studio_follows enable row level security;
+
+drop policy if exists "Public read studio follows" on public.studio_follows;
+create policy "Public read studio follows"
+  on public.studio_follows for select
+  using (true);
+
+create or replace function public.toggle_studio_follow(
+  p_studio_key text,
+  p_visitor_key text,
+  p_studio_user_id uuid default null
+)
+returns table (is_following boolean, audience_count integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_studio_key text := nullif(trim(coalesce(p_studio_key, '')), '');
+  v_visitor text := coalesce(nullif(trim(coalesce(p_visitor_key, '')), ''), coalesce(auth.uid()::text, 'anon'));
+  v_exists boolean;
+  v_count integer;
+begin
+  if v_studio_key is null then
+    raise exception 'Studio key is required.';
+  end if;
+
+  select exists (
+    select 1 from public.studio_follows
+    where studio_key = v_studio_key and visitor_key = v_visitor
+  ) into v_exists;
+
+  if v_exists then
+    delete from public.studio_follows
+    where studio_key = v_studio_key and visitor_key = v_visitor;
+  else
+    insert into public.studio_follows (studio_key, studio_user_id, visitor_key, follower_user_id)
+    values (v_studio_key, p_studio_user_id, v_visitor, auth.uid())
+    on conflict (studio_key, visitor_key) do nothing;
+  end if;
+
+  select count(*)::integer into v_count
+  from public.studio_follows
+  where studio_key = v_studio_key;
+
+  if p_studio_user_id is not null then
+    update public.studios
+    set audience_count = v_count
+    where user_id = p_studio_user_id;
+  end if;
+
+  return query select (not v_exists), v_count;
+end;
+$$;
+
+grant execute on function public.toggle_studio_follow(text, text, uuid) to anon, authenticated;
+
+-- Shared Post, Short & Vibe Comments
+create table if not exists public.post_comments (
+  id uuid primary key default gen_random_uuid(),
+  target_key text not null,
+  post_id uuid references public.posts(id) on delete cascade,
+  user_id uuid references auth.users(id) on delete set null,
+  visitor_key text not null default 'anon',
+  author_name text not null default 'Visitor',
+  author_username text not null default 'visitor',
+  text text not null check (char_length(trim(text)) > 0),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_post_comments_target on public.post_comments (target_key, created_at asc);
+alter table public.post_comments enable row level security;
+
+drop policy if exists "Public read post comments" on public.post_comments;
+create policy "Public read post comments"
+  on public.post_comments for select
+  using (true);
+
+drop policy if exists "Anyone can post comments" on public.post_comments;
+create policy "Anyone can post comments"
+  on public.post_comments for insert
+  to anon, authenticated
+  with check (char_length(trim(text)) > 0);
+
+drop policy if exists "Owners or admin delete post comments" on public.post_comments;
+create policy "Owners or admin delete post comments"
+  on public.post_comments for delete
+  to authenticated
+  using (auth.uid() = user_id or public.is_admin());
+
+-- Shared 24h Vibe Likes
+create table if not exists public.vibe_likes (
+  id uuid primary key default gen_random_uuid(),
+  vibe_key text not null,
+  visitor_key text not null,
+  user_id uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (vibe_key, visitor_key)
+);
+
+create index if not exists idx_vibe_likes_key on public.vibe_likes (vibe_key);
+alter table public.vibe_likes enable row level security;
+
+drop policy if exists "Public read vibe likes" on public.vibe_likes;
+create policy "Public read vibe likes"
+  on public.vibe_likes for select
+  using (true);
+
+create or replace function public.toggle_vibe_like(p_vibe_key text, p_visitor_key text)
+returns table (is_liked boolean, likes_count integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_key text := nullif(trim(coalesce(p_vibe_key, '')), '');
+  v_visitor text := coalesce(nullif(trim(coalesce(p_visitor_key, '')), ''), coalesce(auth.uid()::text, 'anon'));
+  v_exists boolean;
+  v_count integer;
+begin
+  if v_key is null then
+    raise exception 'Vibe key is required.';
+  end if;
+
+  select exists (
+    select 1 from public.vibe_likes
+    where vibe_key = v_key and visitor_key = v_visitor
+  ) into v_exists;
+
+  if v_exists then
+    delete from public.vibe_likes
+    where vibe_key = v_key and visitor_key = v_visitor;
+  else
+    insert into public.vibe_likes (vibe_key, visitor_key, user_id)
+    values (v_key, v_visitor, auth.uid())
+    on conflict (vibe_key, visitor_key) do nothing;
+  end if;
+
+  select count(*)::integer into v_count
+  from public.vibe_likes
+  where vibe_key = v_key;
+
+  if v_key like 'db-vibe-%' then
+    begin
+      update public.vibes
+      set likes_count = v_count
+      where id = replace(v_key, 'db-vibe-', '')::uuid;
+    exception when others then
+      null;
+    end;
+  end if;
+
+  return query select (not v_exists), v_count;
+end;
+$$;
+
+grant execute on function public.toggle_vibe_like(text, text) to anon, authenticated;
+
+-- First 100 Pioneers: Auto-unlock Verified + BADGE at 5 Video Uploads (Shorts 9:16 / Landscape 16:9)
+-- Admin Control retains full manual Verify / Unverify override anytime.
+create or replace function public.claim_pioneer_verification(p_user_id uuid default auth.uid())
+returns table (video_uploads integer, is_verified boolean)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := coalesce(p_user_id, auth.uid());
+  v_count integer := 0;
+  v_verified boolean := false;
+begin
+  if v_uid is null then
+    return query select 0, false;
+    return;
+  end if;
+
+  select count(*)::integer into v_count
+  from public.posts
+  where user_id = v_uid
+    and media_type = 'video'
+    and lower(coalesce(category, '')) not like 'vibe%';
+
+  if v_count >= 5 then
+    update public.profiles
+    set is_verified = true,
+        badge_title = coalesce(nullif(badge_title, ''), 'Pioneer')
+    where id = v_uid;
+
+    update public.studios
+    set is_verified = true
+    where user_id = v_uid;
+
+    v_verified := true;
+  else
+    select coalesce(pr.is_verified, false) into v_verified
+    from public.profiles pr
+    where pr.id = v_uid;
+  end if;
+
+  return query select v_count, v_verified;
+end;
+$$;
+
+grant execute on function public.claim_pioneer_verification(uuid) to authenticated;
+
+create or replace function public.trg_auto_verify_pioneer_on_post()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.user_id is not null and new.media_type = 'video' and lower(coalesce(new.category, '')) not like 'vibe%' then
+    perform public.claim_pioneer_verification(new.user_id);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_posts_auto_verify_pioneer on public.posts;
+create trigger trg_posts_auto_verify_pioneer
+  after insert on public.posts
+  for each row execute function public.trg_auto_verify_pioneer_on_post();
 
 -- Refresh PostgREST API schema cache immediately
 notify pgrst, 'reload schema';

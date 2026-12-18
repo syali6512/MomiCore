@@ -3,6 +3,14 @@ import { User } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { supabaseService, isOwnerEmail } from '../services/supabaseService';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
+import {
+  fetchStudioFollows,
+  toggleStudioFollowPersisted,
+  fetchTargetComments,
+  postTargetComment,
+  syncPioneerAutoVerification,
+  getCachedFollowedStudios,
+} from '../services/socialPersistence';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { inspectMediaUpload, DetectedOrientation } from '../utils/mediaInspect';
 import { VerifiedBadge } from './VerifiedBadge';
@@ -81,6 +89,8 @@ export interface ShortsLongVideoItem {
 
 interface ShortsViewProps {
   currentUser: User | null;
+  initialShortId?: string | null;
+  onClearInitialShortId?: () => void;
   onRequireAuth: () => void;
   onBackToLanding: () => void;
   onUpdateUser?: (user: User) => void;
@@ -166,6 +176,8 @@ async function uploadBinaryToShortsServer(
 
 export const ShortsView: React.FC<ShortsViewProps> = ({
   currentUser,
+  initialShortId = null,
+  onClearInitialShortId,
   onRequireAuth,
   onBackToLanding,
   onUpdateUser,
@@ -279,6 +291,9 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
   const loadShortsFeed = useCallback(async () => {
     setFeedError(null);
+    const followsSnapshot = await fetchStudioFollows(visitorIdRef.current);
+    setFollowedCreators(followsSnapshot.followedMap);
+
     if (!isSupabaseConfigured) {
       setShorts([]);
       setFeedError('Supabase is not configured. Configure VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
@@ -309,6 +324,15 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         setShorts([]);
         setFeedError(postsRes.error.message || 'Could not load posts from Supabase.');
         return;
+      }
+
+      const videoCountsByUser = new Map<string, number>();
+      for (const r of postsRes.data || []) {
+        const uid = String(r.user_id || '');
+        const cat = String(r.category || '').toLowerCase();
+        if (uid && r.media_type === 'video' && !cat.startsWith('vibe')) {
+          videoCountsByUser.set(uid, (videoCountsByUser.get(uid) || 0) + 1);
+        }
       }
 
       const studioByKey = new Map<string, any>();
@@ -362,7 +386,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             '';
           const authorBio = studio?.bio || prof?.bio || row.author_bio || 'MomiCore Studio';
           const authorVerified = Boolean(
-            studio?.is_verified ?? prof?.is_verified ?? row.author_is_verified
+            studio?.is_verified ||
+              prof?.is_verified ||
+              row.author_is_verified ||
+              (uid && (videoCountsByUser.get(uid) || 0) >= 5)
           );
 
           return {
@@ -404,6 +431,19 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   useEffect(() => {
     void loadShortsFeed();
   }, [loadShortsFeed]);
+
+  useEffect(() => {
+    if (!initialShortId || shorts.length === 0) return;
+    const targetIdx = shorts.findIndex(s => s.id === initialShortId);
+    if (targetIdx >= 0) {
+      setActiveIndex(targetIdx);
+      window.setTimeout(() => {
+        const el = slideRefs.current[targetIdx];
+        if (el) el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }, 60);
+    }
+    onClearInitialShortId?.();
+  }, [initialShortId, shorts, onClearInitialShortId]);
 
   // If user tapped Upload while logged out and then signed in, open Upload sheet automatically
   useEffect(() => {
@@ -988,6 +1028,12 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
       setUploadProgress(100);
 
+      let pioneerUnlockedNow = false;
+      if (detectedMediaType === 'video') {
+        const pioneerRes = await syncPioneerAutoVerification(sessionUser.id);
+        pioneerUnlockedNow = pioneerRes.newlyUnlocked;
+      }
+
       // 4. Re-fetch feed directly from Supabase (do NOT rely on local-only state)
       await loadShortsFeed();
       const publishedFormat = uploadFormatTab;
@@ -996,7 +1042,9 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       setShowUploadSuccessAnim(true);
       window.setTimeout(() => setShowUploadSuccessAnim(false), 1800);
 
-      if (publishedFormat === 'landscape') {
+      if (pioneerUnlockedNow) {
+        showToast('success', 'Verified + BADGE Unlocked! 5 videos live — Extra 25% active!');
+      } else if (publishedFormat === 'landscape') {
         showToast('success', 'Posted Landscape (16:9) to Studio Feed!');
       } else {
         showToast('success', 'Posted to Shorts (9:16)!');
@@ -1070,10 +1118,14 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             firstPost?.author_bio ||
             (isSelf ? currentUser!.bio : 'MomiCore Creator'),
           isVerified: Boolean(
-            studioRow?.is_verified ??
-              profRow?.is_verified ??
-              firstPost?.author_is_verified ??
-              (isSelf && currentUser!.isVerified)
+            studioRow?.is_verified ||
+              profRow?.is_verified ||
+              firstPost?.author_is_verified ||
+              (isSelf && currentUser!.isVerified) ||
+              postRows.filter((r: any) => {
+                const c = String(r?.category || '').toLowerCase();
+                return r?.media_type === 'video' && !c.startsWith('vibe');
+              }).length >= 5
           ),
         };
 
@@ -1297,29 +1349,16 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
   useEffect(() => {
     const syncFollows = () => {
-      try {
-        const saved = window.localStorage.getItem('momicore_followed_studios');
-        setFollowedCreators(saved ? JSON.parse(saved) : {});
-      } catch {
-        // Ignore
-      }
+      setFollowedCreators(getCachedFollowedStudios());
     };
     window.addEventListener('momicore-follows-updated', syncFollows);
     return () => window.removeEventListener('momicore-follows-updated', syncFollows);
   }, []);
 
-  const handleToggleFollowCreator = (profileId: string, name: string) => {
-    setFollowedCreators(prev => {
-      const next = { ...prev, [profileId]: !prev[profileId] };
-      try {
-        window.localStorage.setItem('momicore_followed_studios', JSON.stringify(next));
-        window.dispatchEvent(new Event('momicore-follows-updated'));
-      } catch {
-        // Ignore
-      }
-      showToast('success', next[profileId] ? `Following ${name}` : `Unfollowed ${name}`);
-      return next;
-    });
+  const handleToggleFollowCreator = async (profileId: string, name: string) => {
+    const res = await toggleStudioFollowPersisted(profileId, visitorIdRef.current, profileId);
+    setFollowedCreators(res.map);
+    showToast('success', res.isFollowing ? `Following ${name}` : `Unfollowed ${name}`);
   };
 
   const handleShareShort = async (item: ShortItem) => {
@@ -1344,27 +1383,33 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     }
   };
 
-  const handleOpenComments = (item: ShortItem) => {
+  const handleOpenComments = async (item: ShortItem) => {
     setCommentItem(item);
     setCommentDraft('');
-    setCommentList([
+    const seed = [
       { id: 'sc-1', author: 'studio.travels', text: 'Vertical 9:16 composition looks cinematic!' },
       { id: 'sc-2', author: 'nova.studio', text: 'Clean colors and lighting.' },
-    ]);
+    ];
+    setCommentList([]);
+    const persisted = await fetchTargetComments(`post:${item.id}`, seed);
+    setCommentList(persisted);
   };
 
-  const handleSubmitComment = (e: React.FormEvent) => {
+  const handleSubmitComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!commentDraft.trim()) return;
-    setCommentList(prev => [
-      ...prev,
-      {
-        id: `sc-${Date.now()}`,
-        author: currentUser?.username || 'visitor',
-        text: commentDraft.trim(),
-      },
-    ]);
+    if (!commentDraft.trim() || !commentItem) return;
+    const textVal = commentDraft.trim();
     setCommentDraft('');
+    const saved = await postTargetComment({
+      targetKey: `post:${commentItem.id}`,
+      postId: commentItem.id,
+      authorName: currentUser?.name || 'Visitor',
+      authorUsername: currentUser?.username || 'visitor',
+      text: textVal,
+      userId: currentUser?.id,
+      visitorKey: visitorIdRef.current,
+    });
+    setCommentList(prev => [...prev, saved]);
   };
 
   const visibleShorts = searchFilter.trim()

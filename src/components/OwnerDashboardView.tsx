@@ -99,6 +99,7 @@ interface OwnerDashboardViewProps {
   currentUser: User;
   onPreviewVisitorPage: () => void;
   onOpenAdminSlides?: () => void;
+  onOpenPrivateAnime?: () => void;
   onOpenLegacyStudio?: () => void;
   onLogout: () => void;
 }
@@ -121,6 +122,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   currentUser,
   onPreviewVisitorPage,
   onOpenAdminSlides,
+  onOpenPrivateAnime,
   onOpenLegacyStudio,
   onLogout,
 }) => {
@@ -1242,6 +1244,17 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
               >
                 <ImageIcon className="w-3.5 h-3.5" />
                 <span>Post Slides</span>
+              </button>
+            )}
+
+            {onOpenPrivateAnime && (
+              <button
+                type="button"
+                onClick={onOpenPrivateAnime}
+                className="mc-btn-copper min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Private Anime</span>
               </button>
             )}
 

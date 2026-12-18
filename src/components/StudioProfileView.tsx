@@ -3,12 +3,18 @@ import { User } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { supabaseService } from '../services/supabaseService';
 import { MomiThemeMode, THEME_OPTIONS } from '../lib/theme';
+import { getOrCreateVisitorId } from '../lib/visitorTracker';
+import {
+  fetchStudioFollows,
+  toggleStudioFollowPersisted,
+} from '../services/socialPersistence';
 import { MomiLogo } from './MomiLogo';
 import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import {
   AlertCircle,
+  ArrowLeft,
   Award,
   BarChart3,
   Calendar,
@@ -57,8 +63,20 @@ interface StudioEventItem {
   detail: string;
 }
 
+export interface StudioTargetInfo {
+  id: string;
+  userId?: string;
+  username: string;
+  name?: string;
+  avatar?: string;
+  coverUrl?: string;
+  bio?: string;
+  isVerified?: boolean;
+}
+
 interface StudioProfileViewProps {
   currentUser: User | null;
+  viewedStudio?: StudioTargetInfo | null;
   isOwner: boolean;
   themeMode: MomiThemeMode;
   onSelectTheme: (mode: MomiThemeMode) => void;
@@ -66,6 +84,8 @@ interface StudioProfileViewProps {
   onOpenShorts: () => void;
   onOpenJanuary13: () => void;
   onOpenOwnerDashboard: () => void;
+  onOpenPrivateAnime?: () => void;
+  onBack?: () => void;
   onUpdateUser: (user: User) => void;
   onLogout: () => Promise<void> | void;
 }
@@ -230,6 +250,7 @@ const STUDIO_EVENTS: StudioEventItem[] = [
 
 export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   currentUser,
+  viewedStudio = null,
   isOwner,
   themeMode,
   onSelectTheme,
@@ -237,11 +258,14 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   onOpenShorts,
   onOpenJanuary13,
   onOpenOwnerDashboard,
+  onOpenPrivateAnime,
+  onBack,
   onUpdateUser,
   onLogout,
 }) => {
   const [tab, setTab] = useState<'videos' | 'shorts' | 'playlists'>('videos');
   const [posts, setPosts] = useState<StudioPostTile[]>([]);
+  const [resolvedStudio, setResolvedStudio] = useState<StudioTargetInfo | null>(viewedStudio);
   const [loading, setLoading] = useState(false);
 
   const [isEditing, setIsEditing] = useState(false);
@@ -250,14 +274,9 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   const [isAudienceOpen, setIsAudienceOpen] = useState(false);
   const [playingVideo, setPlayingVideo] = useState<StudioPostTile | null>(null);
   const [studioLiked, setStudioLiked] = useState(false);
-  const [followedMap, setFollowedMap] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = window.localStorage.getItem('momicore_followed_studios');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [followedMap, setFollowedMap] = useState<Record<string, boolean>>({});
+  const [followCounts, setFollowCounts] = useState<Record<string, number>>({});
+  const visitorIdRef = React.useRef(getOrCreateVisitorId());
 
   const [editName, setEditName] = useState(currentUser?.name || '');
   const [editBio, setEditBio] = useState(currentUser?.bio || '');
@@ -269,6 +288,21 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   const [editError, setEditError] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
+  const isViewingExternalStudio = Boolean(
+    viewedStudio &&
+      (!currentUser ||
+        (viewedStudio.id !== currentUser.id &&
+          viewedStudio.userId !== currentUser.id &&
+          viewedStudio.username.toLowerCase() !== currentUser.username.toLowerCase()))
+  );
+  const canEditStudio = Boolean(
+    currentUser && (!isViewingExternalStudio || isOwner)
+  );
+
+  useEffect(() => {
+    setResolvedStudio(viewedStudio);
+  }, [viewedStudio]);
+
   useEffect(() => {
     setEditName(currentUser?.name || '');
     setEditBio(currentUser?.bio || '');
@@ -276,18 +310,20 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     setCoverPreview(currentUser?.bannerUrl || '');
   }, [currentUser]);
 
+  const loadFollowState = useCallback(async () => {
+    const snap = await fetchStudioFollows(visitorIdRef.current);
+    setFollowedMap(snap.followedMap);
+    setFollowCounts(snap.countsByStudio);
+  }, []);
+
   useEffect(() => {
+    void loadFollowState();
     const syncFollows = () => {
-      try {
-        const saved = window.localStorage.getItem('momicore_followed_studios');
-        setFollowedMap(saved ? JSON.parse(saved) : {});
-      } catch {
-        // Ignore
-      }
+      void loadFollowState();
     };
     window.addEventListener('momicore-follows-updated', syncFollows);
     return () => window.removeEventListener('momicore-follows-updated', syncFollows);
-  }, []);
+  }, [loadFollowState]);
 
   const loadStudioPosts = useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -296,35 +332,138 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     }
     setLoading(true);
     try {
+      const targetUserId = viewedStudio
+        ? viewedStudio.userId ||
+          (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(viewedStudio.id)
+            ? viewedStudio.id
+            : undefined)
+        : currentUser?.id;
+
+      if (viewedStudio) {
+        let fetchedProfile: any = null;
+        let fetchedStudio: any = null;
+        if (targetUserId) {
+          const [profRes, stRes] = await Promise.all([
+            supabase.from('profiles').select('*').eq('id', targetUserId).maybeSingle(),
+            supabase.from('studios').select('*').eq('user_id', targetUserId).maybeSingle(),
+          ]);
+          fetchedProfile = profRes.data;
+          fetchedStudio = !stRes.error ? stRes.data : null;
+        } else if (viewedStudio.username) {
+          const [profRes, stRes] = await Promise.all([
+            supabase
+              .from('profiles')
+              .select('*')
+              .eq('username', viewedStudio.username)
+              .maybeSingle(),
+            supabase
+              .from('studios')
+              .select('*')
+              .eq('username', viewedStudio.username)
+              .maybeSingle(),
+          ]);
+          fetchedProfile = profRes.data;
+          fetchedStudio = !stRes.error ? stRes.data : null;
+        }
+
+        if (fetchedProfile || fetchedStudio) {
+          setResolvedStudio({
+            id: String(fetchedProfile?.id || viewedStudio.id),
+            userId: fetchedProfile?.id ? String(fetchedProfile.id) : targetUserId,
+            username: String(
+              fetchedStudio?.username ||
+                fetchedProfile?.username ||
+                viewedStudio.username
+            ),
+            name: String(
+              fetchedStudio?.name ||
+                fetchedProfile?.name ||
+                viewedStudio.name ||
+                viewedStudio.username
+            ),
+            avatar: sanitizeMediaSrc(
+              fetchedStudio?.avatar ||
+                fetchedStudio?.avatar_url ||
+                fetchedProfile?.avatar ||
+                viewedStudio.avatar,
+              ''
+            ),
+            coverUrl: sanitizeMediaSrc(
+              fetchedStudio?.cover_url ||
+                fetchedStudio?.banner_url ||
+                fetchedProfile?.banner_url ||
+                viewedStudio.coverUrl,
+              ''
+            ),
+            bio: String(
+              fetchedStudio?.bio || fetchedProfile?.bio || viewedStudio.bio || ''
+            ),
+            isVerified: Boolean(
+              fetchedStudio?.is_verified ||
+                fetchedProfile?.is_verified ||
+                viewedStudio.isVerified
+            ),
+          });
+        }
+      }
+
+      const resolvedUid = targetUserId;
+      if (viewedStudio && !resolvedUid) {
+        // Curated sample Studio (aria.lens, kai.creates, etc.) — query by author_username if any
+        const { data } = await supabase
+          .from('posts')
+          .select('id, media_type, media_url, thumbnail_url, caption, category, duration_seconds, likes_count')
+          .eq('author_username', viewedStudio.username)
+          .order('created_at', { ascending: false })
+          .limit(30);
+        setPosts(
+          Array.isArray(data)
+            ? data.map((r: any) => ({
+                id: String(r.id),
+                mediaType: r.media_type === 'video' ? 'video' : 'image',
+                mediaUrl: String(r.media_url || ''),
+                thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : undefined,
+                caption: String(r.caption || ''),
+                category: String(r.category || 'General'),
+                durationSeconds: Number(r.duration_seconds || 0),
+                likesCount: Number(r.likes_count || 0),
+              }))
+            : []
+        );
+        return;
+      }
+
       let query = supabase
         .from('posts')
         .select('id, media_type, media_url, thumbnail_url, caption, category, duration_seconds, likes_count')
         .order('created_at', { ascending: false })
-        .limit(30);
+        .limit(40);
 
-      if (currentUser) {
-        query = query.eq('user_id', currentUser.id);
+      if (resolvedUid) {
+        query = query.eq('user_id', resolvedUid);
       }
 
       const { data, error } = await query;
       if (!error && Array.isArray(data)) {
         setPosts(
-          data.map((r: any) => ({
-            id: String(r.id),
-            mediaType: r.media_type === 'video' ? 'video' : 'image',
-            mediaUrl: String(r.media_url || ''),
-            thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : undefined,
-            caption: String(r.caption || ''),
-            category: String(r.category || 'General'),
-            durationSeconds: Number(r.duration_seconds || 0),
-            likesCount: Number(r.likes_count || 0),
-          }))
+          data
+            .filter((r: any) => !String(r.category || '').toLowerCase().startsWith('vibe'))
+            .map((r: any) => ({
+              id: String(r.id),
+              mediaType: r.media_type === 'video' ? 'video' : 'image',
+              mediaUrl: String(r.media_url || ''),
+              thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : undefined,
+              caption: String(r.caption || ''),
+              category: String(r.category || 'General'),
+              durationSeconds: Number(r.duration_seconds || 0),
+              likesCount: Number(r.likes_count || 0),
+            }))
         );
       }
     } finally {
       setLoading(false);
     }
-  }, [currentUser]);
+  }, [currentUser, viewedStudio]);
 
   useEffect(() => {
     void loadStudioPosts();
@@ -335,18 +474,17 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     window.setTimeout(() => setToastMsg(prev => (prev === text ? null : prev)), 3000);
   };
 
-  const toggleFollowAudience = (id: string, displayName: string) => {
-    setFollowedMap(prev => {
-      const next = { ...prev, [id]: !prev[id] };
-      try {
-        window.localStorage.setItem('momicore_followed_studios', JSON.stringify(next));
-        window.dispatchEvent(new CustomEvent('momicore-follows-updated'));
-      } catch {
-        // Ignore storage errors
-      }
-      showToast(next[id] ? `Following ${displayName}` : `Unfollowed ${displayName}`);
-      return next;
-    });
+  const toggleFollowAudience = async (
+    id: string,
+    displayName: string,
+    studioUserId?: string
+  ) => {
+    const res = await toggleStudioFollowPersisted(id, visitorIdRef.current, studioUserId);
+    setFollowedMap(res.map);
+    if (typeof res.audienceCount === 'number') {
+      setFollowCounts(prev => ({ ...prev, [id]: res.audienceCount! }));
+    }
+    showToast(res.isFollowing ? `Following ${displayName}` : `Unfollowed ${displayName}`);
   };
 
   const handleOpenEdit = () => {
@@ -418,22 +556,58 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     p => p.durationSeconds < 120 && !p.category.toLowerCase().startsWith('landscape')
   );
 
-  const videosList = userVideos.length > 0 ? userVideos : CURATED_STUDIO_VIDEOS;
-  const shortsList = userShorts.length > 0 ? userShorts : CURATED_STUDIO_SHORTS;
+  const isCuratedSampleStudio =
+    !currentUser && !isViewingExternalStudio
+      ? true
+      : Boolean(
+          isViewingExternalStudio &&
+            resolvedStudio &&
+            !resolvedStudio.userId &&
+            ['aria.lens', 'kai.creates', 'mia.films', 'leo.travels', 'nova.studio', 'amina.studio', 'momi_official'].includes(
+              resolvedStudio.username.toLowerCase()
+            )
+        );
+
+  const videosList =
+    userVideos.length > 0
+      ? userVideos
+      : isCuratedSampleStudio
+      ? CURATED_STUDIO_VIDEOS
+      : [];
+  const shortsList =
+    userShorts.length > 0
+      ? userShorts
+      : isCuratedSampleStudio
+      ? CURATED_STUDIO_SHORTS
+      : [];
 
   const videoUploadsCount = posts.filter(p => p.mediaType === 'video').length;
-  const totalUploadsCount = posts.length;
   const pioneerTarget = 5;
-  const pioneerProgress = Math.min(pioneerTarget, Math.max(videoUploadsCount, totalUploadsCount));
-  const hasEarnedVerifiedBadge = currentUser
+  const pioneerProgress = Math.min(pioneerTarget, videoUploadsCount);
+  const hasEarnedVerifiedBadge = isViewingExternalStudio
+    ? Boolean(resolvedStudio?.isVerified || pioneerProgress >= pioneerTarget || isCuratedSampleStudio)
+    : currentUser
     ? pioneerProgress >= pioneerTarget || isOwner || Boolean(currentUser.isVerified)
     : true;
 
-  const studioKey = currentUser?.id || 'momi_official';
+  const studioKey = isViewingExternalStudio && resolvedStudio
+    ? resolvedStudio.id
+    : currentUser?.id || 'momi_official';
+  const studioUserIdForFollow = isViewingExternalStudio && resolvedStudio
+    ? resolvedStudio.userId
+    : currentUser?.id;
   const isFollowingStudio = Boolean(followedMap[studioKey]);
-  const audienceCountLabel = isFollowingStudio ? '1,201' : '1.2K';
+  const dbAudienceCount = followCounts[studioKey] || 0;
+  const baseAudienceCount = isCuratedSampleStudio ? 1200 : 0;
+  const totalAudienceNumber =
+    baseAudienceCount + dbAudienceCount + (isFollowingStudio && dbAudienceCount === 0 ? 1 : 0);
+  const audienceCountLabel =
+    totalAudienceNumber >= 1000
+      ? `${(totalAudienceNumber / 1000).toFixed(1).replace(/\.0$/, '')}K`
+      : String(totalAudienceNumber);
+
   const totalLikesNumber =
-    14800 +
+    (isCuratedSampleStudio ? 14800 : 0) +
     posts.reduce((acc, item) => acc + item.likesCount, 0) +
     (studioLiked ? 1 : 0);
   const totalLikesLabel =
@@ -441,19 +615,30 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
       ? `${(totalLikesNumber / 1000).toFixed(1).replace(/\.0$/, '')}K`
       : String(totalLikesNumber);
 
-  const studioTitle =
-    currentUser && !isOwner ? currentUser.name : 'Momi_Official';
-  const studioHandle =
-    currentUser && !isOwner ? `@${currentUser.username}` : '@Momi_Official';
-  const studioBio =
-    currentUser?.bio?.trim() ||
-    (currentUser
-      ? 'MomiCore Studio — 9:16 Vertical Shorts & 16:9 Cinema.'
-      : 'Official Pioneer Studio — 9:16 Vertical Shorts, 16:9 Cinema & Curated Playlists.');
-  const coverSrc = currentUser
+  const studioTitle = isViewingExternalStudio && resolvedStudio
+    ? resolvedStudio.name || resolvedStudio.username
+    : currentUser && !isOwner
+    ? currentUser.name
+    : 'Momi_Official';
+  const studioHandle = isViewingExternalStudio && resolvedStudio
+    ? `@${resolvedStudio.username}`
+    : currentUser && !isOwner
+    ? `@${currentUser.username}`
+    : '@Momi_Official';
+  const studioBio = isViewingExternalStudio && resolvedStudio
+    ? resolvedStudio.bio?.trim() || 'MomiCore Pioneer Studio — 9:16 Vertical Shorts & 16:9 Cinema.'
+    : currentUser?.bio?.trim() ||
+      (currentUser
+        ? 'MomiCore Studio — 9:16 Vertical Shorts & 16:9 Cinema.'
+        : 'Official Pioneer Studio — 9:16 Vertical Shorts, 16:9 Cinema & Curated Playlists.');
+  const coverSrc = isViewingExternalStudio && resolvedStudio
+    ? sanitizeMediaSrc(resolvedStudio.coverUrl, '')
+    : currentUser
     ? sanitizeMediaSrc(currentUser.bannerUrl, '')
     : CURATED_COVER_URL;
-  const dpSrc = currentUser
+  const dpSrc = isViewingExternalStudio && resolvedStudio
+    ? sanitizeMediaSrc(resolvedStudio.avatar, '')
+    : currentUser
     ? sanitizeMediaSrc(
         currentUser.avatar && !currentUser.avatar.includes('momiroot_custom_logo')
           ? currentUser.avatar
@@ -474,7 +659,19 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
       <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b px-3 sm:px-4 py-2.5">
         <div className="max-w-lg lg:max-w-3xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <MomiLogo size={30} />
+            {isViewingExternalStudio && onBack ? (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Back"
+                className="mc-btn-raised h-8 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 momi-gold" />
+                <span>Back</span>
+              </button>
+            ) : (
+              <MomiLogo size={30} />
+            )}
             <span className="font-display text-base font-bold momi-gold truncate">
               {studioTitle}
             </span>
@@ -520,7 +717,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
           {/* Cover Banner Directly Behind DP (Empty gradient for new users until uploaded) */}
           <StudioCover src={coverSrc} alt={`${studioTitle} Cover`} className="h-32 sm:h-44 w-full">
             <div className="absolute inset-0 bg-gradient-to-t from-[#160c11]/95 via-[#2f0613]/25 to-transparent" />
-            {currentUser && !coverSrc && (
+            {canEditStudio && !coverSrc && (
               <button
                 type="button"
                 onClick={handleOpenEdit}
@@ -555,18 +752,22 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   <span>Analytics</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleOpenEdit}
-                  className="mc-btn-raised min-h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5 momi-gold" />
-                  <span>Edit Studio</span>
-                </button>
+                {canEditStudio && (
+                  <button
+                    type="button"
+                    onClick={handleOpenEdit}
+                    className="mc-btn-raised min-h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 momi-gold" />
+                    <span>Edit Studio</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
-                  onClick={() => toggleFollowAudience(studioKey, studioTitle)}
+                  onClick={() =>
+                    void toggleFollowAudience(studioKey, studioTitle, studioUserIdForFollow)
+                  }
                   className={`min-h-[34px] px-3 rounded-full text-[11px] font-bold whitespace-nowrap ${
                     isFollowingStudio ? 'mc-btn-raised momi-gold' : 'mc-btn-copper'
                   }`}
@@ -670,14 +871,26 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             </div>
 
             {isOwner && (
-              <button
-                type="button"
-                onClick={onOpenOwnerDashboard}
-                className="w-full min-h-[38px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-2"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Admin Control</span>
-              </button>
+              <div className={onOpenPrivateAnime ? 'grid grid-cols-2 gap-2' : ''}>
+                <button
+                  type="button"
+                  onClick={onOpenOwnerDashboard}
+                  className="w-full min-h-[38px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-2"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Admin Control</span>
+                </button>
+                {onOpenPrivateAnime && (
+                  <button
+                    type="button"
+                    onClick={onOpenPrivateAnime}
+                    className="w-full min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <Film className="w-4 h-4" />
+                    <span>Private Anime</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </section>
@@ -725,71 +938,83 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             <span>Loading Studio media...</span>
           </div>
         ) : tab === 'videos' ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {videosList.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setPlayingVideo(item)}
-                className="momi-card rounded-2xl overflow-hidden text-left group"
-              >
-                <div className="relative aspect-video bg-black overflow-hidden">
+          videosList.length === 0 ? (
+            <div className="momi-card rounded-2xl p-8 text-center text-xs momi-muted">
+              No Landscape (16:9) videos uploaded to this Studio yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {videosList.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setPlayingVideo(item)}
+                  className="momi-card rounded-2xl overflow-hidden text-left group"
+                >
+                  <div className="relative aspect-video bg-black overflow-hidden">
+                    <img
+                      src={sanitizeMediaSrc(
+                        item.mediaType === 'image' ? item.mediaUrl : item.thumbnailUrl,
+                        CURATED_COVER_URL
+                      )}
+                      alt={item.caption || 'Studio video'}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                    <span className="absolute bottom-2 left-2.5 w-7 h-7 rounded-full mc-btn-copper flex items-center justify-center">
+                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                    </span>
+                    <span className="absolute bottom-2 right-2.5 text-[11px] font-mono-tabular font-bold text-white flex items-center gap-1">
+                      <Heart className="w-3 h-3 fill-white" />
+                      <span>{item.likesCount.toLocaleString()}</span>
+                    </span>
+                  </div>
+                  <div className="p-3">
+                    <p className="text-xs font-bold momi-text line-clamp-1">
+                      {item.caption || 'Studio Feature Video'}
+                    </p>
+                    <p className="text-[11px] momi-muted mt-0.5">{item.category}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )
+        ) : tab === 'shorts' ? (
+          shortsList.length === 0 ? (
+            <div className="momi-card rounded-2xl p-8 text-center text-xs momi-muted">
+              No Vertical (9:16) Shorts uploaded to this Studio yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+              {shortsList.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={onOpenShorts}
+                  className="relative aspect-[3/4] rounded-xl overflow-hidden bg-black border border-[#d89756]/35 group text-left"
+                >
                   <img
                     src={sanitizeMediaSrc(
                       item.mediaType === 'image' ? item.mediaUrl : item.thumbnailUrl,
                       CURATED_COVER_URL
                     )}
-                    alt={item.caption || 'Studio video'}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    alt={item.caption || 'Studio Short'}
+                    className="w-full h-full object-cover group-hover:scale-105 transition"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-                  <span className="absolute bottom-2 left-2.5 w-7 h-7 rounded-full mc-btn-copper flex items-center justify-center">
-                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                  </span>
-                  <span className="absolute bottom-2 right-2.5 text-[11px] font-mono-tabular font-bold text-white flex items-center gap-1">
-                    <Heart className="w-3 h-3 fill-white" />
-                    <span>{item.likesCount.toLocaleString()}</span>
-                  </span>
-                </div>
-                <div className="p-3">
-                  <p className="text-xs font-bold momi-text line-clamp-1">
-                    {item.caption || 'Studio Feature Video'}
-                  </p>
-                  <p className="text-[11px] momi-muted mt-0.5">{item.category}</p>
-                </div>
-              </button>
-            ))}
-          </div>
-        ) : tab === 'shorts' ? (
-          <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
-            {shortsList.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={onOpenShorts}
-                className="relative aspect-[3/4] rounded-xl overflow-hidden bg-black border border-[#d89756]/35 group text-left"
-              >
-                <img
-                  src={sanitizeMediaSrc(
-                    item.mediaType === 'image' ? item.mediaUrl : item.thumbnailUrl,
-                    CURATED_COVER_URL
-                  )}
-                  alt={item.caption || 'Studio Short'}
-                  className="w-full h-full object-cover group-hover:scale-105 transition"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent" />
-                <div className="absolute bottom-1.5 left-1.5 right-1.5 space-y-0.5">
-                  <p className="text-[10px] font-bold text-white line-clamp-1">
-                    {item.caption || '9:16 Short'}
-                  </p>
-                  <span className="text-[10px] font-mono-tabular font-bold text-[#eeb97a] flex items-center gap-1">
-                    <Heart className="w-2.5 h-2.5 fill-current" />
-                    <span>{item.likesCount.toLocaleString()}</span>
-                  </span>
-                </div>
-              </button>
-            ))}
-          </div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent" />
+                  <div className="absolute bottom-1.5 left-1.5 right-1.5 space-y-0.5">
+                    <p className="text-[10px] font-bold text-white line-clamp-1">
+                      {item.caption || '9:16 Short'}
+                    </p>
+                    <span className="text-[10px] font-mono-tabular font-bold text-[#eeb97a] flex items-center gap-1">
+                      <Heart className="w-2.5 h-2.5 fill-current" />
+                      <span>{item.likesCount.toLocaleString()}</span>
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {STUDIO_PLAYLISTS.map(pl => (

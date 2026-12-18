@@ -14,10 +14,11 @@ import { supabaseService, isOwnerEmail } from './services/supabaseService';
 import { MainHomeView } from './components/MainHomeView';
 import { ExploreStudiosView } from './components/ExploreStudiosView';
 import { ShortsView } from './components/ShortsView';
-import { StudioProfileView } from './components/StudioProfileView';
+import { StudioProfileView, StudioTargetInfo } from './components/StudioProfileView';
 import { January13Page } from './components/January13Page';
 import { OwnerDashboardView } from './components/OwnerDashboardView';
 import { AdminSlidesPage } from './components/AdminSlidesPage';
+import { PrivateAnimeView } from './components/PrivateAnimeView';
 import { BottomNavBar, BottomNavTab } from './components/BottomNavBar';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { VerifyPage } from './components/auth/VerifyPage';
@@ -25,7 +26,7 @@ import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { AuthModal } from './components/AuthModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
-import { RefreshCw, X as CloseIcon, Lock } from 'lucide-react';
+import { RefreshCw, X as CloseIcon, Lock, Loader2 } from 'lucide-react';
 
 const AdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard }))
@@ -35,12 +36,14 @@ export type AppRoute =
   | '/'
   | '/explore'
   | '/shorts'
+  | '/studio'
   | '/profile'
   | '/signup'
   | '/login'
   | '/verify'
   | '/forgot-password'
   | '/january-13'
+  | '/anime'
   | '/admin'
   | '/admin/slides';
 
@@ -48,6 +51,7 @@ function checkIsOwner(user: User | null): boolean {
   if (!user || user.isBanned) return false;
   return Boolean(
     user.isOwner ||
+      user.isAdmin ||
       isOwnerEmail(user.email) ||
       String(user.username || '').trim().toLowerCase() === 'syali6512'
   );
@@ -72,13 +76,23 @@ export default function App() {
   const [openUploadNonce, setOpenUploadNonce] = useState(0);
   const [closeProfileNonce, setCloseProfileNonce] = useState(0);
   const [shortsProfileOpen, setShortsProfileOpen] = useState(false);
+  const [viewedStudioTarget, setViewedStudioTarget] = useState<StudioTargetInfo | null>(null);
+  const [studioReturnPath, setStudioReturnPath] = useState<'/' | '/explore'>('/');
+  const [initialShortId, setInitialShortId] = useState<string | null>(null);
+  const [hasSupabaseAuthSession, setHasSupabaseAuthSession] = useState(false);
+  const [supabaseAuthChecked, setSupabaseAuthChecked] = useState(!isSupabaseConfigured);
 
   const isOwner = checkIsOwner(currentUser);
+  const isAdminAuthVerified = Boolean(
+    isOwner && (!isSupabaseConfigured || hasSupabaseAuthSession)
+  );
 
   const isAdminSlidesRoute = pathname === '/admin/slides' || pathname.startsWith('/admin/slides/');
   const isAdminRoute = !isAdminSlidesRoute && (pathname === '/admin' || pathname.startsWith('/admin/'));
+  const isAnimeRoute = pathname === '/anime' || pathname.startsWith('/anime/');
   const isShortsRoute = pathname === '/shorts' || pathname.startsWith('/shorts/');
   const isExploreRoute = pathname === '/explore' || pathname.startsWith('/explore/');
+  const isStudioRoute = pathname === '/studio' || pathname.startsWith('/studio/');
   const isProfileRoute = pathname === '/profile' || pathname.startsWith('/profile/');
   const isJanuary13Route =
     pathname === '/january-13' ||
@@ -168,10 +182,19 @@ export default function App() {
 
     supabase.auth
       .getSession()
-      .then(() => handleRefreshProfile())
-      .catch(() => {});
+      .then(({ data }) => {
+        setHasSupabaseAuthSession(Boolean(data?.session?.user));
+        setSupabaseAuthChecked(true);
+        return handleRefreshProfile();
+      })
+      .catch(() => {
+        setHasSupabaseAuthSession(false);
+        setSupabaseAuthChecked(true);
+      });
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      setHasSupabaseAuthSession(Boolean(session?.user));
+      setSupabaseAuthChecked(true);
       if (event === 'PASSWORD_RECOVERY' && !window.location.pathname.startsWith('/verify')) {
         setIsResetPasswordOpen(true);
       }
@@ -214,11 +237,20 @@ export default function App() {
     setOwnerMode('none');
   };
 
+  const handleOpenStudioPage = useCallback(
+    (studio: StudioTargetInfo, from: '/' | '/explore' = '/') => {
+      setViewedStudioTarget(studio);
+      setStudioReturnPath(from);
+      navigateTo('/studio');
+    },
+    [navigateTo]
+  );
+
   const activeBottomTab: BottomNavTab = isShortsRoute
     ? shortsProfileOpen
       ? 'profile'
       : 'shorts'
-    : isExploreRoute
+    : isExploreRoute || (isStudioRoute && studioReturnPath === '/explore')
     ? 'explore'
     : isProfileRoute
     ? 'profile'
@@ -227,6 +259,7 @@ export default function App() {
   const showBottomNav =
     !isAuthRoute &&
     !isJanuary13Route &&
+    !(isAnimeRoute && isAdminAuthVerified) &&
     !isAdminRoute &&
     !isAdminSlidesRoute &&
     !(isOwner && ownerMode !== 'none');
@@ -290,6 +323,8 @@ export default function App() {
       ) : isShortsRoute ? (
         <ShortsView
           currentUser={currentUser}
+          initialShortId={initialShortId}
+          onClearInitialShortId={() => setInitialShortId(null)}
           onRequireAuth={() => navigateTo('/login')}
           onBackToLanding={() => {
             setShortsProfileOpen(false);
@@ -307,13 +342,38 @@ export default function App() {
           themeMode={themeMode}
           onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
-          onOpenShorts={() => navigateTo('/shorts')}
+          onOpenShorts={shortId => {
+            setInitialShortId(shortId || null);
+            navigateTo('/shorts');
+          }}
+          onOpenStudio={studio => handleOpenStudioPage(studio, '/explore')}
           onOpenJanuary13={() => navigateTo('/january-13')}
           onOpenAuth={() => navigateTo('/signup')}
         />
-      ) : isProfileRoute ? (
+      ) : isAnimeRoute && !supabaseAuthChecked ? (
+        <div className="min-h-[100dvh] w-full momi-shell flex items-center justify-center p-4">
+          <Loader2 className="w-6 h-6 animate-spin momi-gold" />
+        </div>
+      ) : isAnimeRoute && isAdminAuthVerified ? (
+        <PrivateAnimeView
+          currentUser={currentUser}
+          isAdminVerified={isAdminAuthVerified}
+          themeMode={themeMode}
+          onSelectTheme={handleSelectTheme}
+          onCycleTheme={handleCycleTheme}
+          onBackHome={() => {
+            setOwnerMode('none');
+            navigateTo('/');
+          }}
+          onBackAdmin={() => {
+            setOwnerMode('dashboard');
+            navigateTo('/admin');
+          }}
+        />
+      ) : isProfileRoute || isStudioRoute ? (
         <StudioProfileView
           currentUser={currentUser}
+          viewedStudio={isStudioRoute ? viewedStudioTarget : null}
           isOwner={isOwner}
           themeMode={themeMode}
           onSelectTheme={handleSelectTheme}
@@ -324,6 +384,22 @@ export default function App() {
             setOwnerMode('dashboard');
             navigateTo('/admin');
           }}
+          onOpenPrivateAnime={
+            isAdminAuthVerified
+              ? () => {
+                  setOwnerMode('none');
+                  navigateTo('/anime');
+                }
+              : undefined
+          }
+          onBack={
+            isStudioRoute
+              ? () => {
+                  setViewedStudioTarget(null);
+                  navigateTo(studioReturnPath);
+                }
+              : undefined
+          }
           onUpdateUser={updated => setCurrentUser(updated)}
           onLogout={handleLogout}
         />
@@ -401,6 +477,14 @@ export default function App() {
             navigateTo('/');
           }}
           onOpenAdminSlides={() => navigateTo('/admin/slides')}
+          onOpenPrivateAnime={
+            isAdminAuthVerified
+              ? () => {
+                  setOwnerMode('none');
+                  navigateTo('/anime');
+                }
+              : undefined
+          }
           onOpenLegacyStudio={() => setOwnerMode('legacy_studio')}
           onLogout={async () => {
             await handleLogout();
@@ -415,17 +499,25 @@ export default function App() {
           onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
           onOpenAuth={() => navigateTo('/signup')}
-          onOpenShorts={() => navigateTo('/shorts')}
+          onOpenShorts={shortId => {
+            setInitialShortId(shortId || null);
+            navigateTo('/shorts');
+          }}
           onOpenExplore={q => {
             setExploreQuery(q || '');
             navigateTo('/explore');
           }}
+          onOpenStudio={studio => handleOpenStudioPage(studio, '/')}
           onOpenJanuary13={() => navigateTo('/january-13')}
-          onOpenProfile={() => navigateTo('/profile')}
+          onOpenProfile={() => {
+            setViewedStudioTarget(null);
+            navigateTo('/profile');
+          }}
           onOpenOwnerDashboard={() => {
             setOwnerMode('dashboard');
             navigateTo('/admin');
           }}
+          onRefreshProfile={() => void handleRefreshProfile()}
           openCreateNonce={homeCreateNonce}
           onConsumeCreateNonce={handleConsumeCreateNonce}
         />
@@ -466,6 +558,7 @@ export default function App() {
           onOpenProfile={() => {
             setShortsProfileOpen(false);
             setCloseProfileNonce(n => n + 1);
+            setViewedStudioTarget(null);
             navigateTo('/profile');
           }}
         />

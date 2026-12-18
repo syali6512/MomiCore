@@ -29,6 +29,7 @@ import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { AuthModal } from './components/AuthModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { RefreshCw, X as CloseIcon, Lock } from 'lucide-react';
 
 const AdminDashboard = lazy(() =>
@@ -356,6 +357,9 @@ export default function App() {
     !isAdminRoute &&
     !isAdminSlidesRoute &&
     !(isOwner && ownerMode !== 'none');
+
+  const suppressInstallBanner =
+    isAuthRoute || isAdminRoute || isAdminSlidesRoute || isShortsRoute;
 
   return (
     <div className="min-h-[100dvh] flex flex-col momi-shell antialiased">
@@ -739,8 +743,18 @@ export default function App() {
         }}
       />
 
+      {/* Mobile Offline / Back-Online Indicator */}
+      <OfflineIndicator
+        aboveBottomNav={showBottomNav}
+        aboveMusicPlayer={Boolean(currentMusicTrack)}
+      />
+
       {/* Mobile PWA Install Prompt */}
-      <PWAInstallPrompt />
+      <PWAInstallPrompt
+        aboveBottomNav={showBottomNav}
+        aboveMusicPlayer={Boolean(currentMusicTrack)}
+        suppressed={suppressInstallBanner}
+      />
     </div>
   );
 }

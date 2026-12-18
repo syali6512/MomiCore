@@ -163,183 +163,13 @@ interface MainHomeViewProps {
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const NOW_MS = Date.now();
 
-const CURATED_VIBES: VibeItem[] = [
-  {
-    id: 'vibe-aria',
-    studioName: 'Aria Lens',
-    username: 'aria.lens',
-    avatar: '/media/posters/poster_travel_expedition.jpg',
-    mediaType: 'image',
-    mediaUrl: '/media/posters/poster_travel_expedition.jpg',
-    caption: 'Golden hour frames across the Aegean coast. #24hVibe',
-    isVerified: true,
-    createdAtMs: NOW_MS - 2 * 60 * 60 * 1000,
-    likesCount: 428,
-  },
-  {
-    id: 'vibe-kai',
-    studioName: 'Kai Creates',
-    username: 'kai.creates',
-    avatar: '/media/posters/poster_cinema_horizon.jpg',
-    mediaType: 'image',
-    mediaUrl: '/media/posters/poster_cinema_horizon.jpg',
-    caption: 'Anamorphic lens test in Kyoto tonight.',
-    isVerified: true,
-    createdAtMs: NOW_MS - 4 * 60 * 60 * 1000,
-    likesCount: 612,
-  },
-  {
-    id: 'vibe-mia',
-    studioName: 'Mia Films',
-    username: 'mia.films',
-    avatar: '/media/posters/poster_fashion_atelier.jpg',
-    mediaType: 'image',
-    mediaUrl: '/media/posters/poster_fashion_atelier.jpg',
-    caption: 'Behind the curtain — Autumn Couture cut.',
-    isVerified: true,
-    createdAtMs: NOW_MS - 6 * 60 * 60 * 1000,
-    likesCount: 389,
-  },
-  {
-    id: 'vibe-leo',
-    studioName: 'Leo Travels',
-    username: 'leo.travels',
-    avatar: '/media/posters/poster_drama_courtyard.jpg',
-    mediaType: 'image',
-    mediaUrl: '/media/posters/poster_drama_courtyard.jpg',
-    caption: 'Courtyard morning light, 35mm film.',
-    isVerified: true,
-    createdAtMs: NOW_MS - 9 * 60 * 60 * 1000,
-    likesCount: 274,
-  },
-  {
-    id: 'vibe-nova',
-    studioName: 'Nova Studio',
-    username: 'nova.studio',
-    avatar: '/media/posters/poster_music_nocturne.jpg',
-    mediaType: 'image',
-    mediaUrl: '/media/posters/poster_music_nocturne.jpg',
-    caption: 'Live midnight acoustic session.',
-    isVerified: true,
-    createdAtMs: NOW_MS - 12 * 60 * 60 * 1000,
-    likesCount: 540,
-  },
-];
+const CURATED_VIBES: VibeItem[] = [];
 
-const CURATED_LANDSCAPE_POSTS: LandscapePost[] = [
-  {
-    id: 'curated-santorini',
-    isDbPost: false,
-    postKind: 'long_video',
-    userId: 'studio-aria',
-    studioName: 'Aria Lens',
-    username: 'aria.lens',
-    avatar: '/media/posters/poster_travel_expedition.jpg',
-    isVerified: true,
-    timeLocation: '2h · Santorini, Greece',
-    mediaType: 'video',
-    mediaUrl: '/media/video/golden_horizon_broll.mp4',
-    thumbnailUrl: '/media/posters/poster_travel_expedition.jpg',
-    durationLabel: '0:42',
-    viewsLabel: '1.2K',
-    likesCount: 12400,
-    isLiked: false,
-    caption: 'Golden hour in Santorini — Chasing light, one frame at a time. #MomiCore #Travel',
-  },
-  {
-    id: 'curated-kyoto',
-    isDbPost: false,
-    postKind: 'long_video',
-    userId: 'studio-kai',
-    studioName: 'Kai Creates',
-    username: 'kai.creates',
-    avatar: '/media/posters/poster_cinema_horizon.jpg',
-    isVerified: true,
-    timeLocation: '5h · Kyoto, Japan',
-    mediaType: 'video',
-    mediaUrl: '/media/video/atelier_editorial_reel.mp4',
-    thumbnailUrl: '/media/posters/poster_cinema_horizon.jpg',
-    durationLabel: '1:18',
-    viewsLabel: '8.7K',
-    likesCount: 9420,
-    isLiked: false,
-    caption: 'New short film is live — shot this morning in Kyoto. #Filmmaking #CreatorStudio',
-  },
-];
+const CURATED_LANDSCAPE_POSTS: LandscapePost[] = [];
 
-const CURATED_STUDIOS: StudioCard[] = [
-  {
-    id: 'studio-mia',
-    name: 'Mia Films',
-    username: 'mia.films',
-    avatar: '/media/posters/poster_fashion_atelier.jpg',
-    category: 'Fashion',
-    audienceLabel: '128K Audience',
-    isVerified: true,
-  },
-  {
-    id: 'studio-leo',
-    name: 'Leo Travels',
-    username: 'leo.travels',
-    avatar: '/media/posters/poster_travel_expedition.jpg',
-    category: 'Travel',
-    audienceLabel: '96K Audience',
-    isVerified: true,
-  },
-  {
-    id: 'studio-nova',
-    name: 'Nova Studio',
-    username: 'nova.studio',
-    avatar: '/media/posters/poster_music_nocturne.jpg',
-    category: 'Music',
-    audienceLabel: '210K Audience',
-    isVerified: true,
-  },
-  {
-    id: 'studio-chef',
-    name: 'Zara Culinary',
-    username: 'zara.kitchen',
-    avatar: '/media/posters/poster_culinary_alchemy.jpg',
-    category: 'Culinary',
-    audienceLabel: '74K Audience',
-    isVerified: true,
-  },
-];
+const CURATED_STUDIOS: StudioCard[] = [];
 
-const CURATED_SHORTS_SHELF: ShortShelfCard[] = [
-  {
-    id: 'shelf-morning',
-    title: 'Morning routine',
-    viewsLabel: '245K',
-    thumbUrl: '/media/posters/poster_academy_studio.jpg',
-    mediaUrl: '/media/video/intro_kinetic_creator_5s.mp4',
-    mediaType: 'video',
-  },
-  {
-    id: 'shelf-recipe',
-    title: '60-sec recipe',
-    viewsLabel: '892K',
-    thumbUrl: '/media/posters/poster_culinary_alchemy.jpg',
-    mediaUrl: '/media/video/amber_spectrum_motion.mp4',
-    mediaType: 'video',
-  },
-  {
-    id: 'shelf-alps',
-    title: 'Japan Alps',
-    viewsLabel: '1.1M',
-    thumbUrl: '/media/posters/poster_travel_expedition.jpg',
-    mediaUrl: '/media/video/golden_horizon_broll.mp4',
-    mediaType: 'video',
-  },
-  {
-    id: 'shelf-session',
-    title: 'Live session',
-    viewsLabel: '356K',
-    thumbUrl: '/media/posters/poster_music_nocturne.jpg',
-    mediaUrl: '/media/video/crimson_ember_waves.mp4',
-    mediaType: 'video',
-  },
-];
+const CURATED_SHORTS_SHELF: ShortShelfCard[] = [];
 
 function formatCompactCount(num: number): string {
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
@@ -830,17 +660,45 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         }));
       setVibesList(mergedVibes);
 
-      setLandscapePosts([...dbLandscape, ...CURATED_LANDSCAPE_POSTS]);
-      setSuggestedStudios(
-        dbStudios.length > 0
-          ? [...dbStudios, ...CURATED_STUDIOS.filter(c => !dbStudios.some(d => d.username === c.username))].slice(0, 6)
-          : CURATED_STUDIOS
-      );
-      setShortsShelf([...dbShorts, ...CURATED_SHORTS_SHELF].slice(0, 4));
+      // Load optional owner-created showcase profiles (empty unless Owner explicitly adds one)
+      let ownerShowcaseStudios: StudioCard[] = [];
+      try {
+        const scRes = await fetch('/api/landing/showcase-users');
+        if (scRes.ok) {
+          const scRows = await scRes.json();
+          if (Array.isArray(scRows)) {
+            ownerShowcaseStudios = scRows
+              .filter((u: any) => u?.id && u?.username && !u?.isBanned)
+              .map((u: any) => ({
+                id: String(u.id),
+                name: String(u.name || u.username),
+                username: String(u.username),
+                avatar: sanitizeMediaSrc(u.avatar, ''),
+                coverUrl: sanitizeMediaSrc(u.defaultCover, ''),
+                category: String(u.category || 'Showcase'),
+                bio: String(u.bio || ''),
+                audienceLabel: 'Showcase',
+                isVerified: Boolean(u.isVerified),
+              }));
+          }
+        }
+      } catch {
+        ownerShowcaseStudios = [];
+      }
+
+      setLandscapePosts(dbLandscape);
+      const mergedStudios = [...dbStudios];
+      for (const sc of ownerShowcaseStudios) {
+        if (!mergedStudios.some(d => d.username.toLowerCase() === sc.username.toLowerCase())) {
+          mergedStudios.push(sc);
+        }
+      }
+      setSuggestedStudios(mergedStudios.slice(0, 6));
+      setShortsShelf(dbShorts.slice(0, 4));
     } catch {
-      setLandscapePosts(CURATED_LANDSCAPE_POSTS);
-      setSuggestedStudios(CURATED_STUDIOS);
-      setShortsShelf(CURATED_SHORTS_SHELF);
+      setLandscapePosts([]);
+      setSuggestedStudios([]);
+      setShortsShelf([]);
     } finally {
       setLoadingFeed(false);
     }
@@ -1015,12 +873,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const handleOpenComments = async (post: LandscapePost) => {
     setCommentPost(post);
     setCommentInput('');
-    const seed = post.isDbPost
-      ? []
-      : [
-          { id: 'c1', author: 'nova.studio', text: 'Cinematography and color grading look surreal.' },
-          { id: 'c2', author: 'leo.travels', text: 'Pure MomiCore Studio quality!' },
-        ];
+    const seed: Array<{ id: string; author: string; text: string }> = [];
     setCommentsList(seed);
     const persisted = await fetchTargetComments(`post:${post.id}`, seed);
     setCommentsList(persisted);
@@ -2211,9 +2064,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               if (idx < 0) return;
               setVibeCommentsOpen(false);
               setActiveVibeIndex(idx);
-              void fetchTargetComments(`vibe:${vibe.id}`, [
-                { id: 'vc-1', author: 'nova.studio', text: 'Clean 24h Vibe — love the lighting!' },
-              ]).then(comments => {
+              void fetchTargetComments(`vibe:${vibe.id}`, []).then(comments => {
                 setVibeCommentsMap(prev => ({ ...prev, [vibe.id]: comments }));
               });
             };
@@ -2373,11 +2224,17 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             <Loader2 className="w-5 h-5 animate-spin momi-gold" />
             <span>Loading MomiCore Feed...</span>
           </div>
+        ) : landscapePosts.length === 0 ? (
+          <div className="momi-card rounded-2xl p-6 text-center space-y-2">
+            <p className="text-sm font-semibold momi-text">No posts yet</p>
+            <p className="text-xs momi-muted">Real videos and posts uploaded by creators will appear here.</p>
+          </div>
         ) : (
           landscapePosts.slice(0, 2).map(post => renderLandscapeCard(post))
         )}
 
-        {/* 3. Suggested Studios Carousel (Inside Home) */}
+        {/* 3. Suggested Studios Carousel (Hidden when empty) */}
+        {suggestedStudios.length > 0 && (
         <section aria-label="Suggested Studios" className="space-y-2.5 pt-1">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-sm sm:text-base font-bold momi-text">
@@ -2448,6 +2305,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             })}
           </div>
         </section>
+        )}
 
         {/* 4. Shorts Shelf 2x2 Separate */}
         <section aria-label="Shorts Shelf" className="space-y-2.5 pt-1">
@@ -2465,33 +2323,39 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            {shortsShelf.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onOpenShorts(item.id.startsWith('shelf-') ? undefined : item.id)}
-                className="relative aspect-[4/3] rounded-2xl overflow-hidden border border-[#d89756]/35 bg-black text-left group"
-              >
-                <img
-                  src={sanitizeMediaSrc(item.thumbUrl, '/media/posters/poster_academy_studio.jpg')}
-                  alt={item.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
-                <span className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/65 border border-white/20 flex items-center justify-center text-white">
-                  <Play className="w-3 h-3 fill-white ml-0.5" />
-                </span>
-                <div className="absolute bottom-2 left-2.5 right-2.5">
-                  <p className="text-[11px] font-bold text-white flex items-center gap-1 font-mono-tabular">
-                    <Play className="w-2.5 h-2.5 fill-white" />
-                    <span>{item.viewsLabel}</span>
-                  </p>
-                  <p className="text-xs font-semibold text-white/95 truncate">{item.title}</p>
-                </div>
-              </button>
-            ))}
-          </div>
+          {shortsShelf.length === 0 ? (
+            <div className="momi-card rounded-2xl p-6 text-center text-xs momi-muted">
+              No Shorts uploaded yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              {shortsShelf.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onOpenShorts(item.id)}
+                  className="relative aspect-[4/3] rounded-2xl overflow-hidden border border-[#d89756]/35 bg-black text-left group"
+                >
+                  <img
+                    src={sanitizeMediaSrc(item.thumbUrl, '/media/posters/poster_academy_studio.jpg')}
+                    alt={item.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
+                  <span className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/65 border border-white/20 flex items-center justify-center text-white">
+                    <Play className="w-3 h-3 fill-white ml-0.5" />
+                  </span>
+                  <div className="absolute bottom-2 left-2.5 right-2.5">
+                    <p className="text-[11px] font-bold text-white flex items-center gap-1 font-mono-tabular">
+                      <Play className="w-2.5 h-2.5 fill-white" />
+                      <span>{item.viewsLabel}</span>
+                    </p>
+                    <p className="text-xs font-semibold text-white/95 truncate">{item.title}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* 5. Music Section (Audius Trending Songs — same card style as Shorts) */}
@@ -2674,9 +2538,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         const isVibeLiked = Boolean(likedVibeIds[activeVibe.id]);
         const isVibeSaved = Boolean(savedVibeIds[activeVibe.id]);
         const vibeLikeTotal = activeVibe.likesCount + (isVibeLiked ? 1 : 0);
-        const activeComments = vibeCommentsMap[activeVibe.id] || [
-          { id: 'vc-1', author: 'nova.studio', text: 'Clean 24h Vibe — love the lighting!' },
-        ];
+        const activeComments = vibeCommentsMap[activeVibe.id] || [];
 
         return (
           <div

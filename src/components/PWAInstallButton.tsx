@@ -1,80 +1,23 @@
-import React, { useEffect, useState } from 'react';
-import { Download, Smartphone, CheckCircle2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Download, Smartphone, Share, ExternalLink, CheckCircle2 } from 'lucide-react';
+import { isInstalledOrNativeApp, usePWAInstall } from '../hooks/usePWAInstall';
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
-
-export function isInstalledOrNativeApp(): boolean {
-  if (typeof window === 'undefined') return false;
-  const win = window as unknown as {
-    Capacitor?: { isNativePlatform?: () => boolean };
-    navigator: Navigator & { standalone?: boolean };
-  };
-  if (win.Capacitor?.isNativePlatform?.()) return true;
-  if (window.matchMedia('(display-mode: standalone)').matches) return true;
-  if (win.navigator.standalone === true) return true;
-  if (document.referrer?.startsWith('android-app://')) return true;
-  const ua = window.navigator.userAgent || '';
-  if (/\bwv\b|Capacitor/i.test(ua)) return true;
-  return false;
-}
+export { isInstalledOrNativeApp };
 
 export const PWAInstallButton: React.FC<{ className?: string }> = ({ className = '' }) => {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const { isInstalled, isInstallable, isIOS, isAndroid, isSafariIOS, isInAppBrowser, install } =
+    usePWAInstall();
   const [showInstallGuide, setShowInstallGuide] = useState(false);
-  const [guideMode, setGuideMode] = useState<'ios' | 'android' | 'desktop'>('android');
-
-  useEffect(() => {
-    if (isInstalledOrNativeApp()) {
-      setIsInstalled(true);
-    }
-
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    if (/iphone|ipad|ipod/.test(userAgent)) {
-      setGuideMode('ios');
-    } else if (/android/.test(userAgent)) {
-      setGuideMode('android');
-    } else {
-      setGuideMode('desktop');
-    }
-
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-    };
-  }, []);
 
   const handleInstall = async () => {
-    if (deferredPrompt) {
-      try {
-        await deferredPrompt.prompt();
-        const { outcome } = await deferredPrompt.userChoice;
-        if (outcome === 'accepted') {
-          setIsInstalled(true);
-          setDeferredPrompt(null);
-        }
-      } catch {
+    if (isInstallable) {
+      const outcome = await install();
+      if (outcome === 'unavailable') {
         setShowInstallGuide(true);
       }
-    } else {
-      setShowInstallGuide(true);
+      return;
     }
+    setShowInstallGuide(true);
   };
 
   if (isInstalled) {
@@ -89,6 +32,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
   return (
     <>
       <button
+        type="button"
         onClick={handleInstall}
         className={`w-full min-h-[44px] py-3 px-6 momi-btn-primary font-semibold text-xs tracking-wide rounded-xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-lg ${className}`}
       >
@@ -97,38 +41,104 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
       </button>
 
       {showInstallGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4">
-          <div className="w-full max-w-sm momi-modal rounded-2xl p-6 space-y-4 shadow-2xl">
+        <div
+          onClick={() => setShowInstallGuide(false)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-sm momi-modal rounded-2xl p-6 space-y-4 shadow-2xl"
+          >
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl momi-surface-elevated flex items-center justify-center momi-gold shrink-0">
-                <Smartphone className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-xl momi-surface-elevated border momi-border flex items-center justify-center momi-gold shrink-0">
+                {isInAppBrowser ? (
+                  <ExternalLink className="w-5 h-5" />
+                ) : isSafariIOS ? (
+                  <Share className="w-5 h-5" />
+                ) : (
+                  <Smartphone className="w-5 h-5" />
+                )}
               </div>
               <div>
-                <h3 className="font-display text-base font-bold momi-text">Install MomiCore on Your Phone</h3>
-                <p className="text-[10px] momi-gold uppercase tracking-wider">Instant Web App Access</p>
+                <h3 className="font-display text-base font-bold momi-text">
+                  Install MomiCore on Your Device
+                </h3>
+                <p className="text-[10px] momi-gold uppercase tracking-wider">
+                  Instant Web App Access
+                </p>
               </div>
             </div>
 
-            {guideMode === 'ios' ? (
-              <div className="text-xs momi-muted space-y-2.5 bg-black/30 p-3.5 rounded-xl border momi-border leading-relaxed">
-                <p>1. Open this app in <strong className="momi-text">Safari</strong>.</p>
-                <p>2. Tap the <strong className="momi-text">Share</strong> icon at the bottom of your screen.</p>
-                <p>3. Scroll down and select <strong className="momi-gold">Add to Home Screen</strong>.</p>
+            {isInAppBrowser ? (
+              <div className="text-xs momi-muted space-y-2.5 momi-surface-elevated p-3.5 rounded-xl border momi-border leading-relaxed">
+                <p>
+                  1. Tap the menu icon (<strong className="momi-text">⋮</strong> or{' '}
+                  <strong className="momi-text">⋯</strong>) in this app&apos;s browser.
+                </p>
+                <p>
+                  2. Choose <strong className="momi-text">Open in Browser</strong> (Safari on iOS or
+                  Chrome on Android).
+                </p>
+                <p>
+                  3. Then select <strong className="momi-gold">Add to Home Screen</strong>.
+                </p>
               </div>
-            ) : guideMode === 'android' ? (
-              <div className="text-xs momi-muted space-y-2.5 bg-black/30 p-3.5 rounded-xl border momi-border leading-relaxed">
-                <p>1. Open this app in <strong className="momi-text">Google Chrome</strong> or Android Browser.</p>
-                <p>2. Tap the <strong className="momi-text">three-dot menu (⋮)</strong> at the top right.</p>
-                <p>3. Tap <strong className="momi-gold">Install app</strong> or <strong className="momi-gold">Add to Home screen</strong>.</p>
+            ) : isSafariIOS ? (
+              <div className="text-xs momi-muted space-y-2.5 momi-surface-elevated p-3.5 rounded-xl border momi-border leading-relaxed">
+                <p>
+                  1. Tap the <strong className="momi-text">Share</strong> icon in your Safari
+                  toolbar.
+                </p>
+                <p>
+                  2. Scroll down and select{' '}
+                  <strong className="momi-gold">Add to Home Screen</strong>.
+                </p>
+                <p>
+                  3. Tap <strong className="momi-text">Add</strong> in the top right corner.
+                </p>
+              </div>
+            ) : isIOS ? (
+              <div className="text-xs momi-muted space-y-2.5 momi-surface-elevated p-3.5 rounded-xl border momi-border leading-relaxed">
+                <p>
+                  1. Tap the <strong className="momi-text">Share</strong> icon or open this page in{' '}
+                  <strong className="momi-text">Safari</strong>.
+                </p>
+                <p>
+                  2. Select <strong className="momi-gold">Add to Home Screen</strong>.
+                </p>
+                <p>
+                  3. Tap <strong className="momi-text">Add</strong> to install MomiCore.
+                </p>
+              </div>
+            ) : isAndroid ? (
+              <div className="text-xs momi-muted space-y-2.5 momi-surface-elevated p-3.5 rounded-xl border momi-border leading-relaxed">
+                <p>
+                  1. Open this app in <strong className="momi-text">Google Chrome</strong> or
+                  Android Browser.
+                </p>
+                <p>
+                  2. Tap the <strong className="momi-text">three-dot menu (⋮)</strong> at the top
+                  right.
+                </p>
+                <p>
+                  3. Tap <strong className="momi-gold">Install app</strong> or{' '}
+                  <strong className="momi-gold">Add to Home screen</strong>.
+                </p>
               </div>
             ) : (
-              <div className="text-xs momi-muted space-y-2.5 bg-black/30 p-3.5 rounded-xl border momi-border leading-relaxed">
-                <p>1. Click the <strong className="momi-text">Install icon</strong> (⊕ or monitor icon) in your browser address bar.</p>
-                <p>2. Or open this page on your mobile phone browser to add MomiCore to your home screen.</p>
+              <div className="text-xs momi-muted space-y-2.5 momi-surface-elevated p-3.5 rounded-xl border momi-border leading-relaxed">
+                <p>
+                  1. Click the <strong className="momi-text">Install icon</strong> (⊕ or monitor
+                  icon) in your browser address bar.
+                </p>
+                <p>
+                  2. Or open this page on your mobile browser to add MomiCore to your home screen.
+                </p>
               </div>
             )}
 
             <button
+              type="button"
               onClick={() => setShowInstallGuide(false)}
               className="w-full min-h-[44px] py-3 momi-btn-primary text-xs font-semibold rounded-xl"
             >

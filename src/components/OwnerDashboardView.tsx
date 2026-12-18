@@ -128,11 +128,12 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   onLogout,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'upload' | 'users' | 'directory' | 'submissions' | 'waitlist' | 'countdown' | 'visitors' | 'analytics'
+    'upload' | 'users' | 'showcase' | 'directory' | 'submissions' | 'waitlist' | 'countdown' | 'visitors' | 'analytics'
   >('users');
 
   const [platformUsers, setPlatformUsers] = useState<ManagedUserItem[]>([]);
   const [showcaseEntries, setShowcaseEntries] = useState<ShowcaseEntryItem[]>([]);
+  const [showcaseProfiles, setShowcaseProfiles] = useState<ManagedUserItem[]>([]);
   const [directoryEntries, setDirectoryEntries] = useState<CreatorDirectoryItem[]>([]);
   const [waitlist, setWaitlist] = useState<WaitlistRow[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRow[]>([]);
@@ -184,6 +185,20 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
+
+  // Optional Owner-only Showcase Profile form (empty by default)
+  const [editingShowcaseId, setEditingShowcaseId] = useState<string | null>(null);
+  const [scName, setScName] = useState('');
+  const [scHandle, setScHandle] = useState('');
+  const [scCategory, setScCategory] = useState('Showcase');
+  const [scRole, setScRole] = useState('Showcase Creator');
+  const [scBio, setScBio] = useState('');
+  const [scAvatar, setScAvatar] = useState('');
+  const [scCover, setScCover] = useState('');
+  const [scVerified, setScVerified] = useState(true);
+  const [scSaving, setScSaving] = useState(false);
+  const [scUploadingAvatar, setScUploadingAvatar] = useState(false);
+  const [scUploadingCover, setScUploadingCover] = useState(false);
 
   // Owner-only: Add / Edit Verify & Monetized Directory
   const [editingDirId, setEditingDirId] = useState<string | null>(null);
@@ -242,6 +257,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     try {
       const [
         usersRes,
+        scProfilesRes,
         scRes,
         dirRes,
         wlRes,
@@ -253,6 +269,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         sbVibesRes,
       ] = await Promise.all([
         ownerFetch('/api/owner/users'),
+        fetch('/api/landing/showcase-users'),
         fetch('/api/landing/showcase'),
         ownerFetch('/api/landing/creator-directory'),
         ownerFetch('/api/landing/waitlist'),
@@ -279,6 +296,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       ]);
 
       const usersPayload = usersRes.ok ? await parseJsonSafe(usersRes) : { users: [] };
+      const scProfilesData = scProfilesRes.ok ? await parseJsonSafe(scProfilesRes) : [];
       const scData = scRes.ok ? await parseJsonSafe(scRes) : [];
 
       if (!usersRes.ok || !dirRes.ok || !wlRes.ok || !subRes.ok) {
@@ -428,6 +446,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         setSelectedCreatorId('');
       }
       setShowcaseEntries(scList);
+      setShowcaseProfiles(Array.isArray(scProfilesData) ? scProfilesData : []);
       setDirectoryEntries(Array.isArray(dirData) ? dirData : []);
       setWaitlist(Array.isArray(wlData) ? wlData : []);
       setSubmissions(Array.isArray(subData) ? subData : []);
@@ -827,6 +846,112 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       notify('success', 'User, Studio, and posts removed.');
     } catch (err: any) {
       notify('error', err?.message || 'Could not remove user.');
+    }
+  };
+
+  // ---------------- OPTIONAL OWNER-ONLY SHOWCASE PROFILES ----------------
+  const resetShowcaseForm = () => {
+    setEditingShowcaseId(null);
+    setScName('');
+    setScHandle('');
+    setScCategory('Showcase');
+    setScRole('Showcase Creator');
+    setScBio('');
+    setScAvatar('');
+    setScCover('');
+    setScVerified(true);
+  };
+
+  const startEditShowcaseProfile = (p: ManagedUserItem) => {
+    setEditingShowcaseId(p.id);
+    setScName(p.name || '');
+    setScHandle(p.username || '');
+    setScCategory(p.category || 'Showcase');
+    setScRole(p.role || 'Showcase Creator');
+    setScBio(p.bio || '');
+    setScAvatar(p.avatar || '');
+    setScCover(p.defaultCover || p.coverUrl || '');
+    setScVerified(Boolean(p.isVerified));
+    setActiveTab('showcase');
+  };
+
+  const handleSaveShowcaseProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scName.trim()) {
+      notify('error', 'Showcase profile name is required.');
+      return;
+    }
+    setScSaving(true);
+    try {
+      if (editingShowcaseId) {
+        const res = await ownerFetch(`/api/landing/showcase-users/${encodeURIComponent(editingShowcaseId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: scName.trim(),
+            username: scHandle.trim() || undefined,
+            category: scCategory.trim() || 'Showcase',
+            role: scRole.trim() || 'Showcase Creator',
+            bio: scBio.trim(),
+            avatar: scAvatar.trim() || undefined,
+            defaultCover: scCover.trim() || undefined,
+            isVerified: scVerified,
+          }),
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok) throw new Error(data?.error || 'Could not update showcase profile.');
+        setShowcaseProfiles(prev => prev.map(p => (p.id === editingShowcaseId ? data : p)));
+        resetShowcaseForm();
+        broadcastSync();
+        notify('success', `Updated showcase profile "${data.name}".`);
+      } else {
+        const res = await ownerFetch('/api/landing/showcase-users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: scName.trim(),
+            username: scHandle.trim() || undefined,
+            category: scCategory.trim() || 'Showcase',
+            role: scRole.trim() || 'Showcase Creator',
+            bio: scBio.trim(),
+            avatar: scAvatar.trim() || undefined,
+            defaultCover: scCover.trim() || undefined,
+            isVerified: scVerified,
+            isMonetized: false,
+            syncToDirectory: false,
+          }),
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok) throw new Error(data?.error || 'Could not create showcase profile.');
+        const created = data?.user || data;
+        if (created?.id) {
+          setShowcaseProfiles(prev => [created, ...prev]);
+        }
+        resetShowcaseForm();
+        broadcastSync();
+        notify('success', `Created showcase profile "${created?.name || scName.trim()}".`);
+      }
+    } catch (err: any) {
+      notify('error', err?.message || 'Failed to save showcase profile.');
+    } finally {
+      setScSaving(false);
+    }
+  };
+
+  const handleDeleteShowcaseProfile = async (id: string) => {
+    try {
+      const res = await ownerFetch(`/api/landing/showcase-users/${encodeURIComponent(id)}?cascadePosts=true`, {
+        method: 'DELETE',
+      });
+      const data = await parseJsonSafe(res);
+      if (!res.ok) throw new Error(data?.error || 'Could not delete showcase profile.');
+      setShowcaseProfiles(prev => prev.filter(p => p.id !== id));
+      setShowcaseEntries(prev => prev.filter(e => e.creatorId !== id));
+      if (editingShowcaseId === id) resetShowcaseForm();
+      broadcastSync();
+      notify('success', 'Showcase profile removed.');
+    } catch (err: any) {
+      notify('error', err?.message || 'Could not remove showcase profile.');
     }
   };
 
@@ -1370,6 +1495,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-white/10">
           {[
             { id: 'users', label: `Users (${platformUsers.length})`, icon: UserPlus },
+            { id: 'showcase', label: `Showcase Profiles (${showcaseProfiles.length})`, icon: Sparkles },
             { id: 'upload', label: `Posts (${showcaseEntries.length})`, icon: UploadCloud },
             { id: 'analytics', label: 'Creator Analytics', icon: BarChart3 },
             { id: 'directory', label: `Verify & Monetized (${directoryEntries.length})`, icon: ShieldCheck },
@@ -2584,6 +2710,228 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
             {activeTab === 'visitors' && (
               <div className="rounded-3xl border border-[#d99b52]/30 bg-black/30 p-5 sm:p-6">
                 <LiveVisitorsWidget variant="panel" />
+              </div>
+            )}
+
+            {/* TAB: OPTIONAL OWNER-ONLY SHOWCASE PROFILES */}
+            {activeTab === 'showcase' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <form
+                  onSubmit={handleSaveShowcaseProfile}
+                  className="lg:col-span-5 rounded-3xl border border-[#d99b52]/40 bg-[linear-gradient(155deg,rgba(56,11,26,0.9),rgba(7,37,29,0.9))] p-6 space-y-4 h-fit"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1">
+                      <h2 className="font-display text-lg font-bold text-[#f7e7c4] flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-[#e5c158]" />
+                        <span>{editingShowcaseId ? 'Edit Showcase Profile' : 'Create Showcase Profile'}</span>
+                      </h2>
+                      <p className="text-xs text-[#cbbba2]">
+                        Optional and visible only to you (Owner). No showcase accounts exist unless you create one here.
+                      </p>
+                    </div>
+                    {editingShowcaseId && (
+                      <button
+                        type="button"
+                        onClick={resetShowcaseForm}
+                        className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-[#f0cf7b]"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">Profile Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={scName}
+                        onChange={e => setScName(e.target.value)}
+                        placeholder="e.g. MomiCore Spotlight"
+                        className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">@Username</label>
+                      <input
+                        type="text"
+                        value={scHandle}
+                        onChange={e => setScHandle(e.target.value)}
+                        placeholder="optional_handle"
+                        className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">Category</label>
+                      <input
+                        type="text"
+                        value={scCategory}
+                        onChange={e => setScCategory(e.target.value)}
+                        placeholder="Showcase"
+                        className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">Label / Role</label>
+                      <input
+                        type="text"
+                        value={scRole}
+                        onChange={e => setScRole(e.target.value)}
+                        placeholder="Showcase Creator"
+                        className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#dfd2bc] mb-1">Bio</label>
+                    <textarea
+                      rows={2}
+                      value={scBio}
+                      onChange={e => setScBio(e.target.value)}
+                      placeholder="Optional short description..."
+                      className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158] resize-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#dfd2bc]">Avatar (optional)</label>
+                    <div className="flex items-center gap-2">
+                      {scAvatar && (
+                        <img
+                          src={sanitizeMediaSrc(scAvatar, MC_LOGO_SRC)}
+                          alt="Avatar preview"
+                          className="w-9 h-9 rounded-full object-cover border border-[#e5c158]/60 shrink-0"
+                        />
+                      )}
+                      <label className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-800/75 hover:bg-emerald-700 border border-emerald-400/40 text-xs font-semibold text-white cursor-pointer flex items-center gap-1.5 shrink-0">
+                        {scUploadingAvatar ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={e => void handleImageFileChange(e, setScAvatar, setScUploadingAvatar)}
+                          className="hidden"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={scAvatar}
+                        onChange={e => setScAvatar(e.target.value)}
+                        placeholder="Image URL (optional)"
+                        className="flex-1 rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#dfd2bc]">Cover Image (optional)</label>
+                    <div className="flex items-center gap-2">
+                      <label className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-800/75 hover:bg-emerald-700 border border-emerald-400/40 text-xs font-semibold text-white cursor-pointer flex items-center gap-1.5 shrink-0">
+                        {scUploadingCover ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={e => void handleImageFileChange(e, setScCover, setScUploadingCover)}
+                          className="hidden"
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        value={scCover}
+                        onChange={e => setScCover(e.target.value)}
+                        placeholder="Cover URL (optional)"
+                        className="flex-1 rounded-xl bg-black/40 border border-[#d99b52]/35 px-3 py-2 text-xs text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 text-xs text-[#dfd2bc] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={scVerified}
+                      onChange={e => setScVerified(e.target.checked)}
+                      className="accent-emerald-500"
+                    />
+                    <span>Show Verified badge</span>
+                  </label>
+
+                  <button
+                    type="submit"
+                    disabled={scSaving || scUploadingAvatar || scUploadingCover}
+                    className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] hover:brightness-110 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
+                  >
+                    {scSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                    <span>{editingShowcaseId ? 'Save Showcase Profile' : 'Create Showcase Profile'}</span>
+                  </button>
+                </form>
+
+                <div className="lg:col-span-7 rounded-3xl border border-[#d99b52]/30 bg-black/30 p-5 sm:p-6 space-y-4">
+                  <div>
+                    <h3 className="font-display text-base font-bold text-[#f7e7c4]">
+                      Optional Showcase Profiles ({showcaseProfiles.length})
+                    </h3>
+                    <p className="text-xs text-[#cbbba2]">
+                      All built-in showcase accounts have been removed. Only profiles you choose to create here will appear.
+                    </p>
+                  </div>
+
+                  {showcaseProfiles.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-[#d99b52]/30 bg-black/25 p-8 text-center text-xs text-[#cbbba2]">
+                      No showcase profiles created. Leave this empty to show only real users and Studios.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {showcaseProfiles.map(p => (
+                        <div
+                          key={p.id}
+                          className="rounded-2xl border border-[#d89756]/30 bg-black/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <StudioAvatar
+                              src={sanitizeMediaSrc(p.avatar, '')}
+                              name={p.name}
+                              alt={p.name}
+                              className="w-11 h-11 rounded-full border border-[#d99b52]/55 shrink-0"
+                              textClassName="text-sm"
+                            />
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-sm text-[#f7e7c4] truncate">{p.name}</span>
+                                <span className="text-[11px] text-[#cbbba2] font-mono-tabular">@{p.username}</span>
+                              </div>
+                              <p className="text-[11px] text-[#a89b87] truncate">
+                                {p.category || 'Showcase'}{p.bio ? ` · ${p.bio}` : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => startEditShowcaseProfile(p)}
+                              className="min-h-[32px] px-3 py-1 rounded-full mc-btn-raised text-[#f0cf7b] text-[11px] font-semibold"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteShowcaseProfile(p.id)}
+                              className="min-h-[32px] px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/45 text-rose-200 text-[11px] font-bold"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 

@@ -1565,10 +1565,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const handleOpenComments = async (item: ShortItem) => {
     setCommentItem(item);
     setCommentDraft('');
-    const seed = [
-      { id: 'sc-1', author: 'studio.travels', text: 'Vertical 9:16 composition looks cinematic!' },
-      { id: 'sc-2', author: 'nova.studio', text: 'Clean colors and lighting.' },
-    ];
+    const seed: Array<{ id: string; author: string; text: string }> = [];
     setCommentList([]);
     const persisted = await fetchTargetComments(`post:${item.id}`, seed);
     setCommentList(persisted);

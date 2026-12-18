@@ -80,188 +80,11 @@ interface ExploreStudiosViewProps {
 
 const STUDIO_CATEGORIES = ['All', 'Cinema', 'Travel', 'Fashion', 'Culinary', 'Music', 'Learning'];
 
-const FEATURED_STUDIOS: ExploreStudioItem[] = [
-  {
-    id: 'dir-aria',
-    name: 'Aria Lens',
-    username: 'aria.lens',
-    avatar: '/media/posters/poster_travel_expedition.jpg',
-    coverUrl: '/media/posters/poster_travel_expedition.jpg',
-    category: 'Travel',
-    baseAudienceCount: 142000,
-    bio: 'Mediterranean coastal cinematography & landscape Vibes.',
-    isVerified: true,
-    videoUploadsCount: 8,
-  },
-  {
-    id: 'dir-kai',
-    name: 'Kai Creates',
-    username: 'kai.creates',
-    avatar: '/media/posters/poster_cinema_horizon.jpg',
-    coverUrl: '/media/posters/poster_cinema_horizon.jpg',
-    category: 'Cinema',
-    baseAudienceCount: 185000,
-    bio: 'Anamorphic short films and behind-the-lens craft from Kyoto.',
-    isVerified: true,
-    videoUploadsCount: 12,
-  },
-  {
-    id: 'dir-mia',
-    name: 'Mia Films',
-    username: 'mia.films',
-    avatar: '/media/posters/poster_fashion_atelier.jpg',
-    coverUrl: '/media/posters/poster_fashion_atelier.jpg',
-    category: 'Fashion',
-    baseAudienceCount: 128000,
-    bio: 'Atelier lookbooks, editorial reels, and studio design.',
-    isVerified: true,
-    videoUploadsCount: 7,
-  },
-  {
-    id: 'dir-leo',
-    name: 'Leo Travels',
-    username: 'leo.travels',
-    avatar: '/media/posters/poster_drama_courtyard.jpg',
-    coverUrl: '/media/posters/poster_drama_courtyard.jpg',
-    category: 'Travel',
-    baseAudienceCount: 96000,
-    bio: 'Slow-travel expeditions across alpine passes & historic towns.',
-    isVerified: true,
-    videoUploadsCount: 6,
-  },
-  {
-    id: 'dir-nova',
-    name: 'Nova Studio',
-    username: 'nova.studio',
-    avatar: '/media/posters/poster_music_nocturne.jpg',
-    coverUrl: '/media/posters/poster_music_nocturne.jpg',
-    category: 'Music',
-    baseAudienceCount: 210000,
-    bio: 'Nocturnal studio sessions, acoustic scores, and sound design.',
-    isVerified: true,
-    videoUploadsCount: 9,
-  },
-  {
-    id: 'dir-academy',
-    name: 'Amina Academy',
-    username: 'amina.studio',
-    avatar: '/media/posters/poster_academy_studio.jpg',
-    coverUrl: '/media/posters/poster_academy_studio.jpg',
-    category: 'Learning',
-    baseAudienceCount: 64000,
-    bio: 'Creator workshops on color grading, editing & filmmaking.',
-    isVerified: true,
-    videoUploadsCount: 5,
-  },
-];
+const FEATURED_STUDIOS: ExploreStudioItem[] = [];
 
-const CURATED_DISCOVERY_SHORTS: ExploreMediaItem[] = [
-  {
-    id: 'ex-short-1',
-    isDbPost: false,
-    format: 'short',
-    studioId: 'dir-mia',
-    studioName: 'Mia Films',
-    username: 'mia.films',
-    avatar: '/media/posters/poster_fashion_atelier.jpg',
-    isVerified: true,
-    category: 'Fashion',
-    mediaType: 'video',
-    mediaUrl: '/media/video/intro_kinetic_creator_5s.mp4',
-    thumbnailUrl: '/media/posters/poster_fashion_atelier.jpg',
-    caption: 'Atelier morning routine & bronze lighting',
-    durationSeconds: 18,
-    likesCount: 2450,
-  },
-  {
-    id: 'ex-short-2',
-    isDbPost: false,
-    format: 'short',
-    studioId: 'dir-kai',
-    studioName: 'Kai Creates',
-    username: 'kai.creates',
-    avatar: '/media/posters/poster_cinema_horizon.jpg',
-    isVerified: true,
-    category: 'Culinary',
-    mediaType: 'video',
-    mediaUrl: '/media/video/amber_spectrum_motion.mp4',
-    thumbnailUrl: '/media/posters/poster_culinary_alchemy.jpg',
-    caption: '60-sec Chef Signature Plating',
-    durationSeconds: 45,
-    likesCount: 8920,
-  },
-  {
-    id: 'ex-short-3',
-    isDbPost: false,
-    format: 'short',
-    studioId: 'dir-leo',
-    studioName: 'Leo Travels',
-    username: 'leo.travels',
-    avatar: '/media/posters/poster_drama_courtyard.jpg',
-    isVerified: true,
-    category: 'Travel',
-    mediaType: 'video',
-    mediaUrl: '/media/video/golden_horizon_broll.mp4',
-    thumbnailUrl: '/media/posters/poster_travel_expedition.jpg',
-    caption: 'Japan Alps Ridge Sunrise 9:16',
-    durationSeconds: 29,
-    likesCount: 11400,
-  },
-  {
-    id: 'ex-short-4',
-    isDbPost: false,
-    format: 'short',
-    studioId: 'dir-nova',
-    studioName: 'Nova Studio',
-    username: 'nova.studio',
-    avatar: '/media/posters/poster_music_nocturne.jpg',
-    isVerified: true,
-    category: 'Music',
-    mediaType: 'video',
-    mediaUrl: '/media/video/crimson_ember_waves.mp4',
-    thumbnailUrl: '/media/posters/poster_music_nocturne.jpg',
-    caption: 'Live Midnight Acoustic Session',
-    durationSeconds: 38,
-    likesCount: 3560,
-  },
-];
+const CURATED_DISCOVERY_SHORTS: ExploreMediaItem[] = [];
 
-const CURATED_DISCOVERY_VIDEOS: ExploreMediaItem[] = [
-  {
-    id: 'ex-vid-1',
-    isDbPost: false,
-    format: 'landscape',
-    studioId: 'dir-aria',
-    studioName: 'Aria Lens',
-    username: 'aria.lens',
-    avatar: '/media/posters/poster_travel_expedition.jpg',
-    isVerified: true,
-    category: 'Travel',
-    mediaType: 'video',
-    mediaUrl: '/media/video/golden_horizon_broll.mp4',
-    thumbnailUrl: '/media/posters/poster_travel_expedition.jpg',
-    caption: 'Golden hour in Santorini — Full 16:9 Cinema Feature',
-    durationSeconds: 142,
-    likesCount: 12400,
-  },
-  {
-    id: 'ex-vid-2',
-    isDbPost: false,
-    format: 'landscape',
-    studioId: 'dir-kai',
-    studioName: 'Kai Creates',
-    username: 'kai.creates',
-    avatar: '/media/posters/poster_cinema_horizon.jpg',
-    isVerified: true,
-    category: 'Cinema',
-    mediaType: 'video',
-    mediaUrl: '/media/video/atelier_editorial_reel.mp4',
-    thumbnailUrl: '/media/posters/poster_cinema_horizon.jpg',
-    caption: 'New short film shot in Kyoto — Anamorphic 16:9 Cut',
-    durationSeconds: 198,
-    likesCount: 9840,
-  },
-];
+const CURATED_DISCOVERY_VIDEOS: ExploreMediaItem[] = [];
 
 function formatCompactCount(num: number): string {
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
@@ -465,14 +288,46 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
             };
           });
 
-        setStudios([
-          ...dbStudios,
-          ...FEATURED_STUDIOS.filter(f => !dbStudios.some(d => d.username === f.username)),
-        ]);
-        setShortsDiscovery([...dbShorts, ...CURATED_DISCOVERY_SHORTS]);
-        setVideosDiscovery([...dbVideos, ...CURATED_DISCOVERY_VIDEOS]);
+        let ownerShowcaseStudios: ExploreStudioItem[] = [];
+        try {
+          const scRes = await fetch('/api/landing/showcase-users');
+          if (scRes.ok) {
+            const scRows = await scRes.json();
+            if (Array.isArray(scRows)) {
+              ownerShowcaseStudios = scRows
+                .filter((u: any) => u?.id && u?.username && !u?.isBanned)
+                .map((u: any) => ({
+                  id: String(u.id),
+                  name: String(u.name || u.username),
+                  username: String(u.username),
+                  avatar: sanitizeMediaSrc(u.avatar, ''),
+                  coverUrl: sanitizeMediaSrc(u.defaultCover, ''),
+                  category: String(u.category || 'Showcase'),
+                  baseAudienceCount: 0,
+                  bio: String(u.bio || ''),
+                  isVerified: Boolean(u.isVerified),
+                  videoUploadsCount: 0,
+                }));
+            }
+          }
+        } catch {
+          ownerShowcaseStudios = [];
+        }
+
+        const mergedStudios = [...dbStudios];
+        for (const sc of ownerShowcaseStudios) {
+          if (!mergedStudios.some(d => d.username.toLowerCase() === sc.username.toLowerCase())) {
+            mergedStudios.push(sc);
+          }
+        }
+
+        setStudios(mergedStudios);
+        setShortsDiscovery(dbShorts);
+        setVideosDiscovery(dbVideos);
       } catch {
-        // Keep curated fallback discovery feed
+        setStudios([]);
+        setShortsDiscovery([]);
+        setVideosDiscovery([]);
       }
     })();
 

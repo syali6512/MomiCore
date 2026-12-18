@@ -51,18 +51,131 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: [
+          'favicon.ico',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
         workbox: {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/version.json', '**/sw.js', '**/workbox-*.js', '**/media/**'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /^\/shorts-media\//, /\/version\.json/],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/ws\//,
+            /^\/auth\//,
+            /^\/rest\//,
+            /^\/storage\//,
+            /^\/shorts-media\//,
+            /\/version\.json/,
+          ],
           runtimeCaching: [
             {
               urlPattern: /\/version\.json.*/i,
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+              handler: 'NetworkOnly',
+            },
+            {
+              // Never intercept Supabase Auth, Realtime, or resumable chunked uploads
+              urlPattern: ({ url, request }) =>
+                request.method !== 'GET' ||
+                url.pathname.startsWith('/auth/v1/') ||
+                url.pathname.startsWith('/storage/v1/upload/') ||
+                url.pathname.startsWith('/realtime/'),
+              handler: 'NetworkOnly',
+            },
+            {
+              // Never cache large video/audio streams so mobile storage stays light & range requests work
+              urlPattern: ({ url, request }) =>
+                request.destination === 'video' ||
+                request.destination === 'audio' ||
+                /\.(?:mp4|webm|mov|m3u8|ts|mp3|wav|ogg|m4a)(?:\?.*)?$/i.test(url.pathname) ||
+                /\/stream(?:\?.*)?$/i.test(url.pathname),
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'momicore-google-fonts-css',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'momicore-google-fonts-files',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              // Fast mobile fallback for read-only Supabase REST feed queries
+              urlPattern: ({ url, request }) =>
+                request.method === 'GET' &&
+                url.hostname.endsWith('.supabase.co') &&
+                url.pathname.startsWith('/rest/v1/'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'momicore-feed-api',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 40,
+                  maxAgeSeconds: 60 * 60 * 24,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              // Same-origin icons and local media posters
+              urlPattern: ({ url, request }) =>
+                request.method === 'GET' &&
+                url.origin === self.location.origin &&
+                /\.(?:png|jpg|jpeg|webp|svg|ico)$/i.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'momicore-static-images',
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              // External thumbnails & covers (Supabase public images, Kitsu anime posters, Audius covers)
+              urlPattern: ({ url, request }) =>
+                request.method === 'GET' &&
+                request.destination === 'image' &&
+                (url.hostname.endsWith('.supabase.co') ||
+                  url.hostname.includes('kitsu.io') ||
+                  url.hostname.includes('audius.co') ||
+                  url.hostname.includes('audius')),
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'momicore-media-thumbs',
+                expiration: {
+                  maxEntries: 120,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
             },
           ],
           ...(monetagSwUrl ? { importScripts: [monetagSwUrl] } : {}),
@@ -71,10 +184,12 @@ export default defineConfig(({ mode }) => {
           id: '/',
           name: 'MomiCore',
           short_name: 'MomiCore',
-          description: 'MomiCore — Create · Broadcast · Connect. Studios, 9:16 Shorts & Landscape films.',
+          description: 'MomiCore — Create · Broadcast · Connect. Studios, 9:16 Shorts & Long Videos.',
           theme_color: '#4b091a',
-          background_color: '#000000',
+          background_color: '#1b040a',
           display: 'standalone',
+          orientation: 'portrait',
+          categories: ['entertainment', 'social', 'video'],
           start_url: '/',
           scope: '/',
           icons: [
@@ -88,7 +203,13 @@ export default defineConfig(({ mode }) => {
               src: '/pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
-              purpose: 'any maskable',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
             },
           ],
         },

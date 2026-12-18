@@ -1281,8 +1281,8 @@ async function startServer(): Promise<void> {
       .replace(/_+/g, '_')
       .replace(/^_|_$/g, '')
       .slice(0, 40) || `creator_${Date.now().toString(36)}`;
-    const avatar = sanitizeSafeMediaUrl(req.body?.avatar, DEFAULT_AVATAR_URL);
-    const defaultCover = sanitizeSafeMediaUrl(req.body?.defaultCover, '/media/posters/poster_cinema_horizon.jpg');
+    const avatar = sanitizeSafeMediaUrl(req.body?.avatar, '');
+    const defaultCover = sanitizeSafeMediaUrl(req.body?.defaultCover, '');
     const isVerified = typeof req.body?.isVerified === 'boolean' ? req.body.isVerified : true;
     const isMonetized = typeof req.body?.isMonetized === 'boolean' ? req.body.isMonetized : true;
 

@@ -97,61 +97,9 @@ interface StudioProfileViewProps {
 
 const CURATED_COVER_URL = '/media/posters/poster_cinema_horizon.jpg';
 
-const CURATED_STUDIO_VIDEOS: StudioPostTile[] = [
-  {
-    id: 'sv-1',
-    mediaType: 'video',
-    mediaUrl: '/media/video/golden_horizon_broll.mp4',
-    thumbnailUrl: '/media/posters/poster_travel_expedition.jpg',
-    caption: 'Santorini Golden Hour — Momi_Official Premiere Cut',
-    category: 'Landscape · Travel',
-    durationSeconds: 142,
-    likesCount: 6420,
-  },
-  {
-    id: 'sv-2',
-    mediaType: 'video',
-    mediaUrl: '/media/video/atelier_editorial_reel.mp4',
-    thumbnailUrl: '/media/posters/poster_cinema_horizon.jpg',
-    caption: 'Kyoto Studio Lookbook — Anamorphic 16:9',
-    category: 'Landscape · Cinema',
-    durationSeconds: 198,
-    likesCount: 5980,
-  },
-];
+const CURATED_STUDIO_VIDEOS: StudioPostTile[] = [];
 
-const CURATED_STUDIO_SHORTS: StudioPostTile[] = [
-  {
-    id: 'ss-1',
-    mediaType: 'video',
-    mediaUrl: '/media/video/intro_kinetic_creator_5s.mp4',
-    thumbnailUrl: '/media/posters/poster_academy_studio.jpg',
-    caption: 'Behind the Lens in 15s',
-    category: 'Shorts · Studio',
-    durationSeconds: 15,
-    likesCount: 4120,
-  },
-  {
-    id: 'ss-2',
-    mediaType: 'video',
-    mediaUrl: '/media/video/amber_spectrum_motion.mp4',
-    thumbnailUrl: '/media/posters/poster_culinary_alchemy.jpg',
-    caption: 'Copper & Emerald Lighting Setup',
-    category: 'Shorts · Studio',
-    durationSeconds: 22,
-    likesCount: 3840,
-  },
-  {
-    id: 'ss-3',
-    mediaType: 'video',
-    mediaUrl: '/media/video/crimson_ember_waves.mp4',
-    thumbnailUrl: '/media/posters/poster_music_nocturne.jpg',
-    caption: 'Midnight Studio Acoustic Session',
-    category: 'Shorts · Music',
-    durationSeconds: 28,
-    likesCount: 2910,
-  },
-];
+const CURATED_STUDIO_SHORTS: StudioPostTile[] = [];
 
 const STUDIO_PLAYLISTS: StudioPlaylist[] = [
   {
@@ -165,15 +113,15 @@ const STUDIO_PLAYLISTS: StudioPlaylist[] = [
   {
     id: 'pl-reels',
     title: 'Vertical 9:16 Highlights',
-    countLabel: '12 Shorts',
+    countLabel: 'Shorts',
     coverUrl: '/media/posters/poster_fashion_atelier.jpg',
-    subtitle: 'Curated Studio Reels & Visual Dispatches',
+    subtitle: 'Studio Reels & Visual Dispatches',
     target: 'shorts',
   },
   {
     id: 'pl-sound',
     title: 'Nocturne Sessions',
-    countLabel: '8 Tracks',
+    countLabel: 'Videos',
     coverUrl: '/media/posters/poster_music_nocturne.jpg',
     subtitle: 'Original Studio Audio & Live Cuts',
     target: 'videos',
@@ -189,48 +137,7 @@ interface StudioAudienceMember {
   isVerified: boolean;
 }
 
-const DEFAULT_STUDIO_AUDIENCE: StudioAudienceMember[] = [
-  {
-    id: 'aud-aria',
-    name: 'Aria Lens',
-    username: 'aria.lens',
-    avatar: '/media/posters/poster_travel_expedition.jpg',
-    role: 'Pioneer Creator',
-    isVerified: true,
-  },
-  {
-    id: 'aud-kai',
-    name: 'Kai Creates',
-    username: 'kai.creates',
-    avatar: '/media/posters/poster_cinema_horizon.jpg',
-    role: 'Cinema Director',
-    isVerified: true,
-  },
-  {
-    id: 'aud-mia',
-    name: 'Mia Films',
-    username: 'mia.films',
-    avatar: '/media/posters/poster_fashion_atelier.jpg',
-    role: 'Atelier Studio',
-    isVerified: true,
-  },
-  {
-    id: 'aud-leo',
-    name: 'Leo Travels',
-    username: 'leo.travels',
-    avatar: '/media/posters/poster_drama_courtyard.jpg',
-    role: 'Expedition Studio',
-    isVerified: true,
-  },
-  {
-    id: 'aud-nova',
-    name: 'Nova Studio',
-    username: 'nova.studio',
-    avatar: '/media/posters/poster_music_nocturne.jpg',
-    role: 'Audio Producer',
-    isVerified: true,
-  },
-];
+const DEFAULT_STUDIO_AUDIENCE: StudioAudienceMember[] = [];
 
 const STUDIO_EVENTS: StudioEventItem[] = [
   {
@@ -416,7 +323,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
 
       const resolvedUid = targetUserId;
       if (viewedStudio && !resolvedUid) {
-        // Curated sample Studio (aria.lens, kai.creates, etc.) — query by author_username if any
+        // External Studio without a Supabase userId (e.g. optional owner-created showcase profile) — query by author_username if any
         const { data } = await supabase
           .from('posts')
           .select('id, media_type, media_url, thumbnail_url, caption, category, duration_seconds, likes_count')
@@ -599,39 +506,17 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
       }) === 'community'
   );
 
-  const isCuratedSampleStudio =
-    !currentUser && !isViewingExternalStudio
-      ? true
-      : Boolean(
-          isViewingExternalStudio &&
-            resolvedStudio &&
-            !resolvedStudio.userId &&
-            ['aria.lens', 'kai.creates', 'mia.films', 'leo.travels', 'nova.studio', 'amina.studio', 'momi_official'].includes(
-              resolvedStudio.username.toLowerCase()
-            )
-        );
-
-  const videosList =
-    userVideos.length > 0
-      ? userVideos
-      : isCuratedSampleStudio
-      ? CURATED_STUDIO_VIDEOS
-      : [];
-  const shortsList =
-    userShorts.length > 0
-      ? userShorts
-      : isCuratedSampleStudio
-      ? CURATED_STUDIO_SHORTS
-      : [];
+  const videosList = userVideos;
+  const shortsList = userShorts;
 
   const videoUploadsCount = posts.filter(p => p.mediaType === 'video').length;
   const pioneerTarget = 5;
   const pioneerProgress = Math.min(pioneerTarget, videoUploadsCount);
   const hasEarnedVerifiedBadge = isViewingExternalStudio
-    ? Boolean(resolvedStudio?.isVerified || pioneerProgress >= pioneerTarget || isCuratedSampleStudio)
+    ? Boolean(resolvedStudio?.isVerified || pioneerProgress >= pioneerTarget)
     : currentUser
     ? pioneerProgress >= pioneerTarget || isOwner || Boolean(currentUser.isVerified)
-    : true;
+    : false;
 
   const studioKey = isViewingExternalStudio && resolvedStudio
     ? resolvedStudio.id
@@ -641,18 +526,14 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     : currentUser?.id;
   const isFollowingStudio = Boolean(followedMap[studioKey]);
   const dbAudienceCount = followCounts[studioKey] || 0;
-  const baseAudienceCount = isCuratedSampleStudio ? 1200 : 0;
-  const totalAudienceNumber =
-    baseAudienceCount + dbAudienceCount + (isFollowingStudio && dbAudienceCount === 0 ? 1 : 0);
+  const totalAudienceNumber = dbAudienceCount + (isFollowingStudio && dbAudienceCount === 0 ? 1 : 0);
   const audienceCountLabel =
     totalAudienceNumber >= 1000
       ? `${(totalAudienceNumber / 1000).toFixed(1).replace(/\.0$/, '')}K`
       : String(totalAudienceNumber);
 
   const totalLikesNumber =
-    (isCuratedSampleStudio ? 14800 : 0) +
-    posts.reduce((acc, item) => acc + item.likesCount, 0) +
-    (studioLiked ? 1 : 0);
+    posts.reduce((acc, item) => acc + item.likesCount, 0) + (studioLiked ? 1 : 0);
   const totalLikesLabel =
     totalLikesNumber >= 1000
       ? `${(totalLikesNumber / 1000).toFixed(1).replace(/\.0$/, '')}K`
@@ -1382,7 +1263,11 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2.5 pr-0.5">
-              {DEFAULT_STUDIO_AUDIENCE.map(member => {
+              {DEFAULT_STUDIO_AUDIENCE.length === 0 ? (
+                <div className="momi-surface rounded-2xl p-6 text-center text-xs momi-muted">
+                  No Audience members to list yet.
+                </div>
+              ) : DEFAULT_STUDIO_AUDIENCE.map(member => {
                 const isFollowing = Boolean(followedMap[member.id]);
                 return (
                   <div

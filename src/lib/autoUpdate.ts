@@ -38,11 +38,25 @@ function markReloadedForBuild(buildId: string): void {
   }
 }
 
-async function clearStaleAppCaches(): Promise<void> {
+const PRESERVED_RUNTIME_CACHE_PREFIXES = [
+  'momicore-google-fonts-',
+  'momicore-static-images',
+  'momicore-media-thumbs',
+  'momicore-feed-api',
+];
+
+async function clearStaleAppCaches(preserveRuntimeCaches = true): Promise<void> {
   if (typeof window === 'undefined' || !('caches' in window)) return;
   try {
     const cacheNames = await window.caches.keys();
-    await Promise.all(cacheNames.map(name => window.caches.delete(name)));
+    await Promise.all(
+      cacheNames
+        .filter(name => {
+          if (!preserveRuntimeCaches) return true;
+          return !PRESERVED_RUNTIME_CACHE_PREFIXES.some(prefix => name.startsWith(prefix));
+        })
+        .map(name => window.caches.delete(name))
+    );
   } catch {
     // Ignore CacheStorage errors
   }
@@ -64,7 +78,7 @@ export async function applyAppUpdate(targetBuildId?: string): Promise<void> {
     markReloadedForBuild(targetBuildId);
   }
 
-  await clearStaleAppCaches();
+  await clearStaleAppCaches(true);
 
   if ('serviceWorker' in navigator) {
     try {
@@ -122,7 +136,7 @@ export async function forceCheckAndApplyUpdate(): Promise<{ updated: boolean; me
       if (reg) {
         await reg.update().catch(() => {});
         if (activateWaitingWorker(reg)) {
-          await clearStaleAppCaches();
+          await clearStaleAppCaches(false);
           window.location.reload();
           return { updated: true, message: 'Updating web app...' };
         }

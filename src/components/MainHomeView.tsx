@@ -23,11 +23,21 @@ import {
   fetchTrendingAudiusTracks,
 } from '../services/audiusApi';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
+import { VideoThumbnailPicker } from './VideoThumbnailPicker';
+import {
+  UploadQueueItem,
+  UploadQueueList,
+  createQueueItem,
+  revokeQueueItemUrls,
+} from './UploadQueueList';
 import {
   inspectMediaUpload,
   DetectedOrientation,
   detectUploadDestination,
   classifyPostRowKind,
+  captureVideoFrameBlob,
+  inferVideoContentType,
+  processCustomThumbnail,
 } from '../utils/mediaInspect';
 import {
   AlertCircle,
@@ -430,6 +440,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [detectedOrientation, setDetectedOrientation] = useState<DetectedOrientation | null>(null);
   const [detectedDims, setDetectedDims] = useState<{ w: number; h: number } | null>(null);
   const [detectedThumbBlob, setDetectedThumbBlob] = useState<Blob | null>(null);
+  const [autoThumbPreviewUrl, setAutoThumbPreviewUrl] = useState('');
+  const [customThumbBlob, setCustomThumbBlob] = useState<Blob | null>(null);
+  const [customThumbPreviewUrl, setCustomThumbPreviewUrl] = useState('');
   const [inspectingMedia, setInspectingMedia] = useState(false);
   const [caption, setCaption] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -438,9 +451,18 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [uploadError, setUploadError] = useState('');
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
 
+  // Sequential multi-file upload queue (used for main Upload modal; Vibes stays single-file)
+  const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
+  const [queueRunning, setQueueRunning] = useState(false);
+  const [queueSummaryLabel, setQueueSummaryLabel] = useState<string | null>(null);
+  const uploadQueueRef = useRef<UploadQueueItem[]>([]);
+  uploadQueueRef.current = uploadQueue;
+  const inspectingQueueRef = useRef(false);
+
   const logoTapCountRef = useRef(0);
   const logoTapTimerRef = useRef<number | null>(null);
   const lastHandledCreateNonceRef = useRef(0);
+  const uploadVideoRef = useRef<HTMLVideoElement | null>(null);
   const onOpenAuthRef = useRef(onOpenAuth);
   onOpenAuthRef.current = onOpenAuth;
   const visitorIdRef = useRef(getOrCreateVisitorId());
@@ -735,10 +757,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             mediaType: row.media_type === 'video' ? 'video' : 'image',
             mediaUrl: String(row.media_url || ''),
             thumbnailUrl: String(
-              row.thumbnail_url ||
-                (row.media_type === 'image'
-                  ? row.media_url
-                  : '/media/posters/poster_cinema_horizon.jpg')
+              row.thumbnail_url || (row.media_type === 'image' ? row.media_url : '')
             ),
             durationLabel: formatDurationLabel(dur),
             viewsLabel: formatCompactCount(Math.max(120, Number(row.likes_count || 0) * 14 + 340)),
@@ -833,6 +852,22 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       }
     };
   }, [previewUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (autoThumbPreviewUrl && autoThumbPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(autoThumbPreviewUrl);
+      }
+    };
+  }, [autoThumbPreviewUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (customThumbPreviewUrl && customThumbPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(customThumbPreviewUrl);
+      }
+    };
+  }, [customThumbPreviewUrl]);
 
   const handleBrandLogoTap = () => {
     if (!isOwner) return;
@@ -966,16 +1001,137 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     setCommentsList(prev => [...prev, saved]);
   };
 
+  const updateQueueItem = useCallback(
+    (id: string, patch: Partial<UploadQueueItem>) => {
+      setUploadQueue(prev =>
+        prev.map(item => (item.id === id ? { ...item, ...patch } : item))
+      );
+    },
+    []
+  );
+
+  const inspectQueuedItemsSequentially = useCallback(
+    async (newItems: UploadQueueItem[]) => {
+      inspectingQueueRef.current = true;
+      setInspectingMedia(true);
+      try {
+        for (const item of newItems) {
+          try {
+            const info = await inspectMediaUpload(item.file);
+            updateQueueItem(item.id, {
+              file: info.normalizedFile || item.file,
+              previewUrl: info.previewUrl,
+              mediaType: info.mediaType,
+              orientation: info.orientation,
+              dims: { w: info.width, h: info.height },
+              durationSeconds: info.durationSeconds,
+              autoThumbBlob: info.thumbnailBlob,
+              autoThumbPreviewUrl: info.thumbnailPreviewUrl || '',
+              status: 'queued',
+              error: '',
+            });
+          } catch (err: any) {
+            updateQueueItem(item.id, {
+              status: 'error',
+              error: err?.message || 'Unable to inspect this file.',
+            });
+          }
+        }
+      } finally {
+        inspectingQueueRef.current = false;
+        setInspectingMedia(false);
+      }
+    },
+    [updateQueueItem]
+  );
+
+  const handlePickMultipleMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files || []) as File[];
+    e.target.value = '';
+    if (fileList.length === 0) return;
+    setUploadError('');
+    setUploadDoneLabel(null);
+    setQueueSummaryLabel(null);
+
+    const created = fileList.map(file => createQueueItem(file));
+    setUploadQueue(prev => [...prev, ...created]);
+    await inspectQueuedItemsSequentially(created);
+  };
+
+  const handlePickQueueCustomThumb = async (
+    id: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadError('');
+    try {
+      const processed = await processCustomThumbnail(file, 1280);
+      const existing = uploadQueueRef.current.find(i => i.id === id);
+      if (existing?.customThumbPreviewUrl && existing.customThumbPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(existing.customThumbPreviewUrl);
+      }
+      updateQueueItem(id, {
+        customThumbBlob: processed.blob,
+        customThumbPreviewUrl: processed.previewUrl,
+      });
+    } catch (err: any) {
+      setUploadError(err?.message || 'Could not load custom thumbnail image.');
+    }
+  };
+
+  const handleCaptureQueueFrame = async (id: string, videoEl: HTMLVideoElement | null) => {
+    if (!videoEl) return;
+    setUploadError('');
+    const { blob } = await captureVideoFrameBlob(videoEl, 960);
+    if (!blob) {
+      setUploadError('Play or pause the video on a frame first, then tap Use Frame.');
+      return;
+    }
+    const existing = uploadQueueRef.current.find(i => i.id === id);
+    if (existing?.customThumbPreviewUrl && existing.customThumbPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(existing.customThumbPreviewUrl);
+    }
+    updateQueueItem(id, {
+      customThumbBlob: blob,
+      customThumbPreviewUrl: URL.createObjectURL(blob),
+    });
+    showToast('Thumbnail captured from current frame');
+  };
+
+  const handleResetQueueThumbToAuto = (id: string) => {
+    const existing = uploadQueueRef.current.find(i => i.id === id);
+    if (existing?.customThumbPreviewUrl && existing.customThumbPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(existing.customThumbPreviewUrl);
+    }
+    updateQueueItem(id, {
+      customThumbBlob: null,
+      customThumbPreviewUrl: '',
+    });
+  };
+
+  const handleRemoveQueueItem = (id: string) => {
+    setUploadQueue(prev => {
+      const target = prev.find(i => i.id === id);
+      if (target) revokeQueueItemUrls(target);
+      return prev.filter(i => i.id !== id);
+    });
+  };
+
+  const handleRetryQueueItem = (id: string) => {
+    updateQueueItem(id, { status: 'queued', progress: 0, error: '' });
+  };
+
   const handlePickMedia = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setUploadError('');
     setUploadDoneLabel(null);
+    setCustomThumbBlob(null);
+    setCustomThumbPreviewUrl('');
     setInspectingMedia(true);
-    if (previewUrl && previewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(previewUrl);
-    }
     try {
       const info = await inspectMediaUpload(file);
       setSelectedFile(info.normalizedFile || file);
@@ -985,6 +1141,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       setDetectedOrientation(info.orientation);
       setDetectedDims({ w: info.width, h: info.height });
       setDetectedThumbBlob(info.thumbnailBlob);
+      setAutoThumbPreviewUrl(info.thumbnailPreviewUrl || '');
     } catch (err: any) {
       setSelectedFile(null);
       setPreviewUrl('');
@@ -993,16 +1150,51 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       setDetectedOrientation(null);
       setDetectedDims(null);
       setDetectedThumbBlob(null);
+      setAutoThumbPreviewUrl('');
       setUploadError(err?.message || 'Unable to inspect selected photo or video.');
     } finally {
       setInspectingMedia(false);
     }
   };
 
-  const resetCreateForm = useCallback(() => {
-    if (previewUrl && previewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(previewUrl);
+  const handlePickCustomThumbnail = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadError('');
+    try {
+      const processed = await processCustomThumbnail(file, 1280);
+      setCustomThumbBlob(processed.blob);
+      setCustomThumbPreviewUrl(processed.previewUrl);
+    } catch (err: any) {
+      setUploadError(err?.message || 'Could not load custom thumbnail image.');
     }
+  };
+
+  const handleCaptureCurrentFrame = async () => {
+    const videoEl = uploadVideoRef.current;
+    if (!videoEl) return;
+    setUploadError('');
+    const { blob } = await captureVideoFrameBlob(videoEl, 960);
+    if (!blob) {
+      setUploadError('Play or pause the video on a frame first, then tap Use Frame.');
+      return;
+    }
+    setCustomThumbBlob(blob);
+    setCustomThumbPreviewUrl(URL.createObjectURL(blob));
+    showToast('Thumbnail captured from current frame');
+  };
+
+  const handleResetThumbnailToAuto = () => {
+    setCustomThumbBlob(null);
+    setCustomThumbPreviewUrl('');
+  };
+
+  const resetCreateForm = useCallback(() => {
+    uploadQueueRef.current.forEach(revokeQueueItemUrls);
+    setUploadQueue([]);
+    setQueueRunning(false);
+    setQueueSummaryLabel(null);
     setSelectedFile(null);
     setPreviewUrl('');
     setMediaType(null);
@@ -1010,12 +1202,15 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     setDetectedOrientation(null);
     setDetectedDims(null);
     setDetectedThumbBlob(null);
+    setAutoThumbPreviewUrl('');
+    setCustomThumbBlob(null);
+    setCustomThumbPreviewUrl('');
     setInspectingMedia(false);
     setCaption('');
     setUploadError('');
     setUploadProgress(0);
     setUploadDoneLabel(null);
-  }, [previewUrl]);
+  }, []);
 
   const handleCloseCreateModal = useCallback(
     (e?: React.SyntheticEvent) => {
@@ -1023,12 +1218,13 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         e.preventDefault();
         e.stopPropagation();
       }
+      if (queueRunning || uploading) return;
       resetCreateForm();
       setIsCreateOpen(false);
       setIsVibeUploadOpen(false);
       onConsumeCreateNonce?.();
     },
-    [resetCreateForm, onConsumeCreateNonce]
+    [resetCreateForm, onConsumeCreateNonce, queueRunning, uploading]
   );
 
   const runUpload = async (e: React.FormEvent, isVibeMode: boolean) => {
@@ -1065,7 +1261,10 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, selectedFile, {
         cacheControl: '3600',
         upsert: true,
-        contentType: selectedFile.type || (mediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
+        contentType:
+          mediaType === 'video'
+            ? inferVideoContentType(selectedFile)
+            : selectedFile.type || 'image/jpeg',
       });
       if (upErr) throw new Error(upErr.message);
 
@@ -1074,14 +1273,14 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       if (!publicUrl) throw new Error('Failed to get media URL.');
 
       setUploadProgress(65);
-      // Best-effort thumbnail upload for videos
-      let uploadedThumbUrl =
-        mediaType === 'image' ? publicUrl : '/media/posters/poster_cinema_horizon.jpg';
-      if (mediaType === 'video' && detectedThumbBlob) {
+      // Upload custom thumbnail if selected, otherwise auto-captured video frame thumbnail
+      let uploadedThumbUrl = mediaType === 'image' ? publicUrl : '';
+      const finalThumbBlob = customThumbBlob || detectedThumbBlob;
+      if (mediaType === 'video' && finalThumbBlob) {
         const thumbPath = `uploads/thumb_${sessionUser.id}_${Date.now()}.jpg`;
         const { error: thumbErr } = await supabase.storage
           .from('shorts')
-          .upload(thumbPath, detectedThumbBlob, {
+          .upload(thumbPath, finalThumbBlob, {
             cacheControl: '3600',
             upsert: true,
             contentType: 'image/jpeg',
@@ -1261,7 +1460,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             user_id: sessionUser.id,
             media_type: mediaType,
             media_url: publicUrl,
-            thumbnail_url: uploadedThumbUrl,
+            thumbnail_url: uploadedThumbUrl || (mediaType === 'image' ? publicUrl : null),
             caption: caption.trim(),
             category: detectedDest.category,
             duration_seconds: finalDuration,
@@ -1272,6 +1471,25 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           .single();
         inserted = retryRes.data;
         insertErr = retryRes.error;
+      }
+
+      if (insertErr && /thumbnail_url/i.test(insertErr.message || '')) {
+        const retryNoThumb = await supabase
+          .from('posts')
+          .insert({
+            user_id: sessionUser.id,
+            media_type: mediaType,
+            media_url: publicUrl,
+            caption: caption.trim(),
+            category: detectedDest.category,
+            duration_seconds: finalDuration,
+            likes_count: 0,
+            created_at: nowIso,
+          })
+          .select('id, user_id, media_type, media_url, caption, category, duration_seconds, likes_count, created_at')
+          .single();
+        inserted = retryNoThumb.data;
+        insertErr = retryNoThumb.error;
       }
 
       if (insertErr || !inserted) {
@@ -1300,6 +1518,242 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       setUploadProgress(0);
       setUploadError(err?.message || 'Upload failed.');
     } finally {
+      setUploading(false);
+    }
+  };
+
+  const runUploadQueue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUploadError('');
+    if (!currentUser) {
+      setIsCreateOpen(false);
+      setIsVibeUploadOpen(false);
+      onOpenAuth();
+      return;
+    }
+    if (!isSupabaseConfigured) {
+      setUploadError('Supabase is not configured.');
+      return;
+    }
+    const pendingItems = uploadQueueRef.current.filter(
+      item => item.status === 'queued' && item.mediaType
+    );
+    if (pendingItems.length === 0) {
+      setUploadError('Please pick one or more photos or videos first.');
+      return;
+    }
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const sessionUser = sessionData?.session?.user;
+    if (!sessionUser) {
+      setUploadError('Your session expired. Please sign in again.');
+      return;
+    }
+
+    setQueueRunning(true);
+    setUploading(true);
+    setUploadDoneLabel(null);
+    setQueueSummaryLabel(null);
+
+    let successCount = 0;
+    let failCount = 0;
+    let uploadedAnyVideo = false;
+    const destCounts: Record<string, number> = {};
+
+    try {
+      for (const seedItem of pendingItems) {
+        // Re-read latest item from ref so edits made while earlier items upload are respected
+        const current = uploadQueueRef.current.find(i => i.id === seedItem.id);
+        if (!current || current.status !== 'queued' || !current.mediaType) continue;
+
+        updateQueueItem(current.id, { status: 'uploading', progress: 15, error: '' });
+        try {
+          const itemMediaType = current.mediaType;
+          const ext =
+            current.file.name.split('.').pop() || (itemMediaType === 'video' ? 'mp4' : 'jpg');
+          const filePath = `uploads/studio_${sessionUser.id}_${Date.now()}_${Math.random()
+            .toString(36)
+            .slice(2, 7)}.${ext}`;
+
+          updateQueueItem(current.id, { progress: 35 });
+          const { error: upErr } = await supabase.storage
+            .from('shorts')
+            .upload(filePath, current.file, {
+              cacheControl: '3600',
+              upsert: true,
+              contentType:
+                itemMediaType === 'video'
+                  ? inferVideoContentType(current.file)
+                  : current.file.type || 'image/jpeg',
+            });
+          if (upErr) throw new Error(upErr.message);
+
+          const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+          const publicUrl = pubData?.publicUrl;
+          if (!publicUrl) throw new Error('Failed to get media URL.');
+
+          updateQueueItem(current.id, { progress: 65 });
+          let uploadedThumbUrl = itemMediaType === 'image' ? publicUrl : '';
+          const finalThumbBlob = current.customThumbBlob || current.autoThumbBlob;
+          if (itemMediaType === 'video' && finalThumbBlob) {
+            const thumbPath = `uploads/thumb_${sessionUser.id}_${Date.now()}_${Math.random()
+              .toString(36)
+              .slice(2, 6)}.jpg`;
+            const { error: thumbErr } = await supabase.storage
+              .from('shorts')
+              .upload(thumbPath, finalThumbBlob, {
+                cacheControl: '3600',
+                upsert: true,
+                contentType: 'image/jpeg',
+              });
+            if (!thumbErr) {
+              const { data: thumbPub } = supabase.storage.from('shorts').getPublicUrl(thumbPath);
+              if (thumbPub?.publicUrl) uploadedThumbUrl = thumbPub.publicUrl;
+            }
+          }
+
+          updateQueueItem(current.id, { progress: 85 });
+          const nowIso = new Date().toISOString();
+          const finalDuration =
+            itemMediaType === 'image' ? 0 : Math.max(1, current.durationSeconds);
+          const detectedDest = detectUploadDestination(
+            itemMediaType,
+            current.orientation,
+            finalDuration
+          );
+
+          const optionalCaption = current.caption.trim();
+          const postPayload = {
+            user_id: sessionUser.id,
+            profile_id: sessionUser.id,
+            author_name: currentUser.name,
+            author_username: currentUser.username,
+            author_cover: currentUser.bannerUrl || '',
+            author_bio: currentUser.bio || 'MomiCore Studio Creator',
+            author_is_verified: Boolean(currentUser.isVerified),
+            media_type: itemMediaType,
+            media_url: publicUrl,
+            thumbnail_url: uploadedThumbUrl,
+            caption: optionalCaption,
+            category: detectedDest.category,
+            duration_seconds: finalDuration,
+            likes_count: 0,
+            created_at: nowIso,
+          };
+
+          let { data: inserted, error: insertErr } = await supabase
+            .from('posts')
+            .insert(postPayload)
+            .select(
+              'id, user_id, media_type, media_url, caption, category, duration_seconds, likes_count, created_at'
+            )
+            .single();
+
+          if (insertErr && /column|schema cache/i.test(insertErr.message || '')) {
+            const retryRes = await supabase
+              .from('posts')
+              .insert({
+                user_id: sessionUser.id,
+                media_type: itemMediaType,
+                media_url: publicUrl,
+                thumbnail_url: uploadedThumbUrl || (itemMediaType === 'image' ? publicUrl : null),
+                caption: optionalCaption,
+                category: detectedDest.category,
+                duration_seconds: finalDuration,
+                likes_count: 0,
+                created_at: nowIso,
+              })
+              .select(
+                'id, user_id, media_type, media_url, caption, category, duration_seconds, likes_count, created_at'
+              )
+              .single();
+            inserted = retryRes.data;
+            insertErr = retryRes.error;
+          }
+
+          if (insertErr && /thumbnail_url/i.test(insertErr.message || '')) {
+            const retryNoThumb = await supabase
+              .from('posts')
+              .insert({
+                user_id: sessionUser.id,
+                media_type: itemMediaType,
+                media_url: publicUrl,
+                caption: optionalCaption,
+                category: detectedDest.category,
+                duration_seconds: finalDuration,
+                likes_count: 0,
+                created_at: nowIso,
+              })
+              .select(
+                'id, user_id, media_type, media_url, caption, category, duration_seconds, likes_count, created_at'
+              )
+              .single();
+            inserted = retryNoThumb.data;
+            insertErr = retryNoThumb.error;
+          }
+
+          if (insertErr || !inserted) {
+            throw new Error(insertErr?.message || 'Supabase did not confirm saved post.');
+          }
+
+          successCount += 1;
+          if (itemMediaType === 'video') uploadedAnyVideo = true;
+          destCounts[detectedDest.label] = (destCounts[detectedDest.label] || 0) + 1;
+          updateQueueItem(current.id, {
+            status: 'done',
+            progress: 100,
+            destinationLabel: detectedDest.label,
+            error: '',
+          });
+
+          // Brief pause so sequential uploads publish one by one cleanly in order
+          await new Promise(resolve => window.setTimeout(resolve, 250));
+        } catch (err: any) {
+          failCount += 1;
+          updateQueueItem(current.id, {
+            status: 'error',
+            progress: 0,
+            error: err?.message || 'Upload failed.',
+          });
+        }
+      }
+
+      let pioneerUnlockedNow = false;
+      if (uploadedAnyVideo) {
+        const pioneerRes = await syncPioneerAutoVerification(sessionUser.id);
+        pioneerUnlockedNow = pioneerRes.newlyUnlocked;
+        if (pioneerUnlockedNow) {
+          onRefreshProfile?.();
+        }
+      }
+
+      if (successCount > 0) {
+        await loadHomeData();
+        setShowSuccessOverlay(true);
+        window.setTimeout(() => setShowSuccessOverlay(false), 1400);
+      }
+
+      const breakdown = Object.entries(destCounts)
+        .map(([label, count]) => `${count} to ${label}`)
+        .join(' · ');
+
+      if (failCount === 0 && successCount > 0) {
+        setUploadDoneLabel(
+          successCount === 1
+            ? Object.keys(destCounts)[0] || 'Studio'
+            : `${successCount} items (${breakdown})`
+        );
+      } else if (successCount > 0 && failCount > 0) {
+        setQueueSummaryLabel(`${successCount} uploaded · ${failCount} failed. Tap Retry to finish.`);
+      } else if (failCount > 0) {
+        setUploadError(`${failCount} item(s) failed to upload.`);
+      }
+
+      if (pioneerUnlockedNow) {
+        showToast('Verified + BADGE Unlocked! 5 videos live — Extra 25% active!');
+      }
+    } finally {
+      setQueueRunning(false);
       setUploading(false);
     }
   };
@@ -1366,7 +1820,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           {post.mediaType === 'video' && isPlaying ? (
             <video
               src={sanitizeMediaSrc(post.mediaUrl, '')}
-              poster={sanitizeMediaSrc(post.thumbnailUrl, '/media/posters/poster_cinema_horizon.jpg')}
+              poster={
+                post.thumbnailUrl && !(post.isDbPost && post.thumbnailUrl.includes('poster_cinema_horizon.jpg'))
+                  ? sanitizeMediaSrc(post.thumbnailUrl, '')
+                  : undefined
+              }
               controls
               autoPlay
               playsInline
@@ -1380,18 +1838,30 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               }}
               className="relative w-full h-full block group text-left"
             >
-              <img
-                src={sanitizeMediaSrc(
-                  post.mediaType === 'image' ? post.mediaUrl : post.thumbnailUrl,
-                  '/media/posters/poster_cinema_horizon.jpg'
-                )}
-                alt={post.caption || post.studioName}
-                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-              />
+              {post.mediaType === 'video' &&
+              (!post.thumbnailUrl ||
+                (post.isDbPost && post.thumbnailUrl.includes('poster_cinema_horizon.jpg'))) ? (
+                <video
+                  src={`${sanitizeMediaSrc(post.mediaUrl, '')}#t=0.5`}
+                  preload="metadata"
+                  muted
+                  playsInline
+                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                />
+              ) : (
+                <img
+                  src={sanitizeMediaSrc(
+                    post.mediaType === 'image' ? post.mediaUrl : post.thumbnailUrl,
+                    ''
+                  )}
+                  alt={post.caption || post.studioName}
+                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                />
+              )}
               {post.mediaType === 'video' && (
                 <>
                   <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-bold tracking-wider uppercase text-white">
-                    VIDEO
+                    {post.postKind === 'long_video' ? 'LONG VIDEO' : 'VIDEO'}
                   </span>
                   <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[11px] font-mono-tabular font-semibold text-white flex items-center gap-1">
                     <Play className="w-3 h-3 fill-white" />
@@ -2463,12 +2933,23 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         </div>
       )}
 
-      {/* Main Auto-Detect Upload Modal + Separate 24h Vibes Modal */}
+      {/* Main Auto-Detect Upload Modal (Multi-File Queue) + Separate 24h Vibes Modal */}
       {(isCreateOpen || isVibeUploadOpen) && (() => {
         const isVibeMode = isVibeUploadOpen && !isCreateOpen;
-        const autoDest =
-          !isVibeMode && mediaType
-            ? detectUploadDestination(mediaType, detectedOrientation, detectedDuration)
+        const queuedReadyCount = uploadQueue.filter(
+          i => i.status === 'queued' && i.mediaType
+        ).length;
+        const doneQueueCount = uploadQueue.filter(i => i.status === 'done').length;
+        const totalQueueCount = uploadQueue.length;
+        const activeUploadingIndex = uploadQueue.findIndex(i => i.status === 'uploading');
+        const singleQueueItem = !isVibeMode && uploadQueue.length === 1 ? uploadQueue[0] : null;
+        const singleAutoDest =
+          singleQueueItem?.mediaType
+            ? detectUploadDestination(
+                singleQueueItem.mediaType,
+                singleQueueItem.orientation,
+                singleQueueItem.durationSeconds
+              )
             : null;
 
         return (
@@ -2492,16 +2973,17 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                   <p className="text-xs momi-muted">
                     {isVibeMode
                       ? 'Visible for 24 hours in Vibes'
-                      : 'Pick a photo or video and add a title'}
+                      : 'Pick 1 or multiple files — uploads one by one automatically'}
                   </p>
                 </div>
                 <button
                   type="button"
+                  disabled={queueRunning || uploading}
                   onPointerDown={e => e.stopPropagation()}
                   onTouchStart={e => e.stopPropagation()}
                   onClick={handleCloseCreateModal}
                   aria-label="Close upload dialog"
-                  className="w-9 h-9 rounded-full momi-btn-secondary flex items-center justify-center"
+                  className="w-9 h-9 rounded-full momi-btn-secondary flex items-center justify-center disabled:opacity-40"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2515,7 +2997,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                   <div className="space-y-1">
                     <h3 className="font-display text-xl font-bold momi-gold">Done</h3>
                     <p className="text-xs momi-text opacity-90">
-                      Published to <span className="font-bold momi-gold">{uploadDoneLabel}</span>
+                      Published <span className="font-bold momi-gold">{uploadDoneLabel}</span>
                     </p>
                   </div>
                   <button
@@ -2526,7 +3008,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     Done
                   </button>
                 </div>
-              ) : (
+              ) : isVibeMode ? (
                 <>
                   {uploadError && (
                     <div className="p-3 rounded-xl bg-rose-950/85 border border-rose-400/50 text-rose-100 text-xs flex items-start gap-2">
@@ -2535,7 +3017,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     </div>
                   )}
 
-                  <form onSubmit={e => void runUpload(e, isVibeMode)} className="space-y-3.5">
+                  <form onSubmit={e => void runUpload(e, true)} className="space-y-3.5">
                     <div
                       style={
                         detectedDims
@@ -2558,6 +3040,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                       ) : previewUrl && mediaType ? (
                         mediaType === 'video' ? (
                           <video
+                            ref={uploadVideoRef}
                             src={previewUrl}
                             muted
                             playsInline
@@ -2602,20 +3085,15 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                       </div>
                     </label>
 
-                    {!isVibeMode && autoDest && (
-                      <div className="rounded-xl px-3.5 py-2.5 border border-[#d89756]/45 bg-black/35 flex items-center justify-between gap-2 text-xs">
-                        <span className="momi-muted font-medium">Auto-detected:</span>
-                        <span className="font-bold momi-gold">{autoDest.label}</span>
-                      </div>
-                    )}
-
                     <div>
-                      <label className="block text-xs font-medium momi-muted mb-1">Title</label>
+                      <label className="block text-xs font-medium momi-muted mb-1">
+                        Title <span className="opacity-70">(optional)</span>
+                      </label>
                       <input
                         type="text"
                         value={caption}
                         onChange={e => setCaption(e.target.value)}
-                        placeholder={isVibeMode ? 'Vibe title...' : 'Add a title...'}
+                        placeholder="Vibe title (optional)..."
                         className="w-full min-h-[44px] rounded-xl momi-input px-4 text-sm"
                       />
                     </div>
@@ -2646,7 +3124,218 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                           <span>Uploading {uploadProgress}%</span>
                         </>
                       ) : (
-                        <span>{isVibeMode ? 'Post Vibe' : 'Upload'}</span>
+                        <span>Post Vibe</span>
+                      )}
+                    </button>
+                  </form>
+                </>
+              ) : (
+                <>
+                  {uploadError && (
+                    <div className="p-3 rounded-xl bg-rose-950/85 border border-rose-400/50 text-rose-100 text-xs flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                      <span>{uploadError}</span>
+                    </div>
+                  )}
+
+                  {queueSummaryLabel && (
+                    <div className="p-3 rounded-xl bg-amber-950/60 border border-[#d89756]/50 text-[#f9eed4] text-xs font-medium">
+                      {queueSummaryLabel}
+                    </div>
+                  )}
+
+                  <form onSubmit={e => void runUploadQueue(e)} className="space-y-3.5">
+                    {totalQueueCount === 0 ? (
+                      <label className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black/75 border border-dashed border-[#d89756]/55 flex flex-col items-center justify-center gap-2 text-center p-4 cursor-pointer hover:bg-black/60 transition">
+                        <input
+                          type="file"
+                          accept="image/*,video/*"
+                          multiple
+                          onChange={handlePickMultipleMedia}
+                          className="hidden"
+                        />
+                        <UploadCloud className="w-9 h-9 momi-gold" />
+                        <span className="text-sm font-bold momi-text">
+                          Tap to pick photo(s) or video(s)
+                        </span>
+                        <span className="text-[11px] momi-muted">
+                          Select up to many at once — they upload one by one automatically
+                        </span>
+                      </label>
+                    ) : singleQueueItem ? (
+                      <>
+                        <div
+                          style={
+                            singleQueueItem.dims
+                              ? { aspectRatio: `${singleQueueItem.dims.w} / ${singleQueueItem.dims.h}` }
+                              : undefined
+                          }
+                          className={`relative ${
+                            singleQueueItem.dims
+                              ? singleQueueItem.orientation === 'portrait'
+                                ? 'h-[230px] max-w-full mx-auto'
+                                : 'w-full max-h-[230px]'
+                              : 'w-full aspect-video'
+                          } rounded-2xl overflow-hidden bg-black/75 border border-[#d89756]/45 flex items-center justify-center`}
+                        >
+                          {singleQueueItem.status === 'inspecting' ? (
+                            <div className="flex flex-col items-center gap-2 p-6 text-center momi-gold">
+                              <Loader2 className="w-7 h-7 animate-spin" />
+                              <span className="text-xs font-semibold">Auto-detecting media...</span>
+                            </div>
+                          ) : singleQueueItem.previewUrl && singleQueueItem.mediaType ? (
+                            singleQueueItem.mediaType === 'video' ? (
+                              <video
+                                ref={uploadVideoRef}
+                                src={singleQueueItem.previewUrl}
+                                muted
+                                playsInline
+                                controls
+                                className="w-full h-full object-contain bg-black"
+                              />
+                            ) : (
+                              <img
+                                src={singleQueueItem.previewUrl}
+                                alt="Preview"
+                                className="w-full h-full object-contain bg-black"
+                              />
+                            )
+                          ) : (
+                            <div className="p-4 text-center text-xs text-rose-200">
+                              {singleQueueItem.error || 'Unable to preview file.'}
+                            </div>
+                          )}
+                        </div>
+
+                        {singleAutoDest && (
+                          <div className="rounded-xl px-3.5 py-2.5 border border-[#d89756]/45 bg-black/35 flex items-center justify-between gap-2 text-xs">
+                            <span className="momi-muted font-medium">Auto-detected:</span>
+                            <span className="font-bold momi-gold">{singleAutoDest.label}</span>
+                          </div>
+                        )}
+
+                        {singleQueueItem.mediaType === 'video' && (
+                          <VideoThumbnailPicker
+                            orientation={singleQueueItem.orientation}
+                            autoPreviewUrl={singleQueueItem.autoThumbPreviewUrl}
+                            customPreviewUrl={singleQueueItem.customThumbPreviewUrl}
+                            onSelectCustomFile={e =>
+                              void handlePickQueueCustomThumb(singleQueueItem.id, e)
+                            }
+                            onCaptureCurrentFrame={() =>
+                              void handleCaptureQueueFrame(
+                                singleQueueItem.id,
+                                uploadVideoRef.current
+                              )
+                            }
+                            onResetToAuto={() => handleResetQueueThumbToAuto(singleQueueItem.id)}
+                          />
+                        )}
+
+                        <div>
+                          <label className="block text-xs font-medium momi-muted mb-1">
+                            Title <span className="opacity-70">(optional)</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={singleQueueItem.caption}
+                            disabled={queueRunning}
+                            onChange={e =>
+                              updateQueueItem(singleQueueItem.id, { caption: e.target.value })
+                            }
+                            placeholder="Add a title (optional)..."
+                            className="w-full min-h-[44px] rounded-xl momi-input px-4 text-sm disabled:opacity-60"
+                          />
+                        </div>
+
+                        {singleQueueItem.status === 'uploading' && (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-xs font-bold momi-gold">
+                              <span>Uploading...</span>
+                              <span className="font-mono-tabular">{singleQueueItem.progress}%</span>
+                            </div>
+                            <div className="h-2 rounded-full bg-black/50 border border-[#d89756]/35 overflow-hidden">
+                              <div
+                                className="h-full bg-gradient-to-r from-[#8b1738] via-[#d89756] to-[#10b981] transition-all duration-300"
+                                style={{ width: `${singleQueueItem.progress}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between text-xs px-1">
+                          <span className="font-bold momi-gold">
+                            Queue: {totalQueueCount} files
+                          </span>
+                          <span className="momi-muted font-mono-tabular">
+                            {queueRunning && activeUploadingIndex >= 0
+                              ? `Uploading ${activeUploadingIndex + 1} of ${totalQueueCount}`
+                              : `${doneQueueCount} done · ${queuedReadyCount} queued`}
+                          </span>
+                        </div>
+
+                        <UploadQueueList
+                          items={uploadQueue}
+                          isRunning={queueRunning}
+                          onUpdateCaption={(id, value) => updateQueueItem(id, { caption: value })}
+                          onRemoveItem={handleRemoveQueueItem}
+                          onRetryItem={handleRetryQueueItem}
+                          onSelectCustomThumb={(id, ev) => void handlePickQueueCustomThumb(id, ev)}
+                          onCaptureFrame={(id, el) => void handleCaptureQueueFrame(id, el)}
+                          onResetThumbToAuto={handleResetQueueThumbToAuto}
+                        />
+                      </>
+                    )}
+
+                    {/* Pick / Add More + Clear actions */}
+                    {!queueRunning && (
+                      <div className="flex items-center gap-2">
+                        <label className="flex-1 block cursor-pointer">
+                          <input
+                            type="file"
+                            accept="image/*,video/*"
+                            multiple
+                            onChange={handlePickMultipleMedia}
+                            className="hidden"
+                          />
+                          <div className="w-full min-h-[42px] rounded-xl mc-btn-raised px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-bold">
+                            <UploadCloud className="w-4 h-4 momi-gold" />
+                            <span>{totalQueueCount === 0 ? 'Choose Files' : 'Add More Files'}</span>
+                          </div>
+                        </label>
+                        {totalQueueCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={resetCreateForm}
+                            className="min-h-[42px] px-3.5 rounded-xl border border-white/15 bg-black/40 text-xs font-semibold momi-muted hover:text-white"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={queueRunning || inspectingMedia || queuedReadyCount === 0}
+                      className="w-full min-h-[48px] rounded-full mc-btn-copper text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-45"
+                    >
+                      {queueRunning ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>
+                            Uploading{' '}
+                            {activeUploadingIndex >= 0
+                              ? `${activeUploadingIndex + 1} of ${totalQueueCount}`
+                              : '...'}
+                          </span>
+                        </>
+                      ) : queuedReadyCount > 1 ? (
+                        <span>Upload All ({queuedReadyCount}) One by One</span>
+                      ) : (
+                        <span>Upload</span>
                       )}
                     </button>
                   </form>

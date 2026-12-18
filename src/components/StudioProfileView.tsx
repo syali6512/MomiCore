@@ -1016,14 +1016,24 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   className="momi-card rounded-2xl overflow-hidden text-left group"
                 >
                   <div className="relative aspect-video bg-black overflow-hidden">
-                    <img
-                      src={sanitizeMediaSrc(
-                        item.mediaType === 'image' ? item.mediaUrl : item.thumbnailUrl,
-                        CURATED_COVER_URL
-                      )}
-                      alt={item.caption || 'Studio video'}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
+                    {item.mediaType === 'video' && !item.thumbnailUrl ? (
+                      <video
+                        src={`${sanitizeMediaSrc(item.mediaUrl, '')}#t=0.5`}
+                        preload="metadata"
+                        muted
+                        playsInline
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <img
+                        src={sanitizeMediaSrc(
+                          item.mediaType === 'image' ? item.mediaUrl : item.thumbnailUrl,
+                          CURATED_COVER_URL
+                        )}
+                        alt={item.caption || 'Studio video'}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
                     <span className="absolute bottom-2 left-2.5 w-7 h-7 rounded-full mc-btn-copper flex items-center justify-center">
                       <Play className="w-3.5 h-3.5 fill-current ml-0.5" />

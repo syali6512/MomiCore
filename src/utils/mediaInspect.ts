@@ -10,6 +10,7 @@ export interface InspectedMediaResult {
   durationSeconds: number;
   previewUrl: string;
   thumbnailBlob: Blob | null;
+  thumbnailPreviewUrl: string;
   normalizedFile?: File;
 }
 
@@ -19,6 +20,118 @@ export function inferMediaTypeFromFile(file: File): DetectedMediaType {
   if (file.type.startsWith('video/')) return 'video';
   if (file.type.startsWith('image/')) return 'image';
   return VIDEO_EXT_RE.test(file.name || '') ? 'video' : 'image';
+}
+
+export function inferVideoContentType(file: File): string {
+  if (file.type && file.type.startsWith('video/')) return file.type;
+  const name = (file.name || '').toLowerCase();
+  if (name.endsWith('.webm')) return 'video/webm';
+  if (name.endsWith('.mov')) return 'video/quicktime';
+  if (name.endsWith('.m4v')) return 'video/mp4';
+  if (name.endsWith('.ogv')) return 'video/ogg';
+  if (name.endsWith('.3gp')) return 'video/3gpp';
+  if (name.endsWith('.mkv')) return 'video/x-matroska';
+  return 'video/mp4';
+}
+
+function isFrameTooDark(ctx: CanvasRenderingContext2D, w: number, h: number): boolean {
+  try {
+    const sample = ctx.getImageData(0, 0, Math.min(w, 64), Math.min(h, 64)).data;
+    if (!sample.length) return false;
+    let totalLum = 0;
+    let count = 0;
+    for (let i = 0; i < sample.length; i += 16) {
+      const a = sample[i + 3];
+      if (a < 10) continue;
+      totalLum += sample[i] * 0.299 + sample[i + 1] * 0.587 + sample[i + 2] * 0.114;
+      count += 1;
+    }
+    if (count === 0) return true;
+    return totalLum / count < 10;
+  } catch {
+    return false;
+  }
+}
+
+export async function captureVideoFrameBlob(
+  video: HTMLVideoElement,
+  maxWidth = 960
+): Promise<{ blob: Blob | null; tooDark: boolean }> {
+  const vw = video.videoWidth || 0;
+  const vh = video.videoHeight || 0;
+  if (!vw || !vh) return { blob: null, tooDark: true };
+
+  try {
+    const w = Math.min(maxWidth, vw);
+    const h = Math.max(1, Math.round(w * (vh / Math.max(1, vw))));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { blob: null, tooDark: false };
+
+    ctx.drawImage(video, 0, 0, w, h);
+    const tooDark = isFrameTooDark(ctx, w, h);
+    const blob = await new Promise<Blob | null>(resolve =>
+      canvas.toBlob(b => resolve(b), 'image/jpeg', 0.85)
+    );
+    return { blob, tooDark };
+  } catch {
+    return { blob: null, tooDark: false };
+  }
+}
+
+export async function processCustomThumbnail(
+  file: File,
+  maxDimension = 1280
+): Promise<{ blob: Blob; previewUrl: string }> {
+  if (!file.type.startsWith('image/') && !/\.(jpg|jpeg|png|webp|gif|avif)$/i.test(file.name || '')) {
+    throw new Error('Please choose an image file for the thumbnail.');
+  }
+
+  const rawUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not read the selected thumbnail image.'));
+      el.src = rawUrl;
+    });
+
+    let w = img.naturalWidth || img.width || 1280;
+    let h = img.naturalHeight || img.height || 720;
+    if (w > maxDimension || h > maxDimension) {
+      const ratio = Math.min(maxDimension / w, maxDimension / h);
+      w = Math.max(1, Math.round(w * ratio));
+      h = Math.max(1, Math.round(h * ratio));
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(img, 0, 0, w, h);
+      const blob = await new Promise<Blob | null>(resolve =>
+        canvas.toBlob(b => resolve(b), 'image/jpeg', 0.88)
+      );
+      if (blob) {
+        URL.revokeObjectURL(rawUrl);
+        return {
+          blob,
+          previewUrl: URL.createObjectURL(blob),
+        };
+      }
+    }
+
+    return {
+      blob: file,
+      previewUrl: rawUrl,
+    };
+  } catch (err) {
+    URL.revokeObjectURL(rawUrl);
+    throw err;
+  }
 }
 
 export async function inspectMediaUpload(
@@ -53,6 +166,7 @@ export async function inspectMediaUpload(
           durationSeconds: 0,
           previewUrl: rawPreviewUrl,
           thumbnailBlob: null,
+          thumbnailPreviewUrl: '',
         };
       }
 
@@ -89,6 +203,7 @@ export async function inspectMediaUpload(
             durationSeconds: 0,
             previewUrl: URL.createObjectURL(jpegBlob),
             thumbnailBlob: null,
+            thumbnailPreviewUrl: '',
             normalizedFile: cleanFile,
           };
         }
@@ -103,6 +218,7 @@ export async function inspectMediaUpload(
         durationSeconds: 0,
         previewUrl: rawPreviewUrl,
         thumbnailBlob: null,
+        thumbnailPreviewUrl: '',
       };
     } catch {
       return {
@@ -114,21 +230,25 @@ export async function inspectMediaUpload(
         durationSeconds: 0,
         previewUrl: rawPreviewUrl,
         thumbnailBlob: null,
+        thumbnailPreviewUrl: '',
       };
     }
   }
 
-  // Video inspection: duration_seconds + natural width/height + thumbnail capture
+  // Video inspection: duration_seconds + natural width/height + smart non-black automatic thumbnail
   const previewUrl = URL.createObjectURL(file);
 
   return await new Promise((resolve, reject) => {
     const video = document.createElement('video');
-    video.preload = 'metadata';
+    video.preload = 'auto';
     video.muted = true;
     video.playsInline = true;
     video.src = previewUrl;
 
     let settled = false;
+    let seekAttempt = 0;
+    let candidateTimes: number[] = [];
+
     const finish = (
       duration: number,
       width: number,
@@ -137,61 +257,102 @@ export async function inspectMediaUpload(
     ) => {
       if (settled) return;
       settled = true;
-      const safeW = Math.max(1, width || 1080);
-      const safeH = Math.max(1, height || 1920);
+      window.clearTimeout(timeout);
+      const safeW = Math.max(1, width || 1280);
+      const safeH = Math.max(1, height || 720);
       const orientation: DetectedOrientation = safeW >= safeH ? 'landscape' : 'portrait';
+      const safeDur = Number.isFinite(duration) && duration > 0 ? Math.max(1, Math.round(duration)) : 10;
       resolve({
         mediaType: 'video',
         orientation,
         aspectLabel: orientation === 'landscape' ? '16:9' : '9:16',
         width: safeW,
         height: safeH,
-        durationSeconds: Math.max(1, Math.round(Number.isFinite(duration) ? duration : 10)),
+        durationSeconds: safeDur,
         previewUrl,
         thumbnailBlob,
+        thumbnailPreviewUrl: thumbnailBlob ? URL.createObjectURL(thumbnailBlob) : '',
       });
     };
 
-    const timeout = window.setTimeout(() => {
-      finish(video.duration || 10, video.videoWidth || 1080, video.videoHeight || 1920, null);
-    }, 8000);
+    const timeout = window.setTimeout(async () => {
+      if (settled) return;
+      const fallbackGrab = await captureVideoFrameBlob(video, 960);
+      finish(
+        video.duration || 10,
+        video.videoWidth || 1280,
+        video.videoHeight || 720,
+        fallbackGrab.blob
+      );
+    }, 15000);
 
-    video.onloadedmetadata = () => {
+    const tryNextSeek = () => {
       const dur = Number.isFinite(video.duration) ? video.duration : 0;
-      const seekTime = Math.min(0.8, Math.max(0.1, dur / 4));
+      if (seekAttempt >= candidateTimes.length) {
+        void captureVideoFrameBlob(video, 960).then(({ blob }) =>
+          finish(dur, video.videoWidth, video.videoHeight, blob)
+        );
+        return;
+      }
+      const nextTime = candidateTimes[seekAttempt];
+      seekAttempt += 1;
       try {
-        video.currentTime = seekTime;
+        video.currentTime = nextTime;
       } catch {
-        window.clearTimeout(timeout);
-        finish(dur, video.videoWidth, video.videoHeight, null);
+        void captureVideoFrameBlob(video, 960).then(({ blob }) =>
+          finish(dur, video.videoWidth, video.videoHeight, blob)
+        );
       }
     };
 
+    video.onloadedmetadata = () => {
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      if (dur >= 15) {
+        candidateTimes = [
+          Math.min(3, dur * 0.1),
+          Math.min(12, dur * 0.25),
+          Math.min(30, dur * 0.5),
+        ];
+      } else if (dur > 0) {
+        candidateTimes = [
+          Math.min(0.8, Math.max(0.1, dur * 0.2)),
+          Math.min(2, Math.max(0.2, dur * 0.5)),
+        ];
+      } else {
+        candidateTimes = [0.2];
+      }
+      tryNextSeek();
+    };
+
     video.onseeked = () => {
-      window.clearTimeout(timeout);
+      if (settled) return;
       const dur = Number.isFinite(video.duration) ? video.duration : 0;
-      const vw = video.videoWidth || 1080;
-      const vh = video.videoHeight || 1920;
-      try {
-        const w = Math.min(640, vw);
-        const h = Math.max(1, Math.round(w * (vh / Math.max(1, vw))));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(video, 0, 0, w, h);
-          canvas.toBlob(
-            blob => finish(dur, vw, vh, blob),
-            'image/jpeg',
-            0.8
-          );
+      const vw = video.videoWidth || 1280;
+      const vh = video.videoHeight || 720;
+
+      void captureVideoFrameBlob(video, 960).then(({ blob, tooDark }) => {
+        if (blob && !tooDark) {
+          finish(dur, vw, vh, blob);
           return;
         }
-      } catch {
-        // Fallback without thumbnail
+        if (seekAttempt < candidateTimes.length) {
+          tryNextSeek();
+          return;
+        }
+        finish(dur, vw, vh, blob);
+      });
+    };
+
+    video.onloadeddata = () => {
+      // Fallback for browsers where seeked doesn't fire on short/streaming files
+      if (seekAttempt === 0 && candidateTimes.length === 0) {
+        const dur = Number.isFinite(video.duration) ? video.duration : 0;
+        void captureVideoFrameBlob(video, 960).then(({ blob }) => {
+          if (blob) {
+            finish(dur, video.videoWidth, video.videoHeight, blob);
+          }
+        });
       }
-      finish(dur, vw, vh, null);
     };
 
     video.onerror = () => {
@@ -252,4 +413,3 @@ export function classifyPostRowKind(row: {
   }
   return 'short';
 }
-

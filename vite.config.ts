@@ -56,6 +56,7 @@ export default defineConfig(({ mode }) => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           globIgnores: ['**/version.json', '**/sw.js', '**/workbox-*.js', '**/media/**'],
           navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /^\/shorts-media\//, /\/version\.json/],
           runtimeCaching: [
@@ -134,6 +135,9 @@ export default defineConfig(({ mode }) => {
           manualChunks(id) {
             if (id.includes('node_modules/@supabase')) {
               return 'supabase-vendor';
+            }
+            if (id.includes('node_modules/tus-js-client')) {
+              return 'tus-vendor';
             }
             if (id.includes('node_modules/lucide-react')) {
               return 'icons-vendor';

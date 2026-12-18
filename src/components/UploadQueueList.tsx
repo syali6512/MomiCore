@@ -40,6 +40,9 @@ export interface UploadQueueItem {
   filterBadge?: string;
   status: QueueItemStatus;
   progress: number;
+  bytesUploaded?: number;
+  bytesTotal?: number;
+  statusNote?: string;
   destinationLabel: string;
   error: string;
 }
@@ -245,13 +248,26 @@ export const UploadQueueList: React.FC<UploadQueueListProps> = ({
               </div>
             </div>
 
-            {/* Per-item progress bar */}
+            {/* Per-item progress bar (chunked resumable %) */}
             {item.status === 'uploading' && (
-              <div className="h-1.5 rounded-full bg-black/60 overflow-hidden border border-[#d89756]/30">
-                <div
-                  className="h-full bg-gradient-to-r from-[#8b1738] via-[#d89756] to-[#10b981] transition-all duration-300"
-                  style={{ width: `${item.progress}%` }}
-                />
+              <div className="space-y-1">
+                <div className="h-1.5 rounded-full bg-black/60 overflow-hidden border border-[#d89756]/30">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#8b1738] via-[#d89756] to-[#10b981] transition-all duration-300"
+                    style={{ width: `${item.progress}%` }}
+                  />
+                </div>
+                {(item.statusNote || (item.bytesTotal && item.bytesTotal > 0)) && (
+                  <div className="flex items-center justify-between text-[10px] momi-muted font-mono-tabular">
+                    <span className="truncate">{item.statusNote || 'Uploading chunks...'}</span>
+                    {item.bytesTotal && item.bytesTotal > 0 ? (
+                      <span>
+                        {((item.bytesUploaded || 0) / (1024 * 1024)).toFixed(1)} /{' '}
+                        {(item.bytesTotal / (1024 * 1024)).toFixed(1)} MB
+                      </span>
+                    ) : null}
+                  </div>
+                )}
               </div>
             )}
 

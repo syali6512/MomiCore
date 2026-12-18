@@ -67,6 +67,22 @@ const safeStorage = {
   },
 };
 
+export const supabaseClientUrl = clientUrl;
+export const supabaseClientKey = clientKey;
+
+export function getSupabaseResumableEndpoint(): string {
+  try {
+    const parsed = new URL(clientUrl);
+    if (parsed.hostname.endsWith('.supabase.co') && !parsed.hostname.endsWith('.storage.supabase.co')) {
+      const ref = parsed.hostname.replace(/\.supabase\.co$/i, '');
+      return `https://${ref}.storage.supabase.co/storage/v1/upload/resumable`;
+    }
+    return `${clientUrl.replace(/\/$/, '')}/storage/v1/upload/resumable`;
+  } catch {
+    return `${clientUrl.replace(/\/$/, '')}/storage/v1/upload/resumable`;
+  }
+}
+
 export const supabase: SupabaseClient = createClient(clientUrl, clientKey, {
   auth: {
     persistSession: true,

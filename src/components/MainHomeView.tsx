@@ -30,6 +30,7 @@ import {
   createQueueItem,
   revokeQueueItemUrls,
 } from './UploadQueueList';
+import { uploadVideoResumable } from '../services/resumableUpload';
 import {
   inspectMediaUpload,
   DetectedOrientation,
@@ -38,6 +39,7 @@ import {
   captureVideoFrameBlob,
   inferVideoContentType,
   processCustomThumbnail,
+  MAX_VIDEO_SIZE_LABEL,
 } from '../utils/mediaInspect';
 import {
   AlertCircle,
@@ -1253,23 +1255,42 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     }
 
     setUploading(true);
-    setUploadProgress(15);
+    setUploadProgress(1);
     try {
-      const ext = selectedFile.name.split('.').pop() || (mediaType === 'video' ? 'mp4' : 'jpg');
-      const filePath = `uploads/studio_${sessionUser.id}_${Date.now()}.${ext}`;
-      setUploadProgress(35);
-      const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, selectedFile, {
-        cacheControl: '3600',
-        upsert: true,
-        contentType:
-          mediaType === 'video'
-            ? inferVideoContentType(selectedFile)
-            : selectedFile.type || 'image/jpeg',
-      });
-      if (upErr) throw new Error(upErr.message);
+      let publicUrl = '';
+      if (mediaType === 'video') {
+        const accessToken = sessionData?.session?.access_token;
+        if (!accessToken) {
+          throw new Error('Your session expired. Please sign in again.');
+        }
+        const resumable = await uploadVideoResumable({
+          bucketName: 'shorts',
+          userId: sessionUser.id,
+          file: selectedFile,
+          contentType: inferVideoContentType(selectedFile),
+          accessToken,
+          objectPathPrefix: 'uploads/studio',
+          onProgress: info => {
+            if (info.percent >= 0) {
+              setUploadProgress(Math.min(90, info.percent));
+            }
+          },
+        });
+        publicUrl = resumable.publicUrl;
+      } else {
+        const ext = selectedFile.name.split('.').pop() || 'jpg';
+        const filePath = `uploads/studio_${sessionUser.id}_${Date.now()}.${ext}`;
+        setUploadProgress(35);
+        const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, selectedFile, {
+          cacheControl: '3600',
+          upsert: true,
+          contentType: selectedFile.type || 'image/jpeg',
+        });
+        if (upErr) throw new Error(upErr.message);
 
-      const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
-      const publicUrl = pubData?.publicUrl;
+        const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+        publicUrl = pubData?.publicUrl || '';
+      }
       if (!publicUrl) throw new Error('Failed to get media URL.');
 
       setUploadProgress(65);
@@ -1566,33 +1587,79 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         const current = uploadQueueRef.current.find(i => i.id === seedItem.id);
         if (!current || current.status !== 'queued' || !current.mediaType) continue;
 
-        updateQueueItem(current.id, { status: 'uploading', progress: 15, error: '' });
+        updateQueueItem(current.id, {
+          status: 'uploading',
+          progress: 1,
+          bytesUploaded: 0,
+          bytesTotal: current.file.size,
+          statusNote:
+            current.mediaType === 'video' ? 'Starting resumable chunks...' : 'Uploading photo...',
+          error: '',
+        });
         try {
           const itemMediaType = current.mediaType;
-          const ext =
-            current.file.name.split('.').pop() || (itemMediaType === 'video' ? 'mp4' : 'jpg');
-          const filePath = `uploads/studio_${sessionUser.id}_${Date.now()}_${Math.random()
-            .toString(36)
-            .slice(2, 7)}.${ext}`;
+          let publicUrl = '';
 
-          updateQueueItem(current.id, { progress: 35 });
-          const { error: upErr } = await supabase.storage
-            .from('shorts')
-            .upload(filePath, current.file, {
-              cacheControl: '3600',
-              upsert: true,
-              contentType:
-                itemMediaType === 'video'
-                  ? inferVideoContentType(current.file)
-                  : current.file.type || 'image/jpeg',
+          if (itemMediaType === 'video') {
+            const accessToken = sessionData?.session?.access_token;
+            if (!accessToken) {
+              throw new Error('Your session expired. Please sign in again.');
+            }
+            const resumable = await uploadVideoResumable({
+              bucketName: 'shorts',
+              userId: sessionUser.id,
+              file: current.file,
+              contentType: inferVideoContentType(current.file),
+              accessToken,
+              objectPathPrefix: 'uploads/studio',
+              onProgress: info => {
+                const patch: Partial<UploadQueueItem> = {
+                  bytesTotal: info.bytesTotal || current.file.size,
+                };
+                if (info.percent >= 0) {
+                  patch.progress = Math.min(92, Math.max(1, info.percent));
+                }
+                if (info.bytesUploaded >= 0) {
+                  patch.bytesUploaded = info.bytesUploaded;
+                }
+                if (info.offlinePaused) {
+                  patch.statusNote = 'Offline — waiting to resume from same spot...';
+                } else if (info.retrying) {
+                  patch.statusNote = 'Connection dropped — resuming chunk...';
+                } else if (info.resumed) {
+                  patch.statusNote = 'Resumed — uploading chunks...';
+                } else {
+                  patch.statusNote = 'Uploading 6MB chunks...';
+                }
+                updateQueueItem(current.id, patch);
+              },
             });
-          if (upErr) throw new Error(upErr.message);
+            publicUrl = resumable.publicUrl;
+          } else {
+            const ext = current.file.name.split('.').pop() || 'jpg';
+            const filePath = `uploads/studio_${sessionUser.id}_${Date.now()}_${Math.random()
+              .toString(36)
+              .slice(2, 7)}.${ext}`;
 
-          const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
-          const publicUrl = pubData?.publicUrl;
+            updateQueueItem(current.id, { progress: 40 });
+            const { error: upErr } = await supabase.storage
+              .from('shorts')
+              .upload(filePath, current.file, {
+                cacheControl: '3600',
+                upsert: true,
+                contentType: current.file.type || 'image/jpeg',
+              });
+            if (upErr) throw new Error(upErr.message);
+
+            const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+            publicUrl = pubData?.publicUrl || '';
+          }
           if (!publicUrl) throw new Error('Failed to get media URL.');
 
-          updateQueueItem(current.id, { progress: 65 });
+          updateQueueItem(current.id, {
+            progress: 94,
+            statusNote: itemMediaType === 'video' ? 'Saving thumbnail & URL...' : 'Saving post...',
+          });
           let uploadedThumbUrl = itemMediaType === 'image' ? publicUrl : '';
           const finalThumbBlob = current.customThumbBlob || current.autoThumbBlob;
           if (itemMediaType === 'video' && finalThumbBlob) {
@@ -3159,7 +3226,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                           Tap to pick photo(s) or video(s)
                         </span>
                         <span className="text-[11px] momi-muted">
-                          Select up to many at once — they upload one by one automatically
+                          Max {MAX_VIDEO_SIZE_LABEL} per video · resumable chunks · multiple supported
                         </span>
                       </label>
                     ) : singleQueueItem ? (
@@ -3251,8 +3318,12 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                         {singleQueueItem.status === 'uploading' && (
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between text-xs font-bold momi-gold">
-                              <span>Uploading...</span>
-                              <span className="font-mono-tabular">{singleQueueItem.progress}%</span>
+                              <span className="truncate pr-2">
+                                {singleQueueItem.statusNote || 'Uploading chunks...'}
+                              </span>
+                              <span className="font-mono-tabular shrink-0">
+                                {singleQueueItem.progress}%
+                              </span>
                             </div>
                             <div className="h-2 rounded-full bg-black/50 border border-[#d89756]/35 overflow-hidden">
                               <div
@@ -3260,6 +3331,14 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                                 style={{ width: `${singleQueueItem.progress}%` }}
                               />
                             </div>
+                            {singleQueueItem.bytesTotal && singleQueueItem.bytesTotal > 0 && (
+                              <div className="flex items-center justify-end text-[10px] momi-muted font-mono-tabular">
+                                <span>
+                                  {((singleQueueItem.bytesUploaded || 0) / (1024 * 1024)).toFixed(1)}{' '}
+                                  / {(singleQueueItem.bytesTotal / (1024 * 1024)).toFixed(1)} MB
+                                </span>
+                              </div>
+                            )}
                           </div>
                         )}
                       </>

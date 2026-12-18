@@ -16,6 +16,18 @@ export interface InspectedMediaResult {
 
 const VIDEO_EXT_RE = /\.(mp4|mov|m4v|webm|ogv|3gp|mkv)$/i;
 
+export const MAX_VIDEO_SIZE_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB
+export const MAX_VIDEO_SIZE_LABEL = '2GB';
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1) return `${gb.toFixed(2)} GB`;
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 export function inferMediaTypeFromFile(file: File): DetectedMediaType {
   if (file.type.startsWith('video/')) return 'video';
   if (file.type.startsWith('image/')) return 'image';
@@ -139,6 +151,12 @@ export async function inspectMediaUpload(
   maxImageDimension = 1600
 ): Promise<InspectedMediaResult> {
   const mediaType = inferMediaTypeFromFile(file);
+
+  if (mediaType === 'video' && file.size > MAX_VIDEO_SIZE_BYTES) {
+    throw new Error(
+      `Video is ${formatBytes(file.size)}, which exceeds the ${MAX_VIDEO_SIZE_LABEL} maximum size limit.`
+    );
+  }
 
   if (mediaType === 'image') {
     const rawPreviewUrl = URL.createObjectURL(file);

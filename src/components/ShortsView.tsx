@@ -12,6 +12,7 @@ import {
   getCachedFollowedStudios,
 } from '../services/socialPersistence';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
+import { uploadVideoResumable } from '../services/resumableUpload';
 import {
   inspectMediaUpload,
   DetectedOrientation,
@@ -20,6 +21,7 @@ import {
   captureVideoFrameBlob,
   inferVideoContentType,
   processCustomThumbnail,
+  MAX_VIDEO_SIZE_LABEL,
 } from '../utils/mediaInspect';
 import { VerifiedBadge } from './VerifiedBadge';
 import { MomiLogo } from './MomiLogo';
@@ -954,39 +956,85 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         const current = uploadQueueRef.current.find(i => i.id === seedItem.id);
         if (!current || current.status !== 'queued' || !current.mediaType) continue;
 
-        updateQueueItem(current.id, { status: 'uploading', progress: 15, error: '' });
+        updateQueueItem(current.id, {
+          status: 'uploading',
+          progress: 1,
+          bytesUploaded: 0,
+          bytesTotal: current.file.size,
+          statusNote:
+            current.mediaType === 'video' ? 'Starting resumable chunks...' : 'Uploading photo...',
+          error: '',
+        });
         try {
           const itemMediaType = current.mediaType;
-          const fileExt =
-            current.file.name.split('.').pop() || (itemMediaType === 'video' ? 'mp4' : 'jpg');
-          const fileName = `creator_${sessionUser.id}_${Date.now()}_${Math.random()
-            .toString(36)
-            .slice(2, 8)}.${fileExt}`;
-          const filePath = `uploads/${fileName}`;
+          let publicUrl = '';
 
-          updateQueueItem(current.id, { progress: 30 });
-          const { error: storageErr } = await supabase.storage
-            .from('shorts')
-            .upload(filePath, current.file, {
-              cacheControl: '3600',
-              upsert: true,
-              contentType:
-                itemMediaType === 'video'
-                  ? inferVideoContentType(current.file)
-                  : current.file.type || 'image/jpeg',
+          if (itemMediaType === 'video') {
+            const accessToken = sessionRes?.session?.access_token;
+            if (!accessToken) {
+              throw new Error('Your login session expired. Please sign in again.');
+            }
+            const resumable = await uploadVideoResumable({
+              bucketName: 'shorts',
+              userId: sessionUser.id,
+              file: current.file,
+              contentType: inferVideoContentType(current.file),
+              accessToken,
+              objectPathPrefix: 'uploads/creator',
+              onProgress: info => {
+                const patch: Partial<UploadQueueItem> = {
+                  bytesTotal: info.bytesTotal || current.file.size,
+                };
+                if (info.percent >= 0) {
+                  patch.progress = Math.min(92, Math.max(1, info.percent));
+                }
+                if (info.bytesUploaded >= 0) {
+                  patch.bytesUploaded = info.bytesUploaded;
+                }
+                if (info.offlinePaused) {
+                  patch.statusNote = 'Offline — waiting to resume from same spot...';
+                } else if (info.retrying) {
+                  patch.statusNote = 'Connection dropped — resuming chunk...';
+                } else if (info.resumed) {
+                  patch.statusNote = 'Resumed — uploading chunks...';
+                } else {
+                  patch.statusNote = 'Uploading 6MB chunks...';
+                }
+                updateQueueItem(current.id, patch);
+              },
             });
+            publicUrl = resumable.publicUrl;
+          } else {
+            const fileExt = current.file.name.split('.').pop() || 'jpg';
+            const fileName = `creator_${sessionUser.id}_${Date.now()}_${Math.random()
+              .toString(36)
+              .slice(2, 8)}.${fileExt}`;
+            const filePath = `uploads/${fileName}`;
 
-          if (storageErr) {
-            throw new Error(`Storage upload error: ${storageErr.message}`);
+            updateQueueItem(current.id, { progress: 40 });
+            const { error: storageErr } = await supabase.storage
+              .from('shorts')
+              .upload(filePath, current.file, {
+                cacheControl: '3600',
+                upsert: true,
+                contentType: current.file.type || 'image/jpeg',
+              });
+
+            if (storageErr) {
+              throw new Error(`Storage upload error: ${storageErr.message}`);
+            }
+
+            const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+            publicUrl = pubData?.publicUrl || '';
           }
-
-          const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
-          const publicUrl = pubData?.publicUrl || '';
           if (!publicUrl) {
             throw new Error('Could not retrieve public URL from Supabase Storage bucket "shorts".');
           }
 
-          updateQueueItem(current.id, { progress: 65 });
+          updateQueueItem(current.id, {
+            progress: 94,
+            statusNote: itemMediaType === 'video' ? 'Saving thumbnail & URL...' : 'Saving post...',
+          });
           let uploadedThumbUrl = itemMediaType === 'image' ? publicUrl : '';
           const finalThumbBlob = current.customThumbBlob || current.autoThumbBlob;
           if (itemMediaType === 'video' && finalThumbBlob) {
@@ -2145,7 +2193,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                           Tap to pick photo(s) or video(s)
                         </p>
                         <p className="text-[11px] text-[#cbbba2]">
-                          Select multiple Shorts at once — uploaded one by one automatically
+                          Max {MAX_VIDEO_SIZE_LABEL} per video · resumable chunks · multiple supported
                         </p>
                       </label>
                     ) : singleQueueItem ? (
@@ -2249,8 +2297,12 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         {singleQueueItem.status === 'uploading' && (
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between text-xs font-bold text-[#f0cf7b]">
-                              <span>Uploading...</span>
-                              <span className="font-mono">{singleQueueItem.progress}%</span>
+                              <span className="truncate pr-2">
+                                {singleQueueItem.statusNote || 'Uploading chunks...'}
+                              </span>
+                              <span className="font-mono shrink-0">
+                                {singleQueueItem.progress}%
+                              </span>
                             </div>
                             <div className="h-2 rounded-full bg-black/50 border border-[#d99b52]/35 overflow-hidden">
                               <div
@@ -2258,6 +2310,14 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                                 style={{ width: `${singleQueueItem.progress}%` }}
                               />
                             </div>
+                            {singleQueueItem.bytesTotal && singleQueueItem.bytesTotal > 0 && (
+                              <div className="flex items-center justify-end text-[10px] text-[#cbbba2] font-mono">
+                                <span>
+                                  {((singleQueueItem.bytesUploaded || 0) / (1024 * 1024)).toFixed(1)}{' '}
+                                  / {(singleQueueItem.bytesTotal / (1024 * 1024)).toFixed(1)} MB
+                                </span>
+                              </div>
+                            )}
                           </div>
                         )}
                       </>

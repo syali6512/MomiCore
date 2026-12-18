@@ -62,13 +62,35 @@ function checkIsOwner(user: User | null): boolean {
   );
 }
 
+function getInitialStartupPathname(): string {
+  if (typeof window === 'undefined') return '/shorts';
+  const rawPath = window.location.pathname || '/';
+  const params = new URLSearchParams(window.location.search);
+  const hash = window.location.hash || '';
+  const search = window.location.search || '';
+  const hasHomeOrAuthDeepLink =
+    params.has('post') ||
+    params.has('vibe') ||
+    params.has('studio') ||
+    params.has('u') ||
+    params.has('owner') ||
+    hash.includes('owner') ||
+    hash.includes('type=recovery') ||
+    hash.includes('access_token=') ||
+    search.includes('type=recovery') ||
+    search.includes('access_token=');
+
+  if (rawPath === '/' && !hasHomeOrAuthDeepLink) {
+    return '/shorts';
+  }
+  return rawPath;
+}
+
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() =>
     supabaseService.getLocallyStoredUser()
   );
-  const [pathname, setPathname] = useState<string>(() =>
-    typeof window !== 'undefined' ? window.location.pathname : '/'
-  );
+  const [pathname, setPathname] = useState<string>(() => getInitialStartupPathname());
   const [themeMode, setThemeMode] = useState<MomiThemeMode>(() => getInitialThemeMode());
   const [exploreQuery, setExploreQuery] = useState('');
   const [ownerMode, setOwnerMode] = useState<'none' | 'dashboard' | 'legacy_studio'>('none');
@@ -199,6 +221,15 @@ export default function App() {
   }, [applyUrlDeepLinks]);
 
   useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.pathname === '/' &&
+      !window.location.search &&
+      !window.location.hash
+    ) {
+      window.history.replaceState({}, '', '/shorts');
+      setPathname('/shorts');
+    }
     applyUrlDeepLinks();
   }, [applyUrlDeepLinks]);
 

@@ -190,7 +190,7 @@ export default defineConfig(({ mode }) => {
           display: 'standalone',
           orientation: 'portrait',
           categories: ['entertainment', 'social', 'video'],
-          start_url: '/',
+          start_url: '/shorts',
           scope: '/',
           icons: [
             {

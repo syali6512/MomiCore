@@ -41,6 +41,8 @@ import {
   processCustomThumbnail,
   MAX_VIDEO_SIZE_LABEL,
 } from '../utils/mediaInspect';
+import { resolveCreatorIdentity } from '../utils/creatorIdentity';
+import { buildShareUrl, shareExactLink } from '../utils/shareLink';
 import {
   AlertCircle,
   Bookmark,
@@ -59,6 +61,7 @@ import {
   Plus,
   Search,
   Send,
+  Share2,
   Sparkles,
   Star,
   UploadCloud,
@@ -151,6 +154,10 @@ interface MainHomeViewProps {
   onRefreshProfile?: () => void;
   openCreateNonce?: number;
   onConsumeCreateNonce?: () => void;
+  initialPostId?: string | null;
+  onClearInitialPostId?: () => void;
+  initialVibeId?: string | null;
+  onClearInitialVibeId?: () => void;
 }
 
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
@@ -369,6 +376,10 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   onRefreshProfile,
   openCreateNonce = 0,
   onConsumeCreateNonce,
+  initialPostId = null,
+  onClearInitialPostId,
+  initialVibeId = null,
+  onClearInitialVibeId,
 }) => {
   const [landscapePosts, setLandscapePosts] = useState<LandscapePost[]>(CURATED_LANDSCAPE_POSTS);
   const [suggestedStudios, setSuggestedStudios] = useState<StudioCard[]>(CURATED_STUDIOS);
@@ -659,13 +670,19 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             studioByKey.get(uid) ||
             studioByKey.get(String(vRow.author_username || ''));
           const vibeKey = `db-vibe-${String(vRow.id)}`;
+          const vibeIdentity = resolveCreatorIdentity({
+            studio,
+            profile: prof,
+            post: vRow,
+            currentUser,
+            ownerUserId: uid,
+          });
 
           dbVibes.push({
             id: vibeKey,
             userId: uid || undefined,
-            studioName: studio?.name || prof?.name || vRow.author_name || 'MomiCore Studio',
-            username:
-              studio?.username || studio?.handle || prof?.username || vRow.author_username || 'studio',
+            studioName: vibeIdentity.studioName,
+            username: vibeIdentity.username,
             avatar: sanitizeMediaSrc(
               studio?.avatar || studio?.avatar_url || studio?.dp_url || prof?.avatar,
               ''
@@ -695,6 +712,13 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           studioByKey.get(uid) ||
           studioByKey.get(String(row.profile_id || '')) ||
           studioByKey.get(String(row.author_username || ''));
+        const rowIdentity = resolveCreatorIdentity({
+          studio,
+          profile: prof,
+          post: row,
+          currentUser,
+          ownerUserId: uid,
+        });
         const cat = String(row.category || 'General');
         const catLower = cat.toLowerCase();
         const dur = Number(row.duration_seconds || 0);
@@ -718,9 +742,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             dbVibes.push({
               id: vibeKey,
               userId: uid || undefined,
-              studioName: studio?.name || prof?.name || row.author_name || 'MomiCore Studio',
-              username:
-                studio?.username || studio?.handle || prof?.username || row.author_username || 'studio',
+              studioName: rowIdentity.studioName,
+              username: rowIdentity.username,
               avatar: sanitizeMediaSrc(
                 studio?.avatar || studio?.avatar_url || studio?.dp_url || prof?.avatar,
                 ''
@@ -745,8 +768,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             isDbPost: true,
             postKind,
             userId: uid,
-            studioName: studio?.name || prof?.name || row.author_name || 'MomiCore Studio',
-            username: studio?.username || studio?.handle || prof?.username || row.author_username || 'studio',
+            studioName: rowIdentity.studioName,
+            username: rowIdentity.username,
             avatar: sanitizeMediaSrc(
               studio?.avatar || studio?.avatar_url || studio?.dp_url || prof?.avatar,
               ''
@@ -951,26 +974,43 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   };
 
   const handleSharePost = async (post: LandscapePost) => {
-    const url = window.location.href;
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: `${post.studioName} on MomiCore`,
-          text: post.caption,
-          url,
-        });
-        return;
-      } catch {
-        // User cancelled or unsupported
-      }
+    const shareUrl = buildShareUrl(post.postKind === 'long_video' ? 'video' : 'post', post.id);
+    if (typeof window !== 'undefined' && window.location.pathname === '/') {
+      window.history.replaceState({}, document.title, `/?post=${encodeURIComponent(post.id)}`);
     }
-    try {
-      await navigator.clipboard.writeText(url);
+    const result = await shareExactLink({
+      title: `${post.studioName} on MomiCore`,
+      text: post.caption || `Check out @${post.username} on MomiCore`,
+      url: shareUrl,
+    });
+    if (result === 'copied') {
       showToast('Post link copied!');
-    } catch {
-      showToast('Link ready to share.');
+    } else if (result === 'failed') {
+      showToast(`Link: ${shareUrl}`);
     }
   };
+
+  useEffect(() => {
+    if (!initialPostId || loadingFeed) return;
+    const match = landscapePosts.find(p => p.id === initialPostId);
+    if (!match) return;
+    const el = document.getElementById(`momi-post-${match.id}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (match.mediaType === 'video') {
+      setPlayingPostId(match.id);
+    }
+    onClearInitialPostId?.();
+  }, [initialPostId, landscapePosts, loadingFeed, onClearInitialPostId]);
+
+  useEffect(() => {
+    if (!initialVibeId || loadingFeed) return;
+    const idx = vibesList.findIndex(v => v.id === initialVibeId);
+    if (idx === -1) return;
+    setActiveVibeIndex(idx);
+    onClearInitialVibeId?.();
+  }, [initialVibeId, vibesList, loadingFeed, onClearInitialVibeId]);
 
   const handleOpenComments = async (post: LandscapePost) => {
     setCommentPost(post);
@@ -1679,7 +1719,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             }
           }
 
-          updateQueueItem(current.id, { progress: 85 });
+          updateQueueItem(current.id, { progress: 96, statusNote: 'Saving URL to database...' });
           const nowIso = new Date().toISOString();
           const finalDuration =
             itemMediaType === 'image' ? 0 : Math.max(1, current.durationSeconds);
@@ -1830,7 +1870,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     const isSaved = Boolean(savedPostIds[post.id]);
 
     return (
-      <article key={post.id} className="momi-card rounded-2xl overflow-hidden">
+      <article
+        key={post.id}
+        id={`momi-post-${post.id}`}
+        className="momi-card rounded-2xl overflow-hidden scroll-mt-20"
+      >
         {/* Card Header */}
         <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
           <button
@@ -1860,7 +1904,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 </span>
                 <VerifiedBadge isVerified={post.isVerified} mode="icon" />
               </div>
-              <p className="text-[11px] momi-muted truncate">{post.timeLocation}</p>
+              <p className="text-[11px] momi-muted truncate">
+                <span className="momi-gold font-medium">@{post.username}</span> · {post.timeLocation}
+              </p>
             </div>
           </button>
           <button
@@ -1972,9 +2018,10 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 type="button"
                 onClick={() => void handleSharePost(post)}
                 aria-label="Share"
-                className="min-h-[36px] flex items-center gap-1.5 momi-text hover:opacity-80 transition"
+                className="min-h-[36px] flex items-center gap-1.5 momi-text hover:opacity-80 active:scale-95 transition"
               >
-                <Send className="w-5 h-5" />
+                <Share2 className="w-5 h-5" />
+                <span className="text-xs font-semibold">Share</span>
               </button>
             </div>
 
@@ -2807,31 +2854,23 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    const url = window.location.href;
-                    if (navigator.share) {
-                      try {
-                        await navigator.share({
-                          title: `${activeVibe.studioName} Vibe`,
-                          text: activeVibe.caption,
-                          url,
-                        });
-                        return;
-                      } catch {
-                        // Cancelled
-                      }
-                    }
-                    try {
-                      await navigator.clipboard.writeText(url);
+                    const shareUrl = buildShareUrl('vibe', activeVibe.id);
+                    const result = await shareExactLink({
+                      title: `${activeVibe.studioName} Vibe`,
+                      text: activeVibe.caption || `Check out @${activeVibe.username}'s Vibe on MomiCore`,
+                      url: shareUrl,
+                    });
+                    if (result === 'copied') {
                       showToast('Vibe link copied!');
-                    } catch {
-                      showToast('Vibe ready to share.');
+                    } else if (result === 'failed') {
+                      showToast(`Link: ${shareUrl}`);
                     }
                   }}
                   aria-label="Share Vibe"
                   className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
                 >
                   <span className="w-10 h-10 rounded-full bg-black/55 border border-white/20 backdrop-blur-md flex items-center justify-center text-white">
-                    <Send className="w-5 h-5" />
+                    <Share2 className="w-5 h-5" />
                   </span>
                   <span className="text-[11px] font-bold text-white/95 drop-shadow">Share</span>
                 </button>

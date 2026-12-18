@@ -13,6 +13,7 @@ import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { classifyPostRowKind } from '../utils/mediaInspect';
+import { buildShareUrl, shareExactLink } from '../utils/shareLink';
 import {
   AlertCircle,
   ArrowLeft,
@@ -31,6 +32,7 @@ import {
   MonitorPlay,
   Music,
   Play,
+  Share2,
   ShieldCheck,
   SlidersHorizontal,
   SunMoon,
@@ -806,6 +808,26 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
 
                 <button
                   type="button"
+                  onClick={async () => {
+                    const cleanHandle = studioHandle.replace(/^@+/, '').trim() || studioKey;
+                    const shareUrl = buildShareUrl('studio', cleanHandle);
+                    const result = await shareExactLink({
+                      title: `${studioTitle} on MomiCore`,
+                      text: studioBio || `Visit @${cleanHandle} on MomiCore`,
+                      url: shareUrl,
+                    });
+                    if (result === 'copied') showToast('Studio link copied!');
+                    else if (result === 'failed') showToast(`Link: ${shareUrl}`);
+                  }}
+                  aria-label="Share Studio"
+                  className="mc-btn-raised min-h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 momi-gold" />
+                  <span>Share</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() =>
                     void toggleFollowAudience(studioKey, studioTitle, studioUserIdForFollow)
                   }
@@ -1158,18 +1180,41 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             onClick={e => e.stopPropagation()}
             className="w-full max-w-xl momi-modal rounded-3xl overflow-hidden"
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b momi-border">
+            <div className="flex items-center justify-between px-4 py-3 border-b momi-border gap-2">
               <p className="text-xs sm:text-sm font-bold momi-gold truncate">
                 {playingVideo.caption}
               </p>
-              <button
-                type="button"
-                onClick={() => setPlayingVideo(null)}
-                aria-label="Close video"
-                className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const shareUrl = buildShareUrl(
+                      playingVideo.mediaType === 'video' ? 'video' : 'post',
+                      playingVideo.id
+                    );
+                    const result = await shareExactLink({
+                      title: playingVideo.caption || `${studioTitle} on MomiCore`,
+                      text: playingVideo.caption || studioTitle,
+                      url: shareUrl,
+                    });
+                    if (result === 'copied') showToast('Link copied!');
+                    else if (result === 'failed') showToast(`Link: ${shareUrl}`);
+                  }}
+                  aria-label="Share video"
+                  className="min-h-[32px] px-2.5 rounded-full momi-btn-secondary text-[11px] font-bold flex items-center gap-1"
+                >
+                  <Share2 className="w-3.5 h-3.5 momi-gold" />
+                  <span>Share</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlayingVideo(null)}
+                  aria-label="Close video"
+                  className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
             {playingVideo.mediaType === 'video' ? (
               <video

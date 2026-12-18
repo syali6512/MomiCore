@@ -13,6 +13,8 @@ import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { classifyPostRowKind } from '../utils/mediaInspect';
+import { resolveCreatorIdentity } from '../utils/creatorIdentity';
+import { buildShareUrl, shareExactLink } from '../utils/shareLink';
 import type { StudioTargetInfo } from './StudioProfileView';
 import {
   Calendar,
@@ -23,6 +25,7 @@ import {
   Music,
   Play,
   Search,
+  Share2,
   Sparkles,
   Users,
   X,
@@ -397,14 +400,20 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
               : cat.replace(/^(Long Video|Landscape|Shorts|Community)\s*[·-]\s*/i, '').trim() ||
                 'Cinema';
 
+          const identity = resolveCreatorIdentity({
+            studio: st,
+            profile: prof,
+            post: row,
+            currentUser,
+            ownerUserId: uid,
+          });
           const mediaItem: ExploreMediaItem = {
             id: String(row.id),
             isDbPost: true,
             format: isLandscapeOrPost ? 'landscape' : 'short',
             studioId: uid || String(row.id),
-            studioName: st?.name || prof?.name || row.author_name || 'MomiCore Studio',
-            username:
-              st?.username || st?.handle || prof?.username || row.author_username || 'studio',
+            studioName: identity.studioName,
+            username: identity.username,
             avatar: sanitizeMediaSrc(
               st?.avatar || st?.avatar_url || st?.dp_url || prof?.avatar,
               ''
@@ -824,24 +833,44 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                             {vid.caption || `${vid.studioName} Feature`}
                           </p>
                           <div className="flex items-center gap-1 text-[11px] momi-gold">
-                            <span className="truncate">{vid.studioName}</span>
+                            <span className="truncate">@{vid.username}</span>
                             <VerifiedBadge isVerified={vid.isVerified} mode="icon" />
                           </div>
                         </div>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleLikeVideo(vid)}
-                        className="mc-btn-raised min-h-[32px] px-2.5 rounded-full text-[11px] font-bold font-mono-tabular flex items-center gap-1 shrink-0"
-                      >
-                        <Heart
-                          className={`w-3.5 h-3.5 ${
-                            vid.isLiked ? 'text-rose-500 fill-rose-500' : 'momi-gold'
-                          }`}
-                        />
-                        <span>{formatCompactCount(vid.likesCount)}</span>
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleLikeVideo(vid)}
+                          className="mc-btn-raised min-h-[32px] px-2.5 rounded-full text-[11px] font-bold font-mono-tabular flex items-center gap-1"
+                        >
+                          <Heart
+                            className={`w-3.5 h-3.5 ${
+                              vid.isLiked ? 'text-rose-500 fill-rose-500' : 'momi-gold'
+                            }`}
+                          />
+                          <span>{formatCompactCount(vid.likesCount)}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const shareUrl = buildShareUrl(
+                              vid.mediaType === 'video' ? 'video' : 'post',
+                              vid.id
+                            );
+                            await shareExactLink({
+                              title: vid.caption || `${vid.studioName} on MomiCore`,
+                              text: vid.caption || `@${vid.username}`,
+                              url: shareUrl,
+                            });
+                          }}
+                          aria-label="Share video"
+                          className="mc-btn-raised min-h-[32px] px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1"
+                        >
+                          <Share2 className="w-3.5 h-3.5 momi-gold" />
+                        </button>
+                      </div>
                     </div>
                   </article>
                 ))}
@@ -1007,14 +1036,35 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                   <p className="text-[10px] momi-muted truncate">@{playingVideo.username}</p>
                 </div>
               </button>
-              <button
-                type="button"
-                onClick={() => setPlayingVideo(null)}
-                aria-label="Close video"
-                className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const shareUrl = buildShareUrl(
+                      playingVideo.mediaType === 'video' ? 'video' : 'post',
+                      playingVideo.id
+                    );
+                    await shareExactLink({
+                      title: playingVideo.caption || `${playingVideo.studioName} on MomiCore`,
+                      text: playingVideo.caption || `@${playingVideo.username}`,
+                      url: shareUrl,
+                    });
+                  }}
+                  aria-label="Share video"
+                  className="min-h-[32px] px-2.5 rounded-full momi-btn-secondary text-[11px] font-bold flex items-center gap-1"
+                >
+                  <Share2 className="w-3.5 h-3.5 momi-gold" />
+                  <span>Share</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlayingVideo(null)}
+                  aria-label="Close video"
+                  className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
             {playingVideo.mediaType === 'video' ? (
               <video

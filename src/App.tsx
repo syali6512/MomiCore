@@ -83,6 +83,8 @@ export default function App() {
   const [viewedStudioTarget, setViewedStudioTarget] = useState<StudioTargetInfo | null>(null);
   const [studioReturnPath, setStudioReturnPath] = useState<'/' | '/explore'>('/');
   const [initialShortId, setInitialShortId] = useState<string | null>(null);
+  const [initialPostId, setInitialPostId] = useState<string | null>(null);
+  const [initialVibeId, setInitialVibeId] = useState<string | null>(null);
   const [hasSupabaseAuthSession, setHasSupabaseAuthSession] = useState(false);
 
   // Persistent Audius Music Player state (stays alive across route changes)
@@ -144,20 +146,60 @@ export default function App() {
     applyThemeMode(themeMode);
   }, [themeMode]);
 
-  useEffect(() => {
-    const onPopState = () => {
-      setPathname(window.location.pathname || '/');
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
-
-  useEffect(() => {
+  const applyUrlDeepLinks = useCallback(() => {
+    if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     if (params.has('owner') || window.location.hash.includes('owner')) {
       setIsAuthOpen(true);
     }
+    const shortParam = params.get('short')?.trim();
+    if (shortParam) {
+      setInitialShortId(shortParam);
+      if (window.location.pathname !== '/shorts') {
+        setPathname('/shorts');
+      }
+      return;
+    }
+    const postParam = params.get('post')?.trim();
+    if (postParam) {
+      setInitialPostId(postParam);
+    }
+    const vibeParam = params.get('vibe')?.trim();
+    if (vibeParam) {
+      setInitialVibeId(vibeParam);
+    }
+    const studioParam = (params.get('studio') || params.get('u'))?.trim();
+    if (studioParam && window.location.pathname.startsWith('/studio')) {
+      setViewedStudioTarget({
+        id: studioParam,
+        username: studioParam.replace(/^@+/, ''),
+        name: studioParam.replace(/^@+/, ''),
+        avatar: '',
+      });
+    } else if (params.get('studio')?.trim()) {
+      const cleanStudio = params.get('studio')!.trim().replace(/^@+/, '');
+      setViewedStudioTarget({
+        id: cleanStudio,
+        username: cleanStudio,
+        name: cleanStudio,
+        avatar: '',
+      });
+      setPathname('/studio');
+    }
   }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPathname(window.location.pathname || '/');
+      applyUrlDeepLinks();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [applyUrlDeepLinks]);
+
+  useEffect(() => {
+    applyUrlDeepLinks();
+  }, [applyUrlDeepLinks]);
 
   const handleRefreshProfile = useCallback(async () => {
     if (!isSupabaseConfigured) return;
@@ -614,6 +656,10 @@ export default function App() {
           onRefreshProfile={() => void handleRefreshProfile()}
           openCreateNonce={homeCreateNonce}
           onConsumeCreateNonce={handleConsumeCreateNonce}
+          initialPostId={initialPostId}
+          onClearInitialPostId={() => setInitialPostId(null)}
+          initialVibeId={initialVibeId}
+          onClearInitialVibeId={() => setInitialVibeId(null)}
         />
       )}
 

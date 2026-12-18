@@ -9,6 +9,7 @@ import { StudioAvatar, StudioCover } from './StudioMedia';
 import { applyMomiCoreWatermarkToImageFile } from '../utils/watermark';
 import { ownerFetch } from '../lib/ownerAuth';
 import { sanitizeCsvCell, sanitizeHttpUrl, sanitizeMediaSrc } from '../utils/safeUrl';
+import { resolveCreatorIdentity } from '../utils/creatorIdentity';
 import {
   UploadCloud,
   Users,
@@ -351,7 +352,16 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         if (!uid) continue;
         const st = studioByUserId.get(uid);
         const existing = mergedMap.get(uid);
-        const uname = String(st?.username || st?.handle || prof.username || existing?.username || 'studio');
+        const identity = resolveCreatorIdentity({
+          studio: st,
+          profile: prof,
+          ownerUserId: uid,
+        });
+        const uname = String(
+          identity.username && identity.username !== 'studio'
+            ? identity.username
+            : existing?.username || identity.username
+        );
         const ownerFlag =
           Boolean(existing?.isOwner) ||
           isOwnerEmail(prof.email) ||

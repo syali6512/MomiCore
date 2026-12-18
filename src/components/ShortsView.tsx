@@ -23,6 +23,8 @@ import {
   processCustomThumbnail,
   MAX_VIDEO_SIZE_LABEL,
 } from '../utils/mediaInspect';
+import { resolveCreatorIdentity } from '../utils/creatorIdentity';
+import { buildShareUrl, shareExactLink } from '../utils/shareLink';
 import { VerifiedBadge } from './VerifiedBadge';
 import { MomiLogo } from './MomiLogo';
 import { StudioAvatar, StudioCover } from './StudioMedia';
@@ -384,9 +386,15 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             studioByKey.get(uid) ||
             studioByKey.get(String(row.profile_id || '')) ||
             studioByKey.get(String(row.author_username || ''));
-          const authorName = studio?.name || prof?.name || row.author_name || 'MomiCore Studio';
-          const authorUsername =
-            studio?.username || studio?.handle || prof?.username || row.author_username || 'studio';
+          const identity = resolveCreatorIdentity({
+            studio,
+            profile: prof,
+            post: row,
+            currentUser,
+            ownerUserId: uid,
+          });
+          const authorName = identity.studioName;
+          const authorUsername = identity.username;
           const authorAvatar =
             studio?.avatar ||
             studio?.avatar_url ||
@@ -1055,7 +1063,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             }
           }
 
-          updateQueueItem(current.id, { progress: 85 });
+          updateQueueItem(current.id, { progress: 96, statusNote: 'Saving URL to database...' });
           const nowIso = new Date().toISOString();
           const finalDuration =
             itemMediaType === 'image' ? 0 : Math.max(1, current.durationSeconds);
@@ -1229,20 +1237,19 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         const firstPost = postRows[0];
         const isSelf = Boolean(currentUser && currentUser.id === profileId);
 
+        const profileIdentity = resolveCreatorIdentity({
+          studio: studioRow,
+          profile: profRow,
+          post: firstPost,
+          currentUser,
+          ownerUserId: profileId,
+        });
+
         const resolvedProfile: ShortsProfile = {
           id: profileId,
           userId: profileId,
-          username:
-            studioRow?.username ||
-            studioRow?.handle ||
-            profRow?.username ||
-            firstPost?.author_username ||
-            (isSelf ? currentUser!.username : 'creator'),
-          name:
-            studioRow?.name ||
-            profRow?.name ||
-            firstPost?.author_name ||
-            (isSelf ? currentUser!.name : 'MomiCore Creator'),
+          username: profileIdentity.username,
+          name: profileIdentity.studioName,
           avatar:
             studioRow?.avatar ||
             studioRow?.avatar_url ||
@@ -1539,24 +1546,19 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   };
 
   const handleShareShort = async (item: ShortItem) => {
-    const shareUrl = window.location.href;
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: `${item.author?.name || 'MomiCore'} Short`,
-          text: item.caption || 'Watch on MomiCore Shorts',
-          url: shareUrl,
-        });
-        return;
-      } catch {
-        // Cancelled
-      }
+    const shareUrl = buildShareUrl('short', item.id);
+    if (typeof window !== 'undefined' && window.location.pathname === '/shorts') {
+      window.history.replaceState({}, document.title, `/shorts?short=${encodeURIComponent(item.id)}`);
     }
-    try {
-      await navigator.clipboard.writeText(shareUrl);
+    const result = await shareExactLink({
+      title: `${item.author?.name || item.author?.username || 'MomiCore'} Short`,
+      text: item.caption || 'Watch on MomiCore Shorts',
+      url: shareUrl,
+    });
+    if (result === 'copied') {
       showToast('success', 'Short link copied!');
-    } catch {
-      showToast('info', 'Ready to share Short.');
+    } else if (result === 'failed') {
+      showToast('info', `Link: ${shareUrl}`);
     }
   };
 
@@ -2613,7 +2615,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       {playingLongVideo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3 sm:p-6">
           <div className="w-full max-w-2xl rounded-2xl bg-[#12070c] border border-[#d99b52]/40 overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 gap-2">
               <div className="min-w-0">
                 <h3 className="font-display font-bold text-sm text-[#f9eed4] truncate">
                   {playingLongVideo.title}
@@ -2622,14 +2624,34 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                   {playingLongVideo.category} · {formatDurationMMSS(playingLongVideo.durationSeconds)}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setPlayingLongVideo(null)}
-                aria-label="Close video player"
-                className="w-10 h-10 rounded-xl bg-black/40 border border-white/15 flex items-center justify-center text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const shareUrl = buildShareUrl('video', playingLongVideo.id);
+                    const res = await shareExactLink({
+                      title: playingLongVideo.title,
+                      text: playingLongVideo.caption || playingLongVideo.title,
+                      url: shareUrl,
+                    });
+                    if (res === 'copied') showToast('success', 'Video link copied!');
+                    else if (res === 'failed') showToast('info', `Link: ${shareUrl}`);
+                  }}
+                  aria-label="Share video"
+                  className="min-h-[36px] px-3 rounded-xl bg-black/45 border border-[#d99b52]/45 text-xs font-bold text-[#f0cf7b] flex items-center gap-1.5"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Share</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlayingLongVideo(null)}
+                  aria-label="Close video player"
+                  className="w-9 h-9 rounded-xl bg-black/40 border border-white/15 flex items-center justify-center text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
             <video
               src={sanitizeMediaSrc(playingLongVideo.videoUrl, '')}

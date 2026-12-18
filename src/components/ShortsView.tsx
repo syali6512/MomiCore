@@ -12,10 +12,16 @@ import {
   getCachedFollowedStudios,
 } from '../services/socialPersistence';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
-import { inspectMediaUpload, DetectedOrientation } from '../utils/mediaInspect';
+import {
+  inspectMediaUpload,
+  DetectedOrientation,
+  detectUploadDestination,
+  classifyPostRowKind,
+} from '../utils/mediaInspect';
 import { VerifiedBadge } from './VerifiedBadge';
 import { MomiLogo } from './MomiLogo';
 import { StudioAvatar, StudioCover } from './StudioMedia';
+import { ShortsRecorderModal } from './shorts/ShortsRecorderModal';
 import {
   ArrowLeft,
   Bookmark,
@@ -40,7 +46,7 @@ import {
   AlertCircle,
   User as UserIcon,
   Clock,
-  Video as VideoIcon,
+  Sparkles,
 } from 'lucide-react';
 
 export interface ShortsProfile {
@@ -99,19 +105,6 @@ interface ShortsViewProps {
   closeProfileNonce?: number;
   onProfileVisibilityChange?: (isOpen: boolean) => void;
 }
-
-const PRESET_CATEGORIES = [
-  'Movies & Cinema',
-  'Drama Series',
-  'Fashion & Atelier',
-  'Music & Audio',
-  'Learning Courses',
-  'Culinary Arts',
-  'Tech & Engineering',
-  'Architecture & Design',
-  'Travel & Documentaries',
-  'General',
-];
 
 function formatDurationMMSS(seconds: number): string {
   const safe = Math.max(0, Math.round(seconds));
@@ -235,9 +228,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
 
-  // Upload state
+  // Upload & Recorder state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
-  const [uploadFormatTab, setUploadFormatTab] = useState<'short' | 'landscape' | 'vibe'>('short');
+  const [isRecorderOpen, setIsRecorderOpen] = useState(false);
+  const [recordedFilterBadge, setRecordedFilterBadge] = useState('');
   const [pendingUploadAfterLogin, setPendingUploadAfterLogin] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [filePreviewUrl, setFilePreviewUrl] = useState('');
@@ -248,11 +242,9 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const [thumbnailBlob, setThumbnailBlob] = useState<Blob | null>(null);
   const [inspectingFile, setInspectingFile] = useState(false);
   const [caption, setCaption] = useState('');
-  const [titleInput, setTitleInput] = useState('');
-  const [category, setCategory] = useState('Movies & Cinema');
-  const [customCategory, setCustomCategory] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadDoneLabel, setUploadDoneLabel] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState('');
 
   // Profile overlay & Edit modal state
@@ -357,11 +349,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       );
 
       const mapped: ShortItem[] = (postsRes.data || [])
-        .filter((row: any) => {
-          const dur = Number(row.duration_seconds || 0);
-          const cat = String(row.category || '').toLowerCase();
-          return dur < 120 && !cat.startsWith('landscape') && !cat.startsWith('vibe');
-        })
+        .filter((row: any) =>
+          classifyPostRowKind({
+            media_type: row.media_type,
+            category: row.category,
+            duration_seconds: row.duration_seconds,
+          }) === 'short'
+        )
         .map((row: any) => {
           const uid = String(row.user_id || '');
           const prof = profileById.get(uid);
@@ -543,13 +537,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       if (!vid) return;
       vid.muted = isMuted;
       const isManuallyPaused = Boolean(pausedIds[item.id]);
-      if (idx === activeIndex && !isManuallyPaused && !isUploadOpen && !activeProfile) {
+      if (idx === activeIndex && !isManuallyPaused && !isUploadOpen && !isRecorderOpen && !activeProfile) {
         vid.play().catch(() => {});
       } else {
         vid.pause();
       }
     });
-  }, [activeIndex, shorts, isMuted, pausedIds, isUploadOpen, activeProfile]);
+  }, [activeIndex, shorts, isMuted, pausedIds, isUploadOpen, isRecorderOpen, activeProfile]);
 
   const scrollToSlide = useCallback(
     (targetIndex: number) => {
@@ -565,7 +559,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   // Desktop ArrowUp/ArrowDown keyboard navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isUploadOpen || activeProfile || isEditProfileOpen || playingLongVideo) return;
+      if (isUploadOpen || isRecorderOpen || activeProfile || isEditProfileOpen || playingLongVideo) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowDown') {
@@ -578,7 +572,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, isUploadOpen, activeProfile, isEditProfileOpen, playingLongVideo, scrollToSlide]);
+  }, [activeIndex, isUploadOpen, isRecorderOpen, activeProfile, isEditProfileOpen, playingLongVideo, scrollToSlide]);
 
   useEffect(() => {
     return () => {
@@ -723,17 +717,23 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     setDetectedOrientation(null);
     setDetectedDims(null);
     setThumbnailBlob(null);
-    setUploadFormatTab('short');
+    setRecordedFilterBadge('');
     setCaption('');
-    setTitleInput('');
-    setCustomCategory('');
     setUploadError('');
+    setUploadProgress(0);
+    setUploadDoneLabel(null);
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleOpenRecorder = () => {
+    setIsUploadOpen(false);
+    setIsRecorderOpen(true);
+  };
+
+  const handleUseRecordedVideo = async (file: File, filterName: string) => {
+    setIsRecorderOpen(false);
     setUploadError('');
+    setUploadDoneLabel(null);
+    setIsUploadOpen(true);
     setInspectingFile(true);
     if (filePreviewUrl && filePreviewUrl.startsWith('blob:')) {
       URL.revokeObjectURL(filePreviewUrl);
@@ -747,13 +747,39 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       setDetectedDims({ w: info.width, h: info.height });
       setThumbnailBlob(info.thumbnailBlob);
       setFilePreviewUrl(info.previewUrl);
-      setUploadFormatTab(prev => {
-        if (prev === 'vibe') return 'vibe';
-        if (info.orientation === 'landscape' || info.durationSeconds >= 120) {
-          return 'landscape';
-        }
-        return 'short';
-      });
+      setRecordedFilterBadge(filterName && filterName !== 'Original' ? filterName : '');
+    } catch (err: any) {
+      setSelectedFile(null);
+      setDetectedMediaType(null);
+      setDetectedDuration(0);
+      setDetectedOrientation(null);
+      setDetectedDims(null);
+      setRecordedFilterBadge('');
+      setUploadError(err?.message || 'Unable to inspect recorded video.');
+    } finally {
+      setInspectingFile(false);
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError('');
+    setUploadDoneLabel(null);
+    setRecordedFilterBadge('');
+    setInspectingFile(true);
+    if (filePreviewUrl && filePreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(filePreviewUrl);
+    }
+    try {
+      const info = await inspectMediaUpload(file);
+      setSelectedFile(info.normalizedFile || file);
+      setDetectedMediaType(info.mediaType);
+      setDetectedDuration(info.durationSeconds);
+      setDetectedOrientation(info.orientation);
+      setDetectedDims({ w: info.width, h: info.height });
+      setThumbnailBlob(info.thumbnailBlob);
+      setFilePreviewUrl(info.previewUrl);
     } catch (err: any) {
       setSelectedFile(null);
       setDetectedMediaType(null);
@@ -796,14 +822,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       return;
     }
 
-    const chosenCategory =
-      category === '__custom__' ? customCategory.trim() || 'General' : category;
-
     setUploading(true);
-    setUploadProgress(0);
+    setUploadProgress(15);
     try {
       // 1. Upload media file to Supabase Storage bucket 'shorts'
-      setUploadProgress(25);
+      setUploadProgress(30);
       const fileExt = selectedFile.name.split('.').pop() || (detectedMediaType === 'video' ? 'mp4' : 'jpg');
       const fileName = `creator_${sessionUser.id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${fileExt}`;
       const filePath = `uploads/${fileName}`;
@@ -845,138 +868,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       setUploadProgress(85);
       const nowIso = new Date().toISOString();
       const finalDuration = detectedMediaType === 'image' ? 0 : Math.max(1, detectedDuration);
-      const aspectRatioLabel =
-        detectedOrientation === 'landscape' || uploadFormatTab === 'landscape' ? '16:9' : '9:16';
+      const autoDest = detectUploadDestination(
+        detectedMediaType,
+        detectedOrientation,
+        finalDuration
+      );
 
-      if (uploadFormatTab === 'vibe') {
-        const twentyFourHoursMs = 24 * 60 * 60 * 1000;
-        const expiresIso = new Date(Date.now() + twentyFourHoursMs).toISOString();
-        let savedToVibes = false;
-
-        let { data: vibeRow, error: vibeErr } = await supabase
-          .from('vibes')
-          .insert({
-            user_id: sessionUser.id,
-            author_name: currentUser.name,
-            author_username: currentUser.username,
-            media_type: detectedMediaType,
-            media_url: publicUrl,
-            thumbnail_url: uploadedThumbUrl || null,
-            caption: caption.trim(),
-            aspect_ratio: aspectRatioLabel,
-            duration_seconds: finalDuration,
-            created_at: nowIso,
-            expires_at: expiresIso,
-          })
-          .select('id, created_at')
-          .single();
-
-        if (vibeErr && /column|schema cache/i.test(vibeErr.message || '')) {
-          const retryVibe = await supabase
-            .from('vibes')
-            .insert({
-              user_id: sessionUser.id,
-              media_type: detectedMediaType,
-              media_url: publicUrl,
-              caption: caption.trim(),
-              duration_seconds: finalDuration,
-              created_at: nowIso,
-              expires_at: expiresIso,
-            })
-            .select('id, created_at')
-            .single();
-          vibeRow = retryVibe.data;
-          vibeErr = retryVibe.error;
-        }
-
-        if (!vibeErr && vibeRow) {
-          savedToVibes = true;
-        } else {
-          let { data: fallbackPost, error: fallbackErr } = await supabase
-            .from('posts')
-            .insert({
-              user_id: sessionUser.id,
-              profile_id: sessionUser.id,
-              author_name: currentUser.name,
-              author_username: currentUser.username,
-              author_cover: currentUser.bannerUrl || '',
-              author_bio: currentUser.bio || 'MomiCore Creator',
-              author_is_verified: Boolean(currentUser.isVerified),
-              media_type: detectedMediaType,
-              media_url: publicUrl,
-              thumbnail_url: uploadedThumbUrl || (detectedMediaType === 'image' ? publicUrl : null),
-              caption: caption.trim(),
-              category: 'Vibe · 24h',
-              duration_seconds: finalDuration,
-              likes_count: 0,
-              created_at: nowIso,
-            })
-            .select('id, created_at')
-            .single();
-
-          if (fallbackErr && /column|schema cache/i.test(fallbackErr.message || '')) {
-            const retryFallback = await supabase
-              .from('posts')
-              .insert({
-                user_id: sessionUser.id,
-                media_type: detectedMediaType,
-                media_url: publicUrl,
-                thumbnail_url: uploadedThumbUrl || (detectedMediaType === 'image' ? publicUrl : null),
-                caption: caption.trim(),
-                category: 'Vibe · 24h',
-                duration_seconds: finalDuration,
-                likes_count: 0,
-                created_at: nowIso,
-              })
-              .select('id, created_at')
-              .single();
-            fallbackPost = retryFallback.data;
-            fallbackErr = retryFallback.error;
-          }
-
-          if (fallbackErr || !fallbackPost) {
-            throw new Error(fallbackErr?.message || vibeErr?.message || 'Could not save Vibe.');
-          }
-          vibeRow = fallbackPost;
-        }
-
-        try {
-          const existing = JSON.parse(window.localStorage.getItem('momicore_vibes_24h') || '[]');
-          const entry = {
-            id: `${savedToVibes ? 'db-vibe' : 'post-vibe'}-${String(vibeRow?.id || Date.now())}`,
-            studioName: currentUser.name,
-            username: currentUser.username,
-            avatar: sanitizeMediaSrc(currentUser.avatar, ''),
-            mediaType: detectedMediaType,
-            mediaUrl: publicUrl,
-            caption: caption.trim(),
-            isVerified: Boolean(currentUser.isVerified),
-            createdAtMs: Date.now(),
-            likesCount: 0,
-          };
-          window.localStorage.setItem(
-            'momicore_vibes_24h',
-            JSON.stringify([entry, ...(Array.isArray(existing) ? existing : [])])
-          );
-        } catch {
-          // Ignore storage restrictions
-        }
-
-        setUploadProgress(100);
-        resetUploadForm();
-        setIsUploadOpen(false);
-        setShowUploadSuccessAnim(true);
-        window.setTimeout(() => setShowUploadSuccessAnim(false), 1800);
-        showToast('success', 'Posted 24h Vibe!');
-        return;
-      }
-
-      const targetCategory =
-        uploadFormatTab === 'landscape'
-          ? `Landscape · ${chosenCategory}`
-          : chosenCategory;
-
-      // 3. INSERT directly into Supabase public.posts and wait for success BEFORE closing modal
+      // 3. INSERT directly into Supabase public.posts and wait for success
       let { data: insertedPost, error: insertError } = await supabase
         .from('posts')
         .insert({
@@ -985,13 +883,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
           author_name: currentUser.name,
           author_username: currentUser.username,
           author_cover: currentUser.bannerUrl || '',
-          author_bio: currentUser.bio || 'MomiCore Creator',
+          author_bio: currentUser.bio || 'MomiCore Studio Creator',
           author_is_verified: Boolean(currentUser.isVerified),
           media_type: detectedMediaType,
           media_url: publicUrl,
           thumbnail_url: uploadedThumbUrl || (detectedMediaType === 'image' ? publicUrl : null),
           caption: caption.trim(),
-          category: targetCategory,
+          category: autoDest.category,
           duration_seconds: finalDuration,
           likes_count: 0,
           created_at: nowIso,
@@ -1008,7 +906,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             media_url: publicUrl,
             thumbnail_url: uploadedThumbUrl || (detectedMediaType === 'image' ? publicUrl : null),
             caption: caption.trim(),
-            category: targetCategory,
+            category: autoDest.category,
             duration_seconds: finalDuration,
             likes_count: 0,
             created_at: nowIso,
@@ -1034,28 +932,23 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         pioneerUnlockedNow = pioneerRes.newlyUnlocked;
       }
 
-      // 4. Re-fetch feed directly from Supabase (do NOT rely on local-only state)
+      // 4. Re-fetch feed directly from Supabase
       await loadShortsFeed();
-      const publishedFormat = uploadFormatTab;
-      resetUploadForm();
-      setIsUploadOpen(false);
+      setUploadDoneLabel(autoDest.label);
       setShowUploadSuccessAnim(true);
-      window.setTimeout(() => setShowUploadSuccessAnim(false), 1800);
+      window.setTimeout(() => setShowUploadSuccessAnim(false), 1400);
 
       if (pioneerUnlockedNow) {
         showToast('success', 'Verified + BADGE Unlocked! 5 videos live — Extra 25% active!');
-      } else if (publishedFormat === 'landscape') {
-        showToast('success', 'Posted Landscape (16:9) to Studio Feed!');
-      } else {
-        showToast('success', 'Posted to Shorts (9:16)!');
+      } else if (autoDest.destination === 'shorts') {
         setActiveIndex(0);
         window.setTimeout(() => scrollToSlide(0), 120);
       }
     } catch (err: any) {
+      setUploadProgress(0);
       setUploadError(err?.message || 'Upload failed. Please try again.');
     } finally {
       setUploading(false);
-      setUploadProgress(0);
     }
   };
 
@@ -1448,21 +1341,21 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
           <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={handleOpenRecorder}
+              aria-label="Record Short with real-time filters"
+              className="mc-btn-raised h-9 px-2.5 rounded-full flex items-center gap-1 text-[11px] font-bold text-[#f4cf8e]"
+            >
+              <Camera className="w-3.5 h-3.5 text-[#eab97c]" />
+              <span>Record</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setIsSearchOpen(v => !v)}
               aria-label="Search Shorts"
               className="mc-btn-raised w-9 h-9 rounded-full flex items-center justify-center"
             >
               <Search className="w-4 h-4 text-[#eeb97a]" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleUploadButtonPress}
-              aria-label="Create Short"
-              className="mc-btn-copper h-9 px-2.5 rounded-full flex items-center gap-1 text-[11px] font-bold"
-            >
-              <VideoIcon className="w-4 h-4" />
-              <Plus className="w-3 h-3 stroke-[2.6]" />
             </button>
           </div>
         </div>
@@ -1581,16 +1474,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             <p className="text-sm text-[#e5d8c2]">
               {searchFilter.trim()
                 ? `No 9:16 Shorts matched "${searchFilter.trim()}".`
-                : 'No 9:16 Shorts posted yet. Be the first Studio to upload!'}
+                : 'No 9:16 Shorts posted yet. Tap + Upload below to post a portrait short video!'}
             </p>
-            <button
-              type="button"
-              onClick={handleUploadButtonPress}
-              className="min-h-[44px] px-6 py-2.5 rounded-full mc-btn-copper text-xs font-bold flex items-center gap-2"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Upload Short</span>
-            </button>
           </div>
         ) : (
           visibleShorts.map((item, idx) => {
@@ -1925,210 +1810,215 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         </div>
       )}
 
-      {/* ONE UPLOAD MODAL (Simple, adaptive mobile design: big preview on top, 1 file button, 1 caption box, big Post Short button at bottom) */}
-      {isUploadOpen && (
-        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-md p-0 sm:p-4">
-          <div className="relative w-full max-w-md max-h-[95dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[#d99b52]/50 bg-[linear-gradient(155deg,#2a0813,#0a261e)] p-5 sm:p-6 shadow-2xl text-[#faf5ea]">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="font-display text-xl font-bold text-[#f9eed4]">Create Post</h2>
-                <p className="text-xs text-[#cbbba2]">Share a Short or Video</p>
-              </div>
-              <button
-                type="button"
-                onPointerDown={e => e.stopPropagation()}
-                onClick={e => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  resetUploadForm();
-                  setIsUploadOpen(false);
-                }}
-                aria-label="Close upload dialog"
-                className="w-10 h-10 rounded-xl bg-black/45 border border-white/15 flex items-center justify-center text-[#e5d8c2] hover:bg-white/10"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {/* ONE UPLOAD MODAL (Auto-detect: Image -> Community Posts, Portrait short -> Shorts, Landscape/Longer -> Long Video) */}
+      {isUploadOpen && (() => {
+        const autoDest = detectedMediaType
+          ? detectUploadDestination(detectedMediaType, detectedOrientation, detectedDuration)
+          : null;
 
-            <div className="grid grid-cols-3 gap-1.5 mb-3">
-              <button
-                type="button"
-                onClick={() => setUploadFormatTab('short')}
-                className={`min-h-[36px] rounded-xl text-[11px] font-bold px-1.5 ${
-                  uploadFormatTab === 'short' ? 'mc-btn-copper' : 'mc-btn-raised'
-                }`}
-              >
-                Short (9:16)
-              </button>
-              <button
-                type="button"
-                onClick={() => setUploadFormatTab('landscape')}
-                className={`min-h-[36px] rounded-xl text-[11px] font-bold px-1.5 ${
-                  uploadFormatTab === 'landscape' ? 'mc-btn-copper' : 'mc-btn-raised'
-                }`}
-              >
-                Landscape (16:9)
-              </button>
-              <button
-                type="button"
-                onClick={() => setUploadFormatTab('vibe')}
-                className={`min-h-[36px] rounded-xl text-[11px] font-bold px-1.5 ${
-                  uploadFormatTab === 'vibe' ? 'mc-btn-copper' : 'mc-btn-raised'
-                }`}
-              >
-                Vibe (24h)
-              </button>
-            </div>
-
-            {uploadError && (
-              <div className="mb-4 p-3.5 rounded-2xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs font-medium flex items-start gap-2.5 shadow-lg">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-                <span className="leading-relaxed">{uploadError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmitUpload} className="space-y-4">
-              {/* TOP: AUTO-ADJUSTING PREVIEW BOX */}
-              <div
-                style={
-                  detectedDims
-                    ? { aspectRatio: `${detectedDims.w} / ${detectedDims.h}` }
-                    : undefined
-                }
-                className={`relative ${
-                  detectedDims
-                    ? detectedOrientation === 'portrait'
-                      ? 'h-[280px] max-w-full mx-auto'
-                      : 'w-full max-h-[280px]'
-                    : uploadFormatTab === 'landscape'
-                    ? 'w-full aspect-video'
-                    : 'aspect-[9/16] max-h-[280px] mx-auto'
-                } rounded-2xl overflow-hidden bg-black/70 border border-[#d99b52]/40 shadow-xl flex items-center justify-center`}
-              >
-                {inspectingFile ? (
-                  <div className="flex flex-col items-center gap-2.5 text-[#f0cf7b] p-6 text-center">
-                    <Loader2 className="w-8 h-8 animate-spin" />
-                    <span className="text-xs font-semibold">Detecting photo/video & aspect...</span>
-                  </div>
-                ) : filePreviewUrl && detectedMediaType ? (
-                  <>
-                    {detectedMediaType === 'video' ? (
-                      <video
-                        src={filePreviewUrl}
-                        muted
-                        playsInline
-                        controls
-                        className="w-full h-full object-contain bg-black"
-                      />
-                    ) : (
-                      <img
-                        src={filePreviewUrl}
-                        alt="Preview"
-                        className="w-full h-full object-contain bg-black"
-                      />
-                    )}
-                    <label className="absolute bottom-3 right-3 cursor-pointer px-3 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 border border-white/25 text-xs font-semibold text-white backdrop-blur-md shadow-lg flex items-center gap-1.5 transition">
-                      <input
-                        type="file"
-                        accept="image/*,video/*"
-                        onChange={handleFileChange}
-                        className="hidden"
-                      />
-                      <span>Change Media</span>
-                    </label>
-                  </>
-                ) : (
-                  <label className="absolute inset-0 cursor-pointer flex flex-col items-center justify-center gap-3 p-6 text-center hover:bg-white/[0.03] transition">
-                    <input
-                      type="file"
-                      accept="image/*,video/*"
-                      onChange={handleFileChange}
-                      className="hidden"
-                    />
-                    <div className="w-14 h-14 rounded-2xl bg-[#d99b52]/20 border border-[#d99b52]/50 flex items-center justify-center text-[#f0cf7b]">
-                      <UploadCloud className="w-7 h-7" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-sm font-bold text-[#f9eed4]">Auto-Detect Preview</p>
-                      <p className="text-xs text-[#cbbba2]">Tap below to pick photo or video</p>
-                    </div>
-                  </label>
-                )}
-              </div>
-
-              {/* MIDDLE: CHOOSE PHOTO / VIDEO + DETECTED INFO + CAPTION */}
-              <div className="space-y-3">
-                <label className="block cursor-pointer w-full">
-                  <input
-                    type="file"
-                    accept="image/*,video/*"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-                  <div className="w-full min-h-[48px] rounded-xl bg-black/45 hover:bg-black/60 border border-[#d99b52]/40 px-4 py-3 flex items-center justify-center gap-2 text-xs font-bold text-[#f5ebd6] shadow transition">
-                    <UploadCloud className="w-4 h-4 text-[#d99b52]" />
-                    <span>{selectedFile ? 'Choose Different Photo / Video' : 'Choose Photo / Video'}</span>
-                  </div>
-                </label>
-
-                {detectedMediaType && (
-                  <div
-                    className={`rounded-xl px-3.5 py-2.5 border flex items-center justify-between text-xs font-bold ${
-                      uploadFormatTab === 'short'
-                        ? 'bg-emerald-950/60 border-emerald-400/45 text-emerald-200'
-                        : 'bg-amber-950/60 border-[#f0cf7b]/45 text-[#f9eed4]'
-                    }`}
-                  >
-                    <span>
-                      {detectedMediaType === 'video' ? 'Video' : 'Photo'} ·{' '}
-                      {detectedOrientation === 'landscape' ? 'Landscape (16:9)' : 'Portrait (9:16)'}
-                    </span>
-                    <span className="text-[11px] font-mono opacity-85">
-                      {detectedMediaType === 'image' ? '0s' : `${detectedDuration}s`} →{' '}
-                      {uploadFormatTab === 'vibe' ? 'vibes' : 'posts'}
-                    </span>
-                  </div>
-                )}
-
+        return (
+          <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-md p-0 sm:p-4">
+            <div className="relative w-full max-w-md max-h-[95dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[#d99b52]/50 bg-[linear-gradient(155deg,#2a0813,#0a261e)] p-5 sm:p-6 shadow-2xl text-[#faf5ea]">
+              <div className="flex items-center justify-between mb-4">
                 <div>
-                  <textarea
-                    rows={2}
-                    value={caption}
-                    onChange={e => setCaption(e.target.value)}
-                    placeholder="Optional caption — 1 tap to post..."
-                    className="w-full rounded-xl bg-black/45 border border-[#d99b52]/40 px-4 py-3 text-sm text-white placeholder:text-[#a89b87] focus:outline-none focus:border-[#e5c158] resize-none shadow-inner"
-                  />
+                  <h2 className="font-display text-xl font-bold text-[#f9eed4]">Upload to Studio</h2>
+                  <p className="text-xs text-[#cbbba2]">Pick a photo or video and add a title</p>
                 </div>
+                <button
+                  type="button"
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    resetUploadForm();
+                    setIsUploadOpen(false);
+                  }}
+                  aria-label="Close upload dialog"
+                  className="w-10 h-10 rounded-xl bg-black/45 border border-white/15 flex items-center justify-center text-[#e5d8c2] hover:bg-white/10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              {/* BOTTOM: POST BUTTON */}
-              <button
-                type="submit"
-                disabled={uploading || inspectingFile || !selectedFile}
-                className="w-full min-h-[52px] py-3.5 rounded-xl bg-gradient-to-r from-[#8b1738] via-[#a31d43] to-[#c98b40] hover:brightness-110 text-white font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 shadow-xl disabled:opacity-40 transition"
-              >
-                {uploading ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>Uploading... {uploadProgress}%</span>
-                  </>
-                ) : (
-                  <>
-                    <UploadCloud className="w-5 h-5" />
-                    <span>
-                      {uploadFormatTab === 'vibe'
-                        ? 'Post 24h Vibe'
-                        : uploadFormatTab === 'landscape'
-                        ? 'Post Landscape (16:9)'
-                        : 'Post Short (9:16)'}
-                    </span>
-                  </>
-                )}
-              </button>
-            </form>
+              {uploadDoneLabel ? (
+                <div className="py-6 px-3 text-center space-y-4">
+                  <div className="w-16 h-16 mx-auto rounded-full bg-emerald-600/95 border-2 border-emerald-200/80 flex items-center justify-center text-white shadow-xl">
+                    <CheckCircle2 className="w-9 h-9" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="font-display text-xl font-bold text-[#f9eed4]">Done</h3>
+                    <p className="text-xs text-[#e5d8c2]">
+                      Published to <span className="font-bold text-[#f0cf7b]">{uploadDoneLabel}</span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetUploadForm();
+                      setIsUploadOpen(false);
+                    }}
+                    className="w-full min-h-[48px] rounded-full mc-btn-copper text-sm font-bold"
+                  >
+                    Done
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {uploadError && (
+                    <div className="mb-4 p-3.5 rounded-2xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs font-medium flex items-start gap-2.5 shadow-lg">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                      <span className="leading-relaxed">{uploadError}</span>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSubmitUpload} className="space-y-4">
+                    {/* AUTO-ADJUSTING PREVIEW BOX */}
+                    <div
+                      style={
+                        detectedDims
+                          ? { aspectRatio: `${detectedDims.w} / ${detectedDims.h}` }
+                          : undefined
+                      }
+                      className={`relative ${
+                        detectedDims
+                          ? detectedOrientation === 'portrait'
+                            ? 'h-[260px] max-w-full mx-auto'
+                            : 'w-full max-h-[260px]'
+                          : 'w-full aspect-video'
+                      } rounded-2xl overflow-hidden bg-black/70 border border-[#d99b52]/40 shadow-xl flex items-center justify-center`}
+                    >
+                      {inspectingFile ? (
+                        <div className="flex flex-col items-center gap-2.5 text-[#f0cf7b] p-6 text-center">
+                          <Loader2 className="w-8 h-8 animate-spin" />
+                          <span className="text-xs font-semibold">Auto-detecting media...</span>
+                        </div>
+                      ) : filePreviewUrl && detectedMediaType ? (
+                        detectedMediaType === 'video' ? (
+                          <video
+                            src={filePreviewUrl}
+                            muted
+                            playsInline
+                            controls
+                            className="w-full h-full object-contain bg-black"
+                          />
+                        ) : (
+                          <img
+                            src={filePreviewUrl}
+                            alt="Preview"
+                            className="w-full h-full object-contain bg-black"
+                          />
+                        )
+                      ) : (
+                        <label className="absolute inset-0 cursor-pointer flex flex-col items-center justify-center gap-3 p-6 text-center hover:bg-white/[0.03] transition">
+                          <input
+                            type="file"
+                            accept="image/*,video/*"
+                            onChange={handleFileChange}
+                            className="hidden"
+                          />
+                          <div className="w-14 h-14 rounded-2xl bg-[#d99b52]/20 border border-[#d99b52]/50 flex items-center justify-center text-[#f0cf7b]">
+                            <UploadCloud className="w-7 h-7" />
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-sm font-bold text-[#f9eed4]">Tap to pick photo or video</p>
+                          </div>
+                        </label>
+                      )}
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block cursor-pointer w-full">
+                          <input
+                            type="file"
+                            accept="image/*,video/*"
+                            onChange={handleFileChange}
+                            className="hidden"
+                          />
+                          <div className="w-full min-h-[48px] rounded-xl bg-black/45 hover:bg-black/60 border border-[#d99b52]/40 px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-[#f5ebd6] shadow transition">
+                            <UploadCloud className="w-4 h-4 text-[#d99b52] shrink-0" />
+                            <span className="truncate">{selectedFile ? 'Change File' : 'Pick File'}</span>
+                          </div>
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={handleOpenRecorder}
+                          className="w-full min-h-[48px] rounded-xl bg-[#4b091a]/80 hover:bg-[#5e0d22] border border-[#eab97c]/55 px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-[#f4cf8e] shadow transition"
+                        >
+                          <Sparkles className="w-4 h-4 text-[#eab97c] shrink-0" />
+                          <span className="truncate">Record</span>
+                        </button>
+                      </div>
+
+                      {recordedFilterBadge && (
+                        <div className="rounded-xl px-3.5 py-2 border border-emerald-400/40 bg-emerald-950/45 flex items-center justify-between text-xs font-semibold text-emerald-100">
+                          <span className="flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-[#eab97c]" />
+                            <span>Live Filter Applied</span>
+                          </span>
+                          <span className="font-bold text-[#f4cf8e]">{recordedFilterBadge}</span>
+                        </div>
+                      )}
+
+                      {autoDest && (
+                        <div className="rounded-xl px-3.5 py-2.5 border border-[#d99b52]/45 bg-black/35 flex items-center justify-between text-xs font-bold text-[#f9eed4]">
+                          <span className="text-[#cbbba2] font-medium">Auto-detected:</span>
+                          <span className="text-[#f0cf7b]">{autoDest.label}</span>
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-xs font-medium text-[#cbbba2] mb-1">Title</label>
+                        <input
+                          type="text"
+                          value={caption}
+                          onChange={e => setCaption(e.target.value)}
+                          placeholder="Add a title..."
+                          className="w-full min-h-[46px] rounded-xl bg-black/45 border border-[#d99b52]/40 px-4 text-sm text-white placeholder:text-[#a89b87] focus:outline-none focus:border-[#e5c158] shadow-inner"
+                        />
+                      </div>
+
+                      {uploading && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs font-bold text-[#f0cf7b]">
+                            <span>Uploading...</span>
+                            <span className="font-mono">{uploadProgress}%</span>
+                          </div>
+                          <div className="h-2 rounded-full bg-black/50 border border-[#d99b52]/35 overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-[#8b1738] via-[#d99b52] to-[#10b981] transition-all duration-300"
+                              style={{ width: `${uploadProgress}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={uploading || inspectingFile || !selectedFile}
+                      className="w-full min-h-[52px] py-3.5 rounded-xl bg-gradient-to-r from-[#8b1738] via-[#a31d43] to-[#c98b40] hover:brightness-110 text-white font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 shadow-xl disabled:opacity-40 transition"
+                    >
+                      {uploading ? (
+                        <>
+                          <Loader2 className="w-5 h-5 animate-spin" />
+                          <span>Uploading {uploadProgress}%</span>
+                        </>
+                      ) : (
+                        <>
+                          <UploadCloud className="w-5 h-5" />
+                          <span>Upload</span>
+                        </>
+                      )}
+                    </button>
+                  </form>
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* CREATOR STUDIO PROFILE OVERLAY */}
       {(activeProfile || profileLoading) && (
@@ -2475,6 +2365,15 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* LIVE 9:16 SHORTS RECORDER WITH REAL-TIME VIDEO FILTER SELECTION DRAWER */}
+      <ShortsRecorderModal
+        isOpen={isRecorderOpen}
+        onClose={() => setIsRecorderOpen(false)}
+        onUseRecordedVideo={(file, filterName) => {
+          void handleUseRecordedVideo(file, filterName);
+        }}
+      />
     </div>
   );
 };

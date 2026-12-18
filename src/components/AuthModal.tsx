@@ -30,7 +30,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 }) => {
   const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [name, setName] = useState('');
-  const [username, setUsername] = useState('');
+  const [studioName, setStudioName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
@@ -80,20 +80,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       persistStaySignedIn();
 
       if (activeMode === 'signup') {
-        const cleanName = name.trim() || email.split('@')[0] || 'Creator';
+        const cleanPersonName = name.trim() || email.split('@')[0] || 'Creator';
+        const cleanStudioName = studioName.trim() || cleanPersonName;
         const cleanUser =
-          username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
-          cleanName.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+          cleanStudioName
+            .toLowerCase()
+            .replace(/[^a-z0-9_]/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .slice(0, 32) ||
+          cleanPersonName.toLowerCase().replace(/[^a-z0-9_]/g, '_');
         const createdUser = await supabaseService.signUp(
           email.trim(),
           password,
           cleanUser,
-          cleanName
+          cleanPersonName
         );
-        if (isSupabaseConfigured) {
+        if (isSupabaseConfigured && createdUser?.id) {
+          await supabase
+            .from('studios')
+            .upsert(
+              {
+                user_id: createdUser.id,
+                name: cleanStudioName,
+                username: cleanUser,
+                avatar: '',
+                cover_url: '',
+                bio: '',
+              },
+              { onConflict: 'user_id' }
+            )
+            .then(() => undefined, () => undefined);
+
           const { data: sessionData } = await supabase.auth.getSession();
           if (!sessionData?.session?.access_token) {
-            setInfoMsg('Account created! Please check your email inbox to confirm your email, then Sign In.');
+            setInfoMsg('Studio created! Check your email to confirm, then Sign In.');
             setMode('signin');
             return;
           }
@@ -158,7 +178,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {activeMode === 'forgot'
               ? 'Reset Password'
               : activeMode === 'signup'
-              ? 'Create Creator Account'
+              ? 'Create Your Studio'
               : allowPublicCreatorAuth
               ? 'Sign In to Upload'
               : 'Owner Studio Access'}
@@ -168,7 +188,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               ? 'Enter your email to receive a password reset link.'
               : customSubtitle ||
                 (allowPublicCreatorAuth
-                  ? 'Sign in or create an account to upload Shorts and customize your creator profile.'
+                  ? 'Enter your Name and Studio name — your Studio starts fresh and ready.'
                   : 'Sign in with your MomiCore owner account credentials.')}
           </p>
         </div>
@@ -201,7 +221,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   : 'text-[#cbbba2] hover:text-white'
               }`}
             >
-              Create Account
+              Create Studio
             </button>
           </div>
         )}
@@ -224,7 +244,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {activeMode === 'signup' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Creator Name</label>
+                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Name</label>
                 <input
                   type="text"
                   required
@@ -235,13 +255,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Username</label>
+                <label className="block text-xs font-medium text-[#dfd2bc] mb-1.5">Studio Name</label>
                 <input
                   type="text"
                   required
-                  value={username}
-                  onChange={e => setUsername(e.target.value)}
-                  placeholder="creator_handle"
+                  value={studioName}
+                  onChange={e => setStudioName(e.target.value)}
+                  placeholder="Your Studio name"
                   className="w-full rounded-xl bg-black/40 border border-[#d99b52]/35 px-3.5 py-2.5 text-sm text-white placeholder:text-[#9c8f7b] focus:outline-none focus:border-[#e5c158]"
                 />
               </div>
@@ -321,7 +341,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {activeMode === 'forgot'
                 ? 'Send Reset Link'
                 : activeMode === 'signup'
-                ? 'Create Account & Continue'
+                ? 'Create Studio'
                 : 'Sign In'}
             </span>
           </button>

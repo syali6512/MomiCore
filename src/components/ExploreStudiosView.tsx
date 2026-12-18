@@ -12,6 +12,7 @@ import { ThemeMenuButton } from './ThemeMenuButton';
 import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
+import { classifyPostRowKind } from '../utils/mediaInspect';
 import type { StudioTargetInfo } from './StudioProfileView';
 import {
   Calendar,
@@ -19,8 +20,10 @@ import {
   Film,
   Heart,
   MonitorPlay,
+  Music,
   Play,
   Search,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -66,6 +69,8 @@ interface ExploreStudiosViewProps {
   onCycleTheme: () => void;
   onOpenShorts: (shortId?: string) => void;
   onOpenStudio: (studio: StudioTargetInfo) => void;
+  onOpenAnime?: () => void;
+  onOpenMusic: () => void;
   onOpenJanuary13: () => void;
   onOpenAuth: () => void;
 }
@@ -276,6 +281,8 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
   onCycleTheme,
   onOpenShorts,
   onOpenStudio,
+  onOpenAnime,
+  onOpenMusic,
   onOpenJanuary13,
   onOpenAuth,
 }) => {
@@ -370,8 +377,12 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
 
         for (const row of postsRes.data || []) {
           const cat = String(row?.category || 'General');
-          const catLower = cat.toLowerCase();
-          if (catLower.startsWith('vibe')) continue;
+          const kind = classifyPostRowKind({
+            media_type: row.media_type,
+            category: cat,
+            duration_seconds: row.duration_seconds,
+          });
+          if (kind === 'vibe') continue;
 
           const uid = String(row.user_id || '');
           const prof = profileById.get(uid);
@@ -379,14 +390,17 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
 
           const st = studioByUserId.get(uid);
           const dur = Number(row.duration_seconds || 0);
-          const isLandscape = catLower.startsWith('landscape') || dur >= 120;
+          const isLandscapeOrPost = kind === 'long_video' || kind === 'community';
           const cleanCategory =
-            cat.replace(/^(Landscape|Shorts)\s*[·-]\s*/i, '').trim() || 'Cinema';
+            kind === 'community'
+              ? 'Community Posts'
+              : cat.replace(/^(Long Video|Landscape|Shorts|Community)\s*[·-]\s*/i, '').trim() ||
+                'Cinema';
 
           const mediaItem: ExploreMediaItem = {
             id: String(row.id),
             isDbPost: true,
-            format: isLandscape ? 'landscape' : 'short',
+            format: isLandscapeOrPost ? 'landscape' : 'short',
             studioId: uid || String(row.id),
             studioName: st?.name || prof?.name || row.author_name || 'MomiCore Studio',
             username:
@@ -414,7 +428,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
             isLiked: likedSet.has(String(row.id)),
           };
 
-          if (isLandscape) {
+          if (isLandscapeOrPost) {
             dbVideos.push(mediaItem);
           } else {
             dbShorts.push(mediaItem);
@@ -576,6 +590,28 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenMusic}
+              aria-label="Music"
+              className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+            >
+              <Music className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Music</span>
+            </button>
+
+            {onOpenAnime && (
+              <button
+                type="button"
+                onClick={onOpenAnime}
+                aria-label="Anime"
+                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Anime</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenJanuary13}

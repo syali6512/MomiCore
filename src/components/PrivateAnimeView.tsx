@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { User } from '../types';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { isOwnerEmail } from '../services/supabaseService';
 import { MomiThemeMode } from '../lib/theme';
 import { ThemeMenuButton } from './ThemeMenuButton';
 import { MomiLogo } from './MomiLogo';
@@ -11,10 +9,12 @@ import {
   Film,
   Loader2,
   Lock,
+  Music,
   Play,
   RefreshCw,
   Search,
   ShieldCheck,
+  Sparkles,
   Star,
 } from 'lucide-react';
 
@@ -38,13 +38,14 @@ interface KitsuAnimeItem {
 }
 
 interface PrivateAnimeViewProps {
-  currentUser: User | null;
-  isAdminVerified: boolean;
+  currentUser?: User | null;
+  isAdminVerified?: boolean;
   themeMode: MomiThemeMode;
   onSelectTheme?: (mode: MomiThemeMode) => void;
   onCycleTheme: () => void;
+  onOpenMusic?: () => void;
   onBackHome: () => void;
-  onBackAdmin: () => void;
+  onBackAdmin?: () => void;
 }
 
 const KITSU_TRENDING_URL = 'https://kitsu.io/api/edge/trending/anime';
@@ -111,17 +112,14 @@ function mapKitsuRecord(row: any): KitsuAnimeItem {
 }
 
 export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
-  currentUser,
-  isAdminVerified,
+  isAdminVerified = false,
   themeMode,
   onSelectTheme,
   onCycleTheme,
+  onOpenMusic,
   onBackHome,
   onBackAdmin,
 }) => {
-  const [authChecking, setAuthChecking] = useState(true);
-  const [sessionConfirmedAdmin, setSessionConfirmedAdmin] = useState(false);
-
   const [animeList, setAnimeList] = useState<KitsuAnimeItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -129,69 +127,8 @@ export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
   const [selectedAnime, setSelectedAnime] = useState<KitsuAnimeItem | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
-  // Live Supabase Auth gate: verify active authenticated session AND admin/owner role
-  useEffect(() => {
-    let cancelled = false;
-
-    const verifySupabaseAdmin = async () => {
-      if (!isSupabaseConfigured || !isAdminVerified || !currentUser || currentUser.isBanned) {
-        if (!cancelled) {
-          setSessionConfirmedAdmin(false);
-          setAuthChecking(false);
-        }
-        return;
-      }
-
-      try {
-        const { data } = await supabase.auth.getSession();
-        const authUser = data?.session?.user;
-        if (!authUser) {
-          if (!cancelled) {
-            setSessionConfirmedAdmin(false);
-            setAuthChecking(false);
-          }
-          return;
-        }
-
-        const isAuthEmailOwner = isOwnerEmail(authUser.email);
-        const matchesCurrentUser = authUser.id === currentUser.id;
-        let dbIsAdmin = false;
-
-        if (!isAuthEmailOwner) {
-          const { data: prof } = await supabase
-            .from('profiles')
-            .select('is_admin, is_banned, email')
-            .eq('id', authUser.id)
-            .maybeSingle();
-          dbIsAdmin = Boolean(
-            prof &&
-              !prof.is_banned &&
-              (prof.is_admin || isOwnerEmail(typeof prof.email === 'string' ? prof.email : ''))
-          );
-        }
-
-        if (!cancelled) {
-          setSessionConfirmedAdmin(
-            Boolean(matchesCurrentUser && (isAuthEmailOwner || dbIsAdmin))
-          );
-          setAuthChecking(false);
-        }
-      } catch {
-        if (!cancelled) {
-          setSessionConfirmedAdmin(false);
-          setAuthChecking(false);
-        }
-      }
-    };
-
-    void verifySupabaseAdmin();
-    return () => {
-      cancelled = true;
-    };
-  }, [currentUser, isAdminVerified]);
-
   const fetchTrendingAnime = useCallback(async () => {
-    if (!sessionConfirmedAdmin) return;
+    if (!isAdminVerified) return;
     setLoading(true);
     setErrorMsg('');
     try {
@@ -207,13 +144,13 @@ export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [sessionConfirmedAdmin]);
+  }, [isAdminVerified]);
 
   useEffect(() => {
-    if (sessionConfirmedAdmin) {
+    if (isAdminVerified) {
       void fetchTrendingAnime();
     }
-  }, [sessionConfirmedAdmin, fetchTrendingAnime]);
+  }, [isAdminVerified, fetchTrendingAnime]);
 
   const filteredAnime = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -226,19 +163,7 @@ export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
     );
   }, [animeList, searchQuery]);
 
-  if (authChecking) {
-    return (
-      <div className="min-h-[100dvh] w-full momi-shell flex items-center justify-center p-4">
-        <div className="flex items-center gap-2.5 text-xs momi-gold font-semibold">
-          <Loader2 className="w-5 h-5 animate-spin" />
-          <span>Verifying session...</span>
-        </div>
-      </div>
-    );
-  }
-
-  // Non-admin / unauthenticated users: hide Anime page completely
-  if (!sessionConfirmedAdmin) {
+  if (!isAdminVerified) {
     return (
       <div className="min-h-[100dvh] w-full momi-shell flex items-center justify-center p-4">
         <div className="max-w-sm w-full momi-card rounded-3xl p-6 text-center space-y-4">
@@ -248,13 +173,13 @@ export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
           <div className="space-y-1">
             <h1 className="font-display text-xl font-bold momi-gold">Page Unavailable</h1>
             <p className="text-xs momi-muted leading-relaxed">
-              This section is currently unavailable. Return to MomiCore Home to continue exploring Studios and Shorts.
+              This page is only visible to the MomiCore Admin Account.
             </p>
           </div>
           <button
             type="button"
             onClick={onBackHome}
-            className="w-full min-h-[44px] rounded-full mc-btn-copper text-xs font-bold"
+            className="w-full min-h-[42px] rounded-full mc-btn-copper text-xs font-bold"
           >
             Return Home
           </button>
@@ -269,7 +194,7 @@ export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
     const coverBroken = !selectedAnime.coverUrl || Boolean(failedImages[`cover-${selectedAnime.id}`]);
 
     return (
-      <div className="min-h-[100dvh] w-full momi-shell pb-16">
+      <div className="min-h-[100dvh] w-full momi-shell pb-24">
         <header className="sticky top-0 z-30 momi-header backdrop-blur-xl border-b px-3 sm:px-6 py-2.5">
           <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
             <button
@@ -292,14 +217,16 @@ export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
                 onCycleTheme={onCycleTheme}
                 compactOnXs
               />
-              <button
-                type="button"
-                onClick={onBackAdmin}
-                className="mc-btn-copper min-h-[40px] px-3 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Admin Control</span>
-              </button>
+              {isAdminVerified && onBackAdmin && (
+                <button
+                  type="button"
+                  onClick={onBackAdmin}
+                  className="mc-btn-copper min-h-[40px] px-3 rounded-full text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Admin Control</span>
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -347,7 +274,7 @@ export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
             <div className="space-y-4">
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs momi-gold font-semibold">
-                  <span>Private Admin Preview</span>
+                  <span>MomiCore Anime</span>
                   <span aria-hidden="true">·</span>
                   <span>{selectedAnime.subtype}</span>
                   {selectedAnime.status && (
@@ -446,20 +373,18 @@ export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
     );
   }
 
-  // Main Private Anime Grid View
+  // Public Trending Anime Grid View
   return (
-    <div className="min-h-[100dvh] w-full momi-shell pb-16">
+    <div className="min-h-[100dvh] w-full momi-shell pb-24">
       <header className="sticky top-0 z-30 momi-header backdrop-blur-xl border-b px-3 sm:px-6 py-2.5">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <MomiLogo size={32} />
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 momi-gold shrink-0" />
                 <span className="font-display text-base sm:text-lg font-bold momi-gold truncate">
                   Anime
-                </span>
-                <span className="text-[11px] font-semibold momi-muted whitespace-nowrap">
-                  · Admin Private
                 </span>
               </div>
             </div>
@@ -472,15 +397,27 @@ export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
               onCycleTheme={onCycleTheme}
               compactOnXs
             />
-            <button
-              type="button"
-              onClick={onBackAdmin}
-              className="mc-btn-raised min-h-[38px] px-3 rounded-full text-xs font-semibold momi-gold flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Admin Control</span>
-              <span className="sm:hidden">Admin</span>
-            </button>
+            {onOpenMusic && (
+              <button
+                type="button"
+                onClick={onOpenMusic}
+                className="mc-btn-raised min-h-[38px] px-3 rounded-full text-xs font-semibold momi-gold flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Music className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Music</span>
+              </button>
+            )}
+            {isAdminVerified && onBackAdmin && (
+              <button
+                type="button"
+                onClick={onBackAdmin}
+                className="mc-btn-raised min-h-[38px] px-3 rounded-full text-xs font-semibold momi-gold flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Admin Control</span>
+                <span className="sm:hidden">Admin</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onBackHome}
@@ -500,7 +437,7 @@ export const PrivateAnimeView: React.FC<PrivateAnimeViewProps> = ({
               Trending Anime
             </h1>
             <p className="text-xs momi-muted mt-0.5">
-              Private admin preview powered by Kitsu · Tap any card for full synopsis & trailer
+              Powered by Kitsu · Tap any card for full synopsis &amp; trailer
             </p>
           </div>
 

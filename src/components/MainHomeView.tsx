@@ -18,8 +18,17 @@ import { ThemeMenuButton } from './ThemeMenuButton';
 import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar } from './StudioMedia';
 import type { StudioTargetInfo } from './StudioProfileView';
+import {
+  AudiusTrack,
+  fetchTrendingAudiusTracks,
+} from '../services/audiusApi';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
-import { inspectMediaUpload, DetectedOrientation } from '../utils/mediaInspect';
+import {
+  inspectMediaUpload,
+  DetectedOrientation,
+  detectUploadDestination,
+  classifyPostRowKind,
+} from '../utils/mediaInspect';
 import {
   AlertCircle,
   Bookmark,
@@ -32,10 +41,14 @@ import {
   Loader2,
   MessageCircle,
   MoreHorizontal,
+  Music,
+  Pause,
   Play,
   Plus,
   Search,
   Send,
+  Sparkles,
+  Star,
   UploadCloud,
   X,
 } from 'lucide-react';
@@ -57,6 +70,7 @@ interface VibeItem {
 interface LandscapePost {
   id: string;
   isDbPost: boolean;
+  postKind: 'community' | 'long_video';
   userId: string;
   studioName: string;
   username: string;
@@ -95,9 +109,18 @@ interface ShortShelfCard {
   mediaType: 'image' | 'video';
 }
 
+interface HomeAnimeCard {
+  id: string;
+  title: string;
+  rating: string;
+  subtype: string;
+  posterUrl: string;
+}
+
 interface MainHomeViewProps {
   currentUser: User | null;
   isOwner: boolean;
+  isAdminVerified?: boolean;
   themeMode: MomiThemeMode;
   onSelectTheme?: (mode: MomiThemeMode) => void;
   onCycleTheme: () => void;
@@ -105,6 +128,11 @@ interface MainHomeViewProps {
   onOpenShorts: (shortId?: string) => void;
   onOpenExplore: (searchQuery?: string) => void;
   onOpenStudio: (studio: StudioTargetInfo) => void;
+  onOpenAnime?: () => void;
+  onOpenMusic: () => void;
+  currentMusicTrack?: AudiusTrack | null;
+  isMusicPlaying?: boolean;
+  onPlayMusicTrack?: (track: AudiusTrack, playlist: AudiusTrack[]) => void;
   onOpenJanuary13: () => void;
   onOpenProfile: () => void;
   onOpenOwnerDashboard: () => void;
@@ -183,6 +211,7 @@ const CURATED_LANDSCAPE_POSTS: LandscapePost[] = [
   {
     id: 'curated-santorini',
     isDbPost: false,
+    postKind: 'long_video',
     userId: 'studio-aria',
     studioName: 'Aria Lens',
     username: 'aria.lens',
@@ -201,6 +230,7 @@ const CURATED_LANDSCAPE_POSTS: LandscapePost[] = [
   {
     id: 'curated-kyoto',
     isDbPost: false,
+    postKind: 'long_video',
     userId: 'studio-kai',
     studioName: 'Kai Creates',
     username: 'kai.creates',
@@ -308,6 +338,7 @@ function formatDurationLabel(sec: number): string {
 export const MainHomeView: React.FC<MainHomeViewProps> = ({
   currentUser,
   isOwner,
+  isAdminVerified = false,
   themeMode,
   onSelectTheme,
   onCycleTheme,
@@ -315,6 +346,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   onOpenShorts,
   onOpenExplore,
   onOpenStudio,
+  onOpenAnime,
+  onOpenMusic,
+  currentMusicTrack = null,
+  isMusicPlaying = false,
+  onPlayMusicTrack,
   onOpenJanuary13,
   onOpenProfile,
   onOpenOwnerDashboard,
@@ -326,6 +362,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [suggestedStudios, setSuggestedStudios] = useState<StudioCard[]>(CURATED_STUDIOS);
   const [shortsShelf, setShortsShelf] = useState<ShortShelfCard[]>(CURATED_SHORTS_SHELF);
   const [loadingFeed, setLoadingFeed] = useState(true);
+  const [musicShelf, setMusicShelf] = useState<AudiusTrack[]>([]);
+  const [loadingMusicShelf, setLoadingMusicShelf] = useState(true);
+  const [failedMusicCovers, setFailedMusicCovers] = useState<Record<string, boolean>>({});
+  const [animeShelf, setAnimeShelf] = useState<HomeAnimeCard[]>([]);
+  const [loadingAnimeShelf, setLoadingAnimeShelf] = useState(false);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -379,9 +420,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [commentInput, setCommentInput] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Create Post / Short / Vibe Modal state
+  // Main Upload Modal + Separate Vibes Upload Modal state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [createFormat, setCreateFormat] = useState<'landscape' | 'short' | 'vibe'>('landscape');
+  const [isVibeUploadOpen, setIsVibeUploadOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [mediaType, setMediaType] = useState<'image' | 'video' | null>(null);
@@ -392,6 +433,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [inspectingMedia, setInspectingMedia] = useState(false);
   const [caption, setCaption] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadDoneLabel, setUploadDoneLabel] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
 
@@ -401,6 +444,70 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const onOpenAuthRef = useRef(onOpenAuth);
   onOpenAuthRef.current = onOpenAuth;
   const visitorIdRef = useRef(getOrCreateVisitorId());
+
+  // Fetch Audius trending music for Home Music shelf
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingMusicShelf(true);
+    fetchTrendingAudiusTracks(4)
+      .then(list => {
+        if (!cancelled) setMusicShelf(list.slice(0, 4));
+      })
+      .catch(() => {
+        if (!cancelled) setMusicShelf([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingMusicShelf(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Fetch Kitsu trending anime ONLY when verified admin is logged in
+  useEffect(() => {
+    if (!isAdminVerified) {
+      setAnimeShelf([]);
+      setLoadingAnimeShelf(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingAnimeShelf(true);
+    fetch('https://kitsu.io/api/edge/trending/anime')
+      .then(res => (res.ok ? res.json() : null))
+      .then(payload => {
+        if (cancelled) return;
+        const rows = Array.isArray(payload?.data) ? payload.data : [];
+        const mapped: HomeAnimeCard[] = rows.slice(0, 4).map((row: any) => {
+          const attrs = row?.attributes || {};
+          const titles = attrs.titles || {};
+          const posterObj = attrs.posterImage || {};
+          const rawPoster = String(
+            posterObj.large || posterObj.medium || posterObj.original || posterObj.small || ''
+          ).trim();
+          const avgNum = attrs.averageRating ? Number(attrs.averageRating) : NaN;
+          return {
+            id: String(row?.id || Math.random().toString(36).slice(2)),
+            title: String(
+              attrs.canonicalTitle || titles.en || titles.en_jp || titles.ja_jp || 'Untitled Anime'
+            ).trim(),
+            rating: Number.isFinite(avgNum) && avgNum > 0 ? `${avgNum.toFixed(1)}%` : 'Trending',
+            subtype: String(attrs.subtype || 'Anime').toUpperCase(),
+            posterUrl: /^https?:\/\//i.test(rawPoster) ? rawPoster : '',
+          };
+        });
+        setAnimeShelf(mapped);
+      })
+      .catch(() => {
+        if (!cancelled) setAnimeShelf([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAnimeShelf(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdminVerified]);
 
   const showToast = useCallback((text: string) => {
     setToastMsg(text);
@@ -574,7 +681,13 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             (uid && (videoCountsByUser.get(uid) || 0) >= 5)
         );
 
-        if (catLower.startsWith('vibe')) {
+        const postKind = classifyPostRowKind({
+          media_type: row.media_type,
+          category: cat,
+          duration_seconds: dur,
+        });
+
+        if (postKind === 'vibe') {
           const createdMs = row.created_at ? new Date(row.created_at).getTime() : nowEpoch;
           if (nowEpoch - createdMs < TWENTY_FOUR_HOURS_MS) {
             const vibeKey = `post-vibe-${String(row.id)}`;
@@ -602,12 +715,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           continue;
         }
 
-        const isLandscape = catLower.startsWith('landscape') || dur >= 120;
-
-        if (isLandscape) {
+        if (postKind === 'community' || postKind === 'long_video') {
           dbLandscape.push({
             id: String(row.id),
             isDbPost: true,
+            postKind,
             userId: uid,
             studioName: studio?.name || prof?.name || row.author_name || 'MomiCore Studio',
             username: studio?.username || studio?.handle || prof?.username || row.author_username || 'studio',
@@ -616,7 +728,10 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               ''
             ),
             isVerified: rowVerified,
-            timeLocation: cat.replace(/^Landscape\s*[·-]\s*/i, '') || 'MomiCore Studio',
+            timeLocation:
+              postKind === 'community'
+                ? 'Community Posts'
+                : cat.replace(/^(Long Video|Landscape)\s*[·-]\s*/i, '') || 'Long Video',
             mediaType: row.media_type === 'video' ? 'video' : 'image',
             mediaUrl: String(row.media_url || ''),
             thumbnailUrl: String(
@@ -705,6 +820,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       return;
     }
     setUploadError('');
+    setUploadDoneLabel(null);
+    setUploadProgress(0);
+    setIsVibeUploadOpen(false);
     setIsCreateOpen(true);
   }, [openCreateNonce, currentUser, onConsumeCreateNonce]);
 
@@ -853,6 +971,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     e.target.value = '';
     if (!file) return;
     setUploadError('');
+    setUploadDoneLabel(null);
     setInspectingMedia(true);
     if (previewUrl && previewUrl.startsWith('blob:')) {
       URL.revokeObjectURL(previewUrl);
@@ -866,15 +985,6 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       setDetectedOrientation(info.orientation);
       setDetectedDims({ w: info.width, h: info.height });
       setDetectedThumbBlob(info.thumbnailBlob);
-
-      // Auto-set tab: keep Vibe (24h) if user tapped Your Vibe, otherwise match orientation/duration
-      setCreateFormat(prev => {
-        if (prev === 'vibe') return 'vibe';
-        if (info.orientation === 'landscape' || info.durationSeconds >= 120) {
-          return 'landscape';
-        }
-        return 'short';
-      });
     } catch (err: any) {
       setSelectedFile(null);
       setPreviewUrl('');
@@ -903,6 +1013,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     setInspectingMedia(false);
     setCaption('');
     setUploadError('');
+    setUploadProgress(0);
+    setUploadDoneLabel(null);
   }, [previewUrl]);
 
   const handleCloseCreateModal = useCallback(
@@ -913,16 +1025,18 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       }
       resetCreateForm();
       setIsCreateOpen(false);
+      setIsVibeUploadOpen(false);
       onConsumeCreateNonce?.();
     },
     [resetCreateForm, onConsumeCreateNonce]
   );
 
-  const handleSubmitCreate = async (e: React.FormEvent) => {
+  const runUpload = async (e: React.FormEvent, isVibeMode: boolean) => {
     e.preventDefault();
     setUploadError('');
     if (!currentUser) {
       setIsCreateOpen(false);
+      setIsVibeUploadOpen(false);
       onOpenAuth();
       return;
     }
@@ -943,9 +1057,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     }
 
     setUploading(true);
+    setUploadProgress(15);
     try {
       const ext = selectedFile.name.split('.').pop() || (mediaType === 'video' ? 'mp4' : 'jpg');
       const filePath = `uploads/studio_${sessionUser.id}_${Date.now()}.${ext}`;
+      setUploadProgress(35);
       const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, selectedFile, {
         cacheControl: '3600',
         upsert: true,
@@ -957,6 +1073,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       const publicUrl = pubData?.publicUrl;
       if (!publicUrl) throw new Error('Failed to get media URL.');
 
+      setUploadProgress(65);
       // Best-effort thumbnail upload for videos
       let uploadedThumbUrl =
         mediaType === 'image' ? publicUrl : '/media/posters/poster_cinema_horizon.jpg';
@@ -975,16 +1092,15 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         }
       }
 
+      setUploadProgress(85);
       const nowIso = new Date().toISOString();
       const finalDuration = mediaType === 'image' ? 0 : Math.max(1, detectedDuration);
-      const aspectRatioLabel =
-        detectedOrientation === 'landscape' || createFormat === 'landscape' ? '16:9' : '9:16';
 
-      if (createFormat === 'vibe') {
+      if (isVibeMode) {
         const expiresIso = new Date(Date.now() + TWENTY_FOUR_HOURS_MS).toISOString();
         let savedToVibesTable = false;
+        const aspectRatioLabel = detectedOrientation === 'landscape' ? '16:9' : '9:16';
 
-        // 1. Attempt saving to dedicated `vibes` table first
         const vibePayload = {
           user_id: sessionUser.id,
           author_name: currentUser.name,
@@ -1026,7 +1142,6 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         if (!vibeErr && vibeInserted) {
           savedToVibesTable = true;
         } else {
-          // 2. Fallback: persist 24h Vibe inside `posts` (without author_avatar) if `vibes` table is absent
           let { data: postVibe, error: postVibeErr } = await supabase
             .from('posts')
             .insert({
@@ -1101,17 +1216,19 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           return next;
         });
 
+        setUploadProgress(100);
         await loadHomeData();
-        resetCreateForm();
-        setIsCreateOpen(false);
+        setUploadDoneLabel('24h Vibes');
         setShowSuccessOverlay(true);
-        window.setTimeout(() => setShowSuccessOverlay(false), 1600);
-        showToast('Published 24h Vibe!');
+        window.setTimeout(() => setShowSuccessOverlay(false), 1400);
         return;
       }
 
-      const categoryValue =
-        createFormat === 'landscape' ? 'Landscape · Studio' : 'Shorts · Studio';
+      const detectedDest = detectUploadDestination(
+        mediaType,
+        detectedOrientation,
+        finalDuration
+      );
 
       const postPayload = {
         user_id: sessionUser.id,
@@ -1125,7 +1242,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         media_url: publicUrl,
         thumbnail_url: uploadedThumbUrl,
         caption: caption.trim(),
-        category: categoryValue,
+        category: detectedDest.category,
         duration_seconds: finalDuration,
         likes_count: 0,
         created_at: nowIso,
@@ -1146,7 +1263,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             media_url: publicUrl,
             thumbnail_url: uploadedThumbUrl,
             caption: caption.trim(),
-            category: categoryValue,
+            category: detectedDest.category,
             duration_seconds: finalDuration,
             likes_count: 0,
             created_at: nowIso,
@@ -1161,6 +1278,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         throw new Error(insertErr?.message || 'Supabase did not confirm saved post.');
       }
 
+      setUploadProgress(100);
+
       let pioneerUnlockedNow = false;
       if (mediaType === 'video') {
         const pioneerRes = await syncPioneerAutoVerification(sessionUser.id);
@@ -1171,18 +1290,14 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       }
 
       await loadHomeData();
-      resetCreateForm();
-      setIsCreateOpen(false);
+      setUploadDoneLabel(detectedDest.label);
       setShowSuccessOverlay(true);
-      window.setTimeout(() => setShowSuccessOverlay(false), 1600);
+      window.setTimeout(() => setShowSuccessOverlay(false), 1400);
       if (pioneerUnlockedNow) {
         showToast('Verified + BADGE Unlocked! 5 videos live — Extra 25% active!');
-      } else if (createFormat === 'short') {
-        showToast('Published to Shorts (9:16)!');
-      } else {
-        showToast('Published Landscape (16:9) post to Studio Feed!');
       }
     } catch (err: any) {
+      setUploadProgress(0);
       setUploadError(err?.message || 'Upload failed.');
     } finally {
       setUploading(false);
@@ -1350,42 +1465,64 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   };
 
   return (
-    <div className="min-h-[100dvh] w-full momi-shell pb-24">
+    <div className={`min-h-[100dvh] w-full momi-shell ${currentMusicTrack ? 'pb-40' : 'pb-24'}`}>
       {/* Top Bar (Maroon Header) */}
       <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b px-3 sm:px-4 py-2.5">
-        <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
+        <div className="max-w-lg mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={handleBrandLogoTap}
-            className="flex items-center gap-2.5 text-left min-w-0"
+            className="flex items-center gap-2 text-left min-w-0"
           >
-            <MomiLogo size={34} />
+            <MomiLogo size={32} />
             <div className="min-w-0 leading-none">
-              <span className="font-display text-lg font-bold tracking-tight momi-gold block truncate">
+              <span className="font-display text-base sm:text-lg font-bold tracking-tight momi-gold block truncate">
                 MomiCore.
               </span>
-              <span className="text-[9px] tracking-[0.26em] uppercase momi-muted block mt-0.5">
+              <span className="text-[9px] tracking-[0.22em] sm:tracking-[0.26em] uppercase momi-muted block mt-0.5">
                 BE FIRST.
               </span>
             </div>
           </button>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setSearchOpen(v => !v)}
               aria-label="Search MomiCore"
-              className="mc-btn-raised w-9 h-9 rounded-full flex items-center justify-center"
+              className="mc-btn-raised w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center"
             >
-              <Search className="w-4 h-4 momi-gold" />
+              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 momi-gold" />
             </button>
 
             <button
               type="button"
-              onClick={onOpenJanuary13}
-              className="mc-btn-copper h-9 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+              onClick={onOpenMusic}
+              aria-label="Music"
+              className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
             >
-              <Calendar className="w-3.5 h-3.5" />
+              <Music className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Music</span>
+            </button>
+
+            {isAdminVerified && onOpenAnime && (
+              <button
+                type="button"
+                onClick={onOpenAnime}
+                aria-label="Anime"
+                className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Anime</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenJanuary13}
+              className="mc-btn-copper h-8 sm:h-9 px-2 sm:px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+            >
+              <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               <span>Jan 13</span>
             </button>
 
@@ -1400,7 +1537,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="mc-btn-raised h-9 px-2.5 rounded-full text-[11px] font-bold momi-gold whitespace-nowrap"
+                className="mc-btn-raised h-8 sm:h-9 px-2 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold whitespace-nowrap"
               >
                 Sign In
               </button>
@@ -1454,68 +1591,196 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       )}
 
       <main className="max-w-lg mx-auto px-3 sm:px-4 pt-3 space-y-4">
-        {/* 1. Vibes Circle Row ONLY at Top (24 hours only) */}
-        <section aria-label="Vibes" className="flex items-start gap-3 overflow-x-auto no-scrollbar py-1">
-          {/* Your Vibe */}
-          <button
-            type="button"
-            onClick={() => {
+        {/* 1. Vibes Row (Facebook Stories style: Create Vibe, Your Vibe, then other Vibes) */}
+        <section
+          aria-label="Vibes"
+          className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar py-1"
+        >
+          {(() => {
+            const activeVibes = vibesList.filter(
+              v => Date.now() - v.createdAtMs < TWENTY_FOUR_HOURS_MS
+            );
+            const currentUid = currentUser?.id || '';
+            const currentUsername = (currentUser?.username || '').toLowerCase();
+
+            const ownVibeIdx = currentUser
+              ? activeVibes.findIndex(
+                  v =>
+                    (currentUid && v.userId === currentUid) ||
+                    (currentUsername && v.username.toLowerCase() === currentUsername)
+                )
+              : -1;
+            const ownVibe = ownVibeIdx >= 0 ? activeVibes[ownVibeIdx] : null;
+
+            const openCreateVibeModal = () => {
               if (!currentUser) {
                 onOpenAuth();
                 return;
               }
-              setUploadError('');
-              setCreateFormat('vibe');
-              setIsCreateOpen(true);
-            }}
-            className="flex flex-col items-center gap-1.5 shrink-0 w-16"
-          >
-            <div className="relative w-14 h-14 rounded-full p-0.5 border-2 border-[#d89756]/75 bg-black/30">
-              <StudioAvatar
-                src={currentUser?.avatar}
-                name={currentUser?.name || currentUser?.username || 'MC'}
-                className="w-full h-full rounded-full"
-                textClassName="text-sm"
-              />
-              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full mc-btn-copper flex items-center justify-center">
-                <Plus className="w-3 h-3 stroke-[2.8]" />
-              </span>
-            </div>
-            <span className="text-[11px] font-medium momi-text truncate w-full text-center">
-              Your Vibe
-            </span>
-          </button>
+              resetCreateForm();
+              setIsCreateOpen(false);
+              setIsVibeUploadOpen(true);
+            };
 
-          {vibesList
-            .filter(v => Date.now() - v.createdAtMs < TWENTY_FOUR_HOURS_MS)
-            .map((vibe, idx) => (
-              <button
-                key={vibe.id}
-                type="button"
-                onClick={() => {
-                  setVibeCommentsOpen(false);
-                  setActiveVibeIndex(idx);
-                  void fetchTargetComments(`vibe:${vibe.id}`, [
-                    { id: 'vc-1', author: 'nova.studio', text: 'Clean 24h Vibe — love the lighting!' },
-                  ]).then(comments => {
-                    setVibeCommentsMap(prev => ({ ...prev, [vibe.id]: comments }));
-                  });
-                }}
-                className="flex flex-col items-center gap-1.5 shrink-0 w-16"
-              >
-                <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63]">
-                  <StudioAvatar
-                    src={vibe.avatar}
-                    name={vibe.studioName}
-                    className="w-full h-full rounded-full border-2 border-[#160c11]"
-                    textClassName="text-sm"
-                  />
-                </div>
-                <span className="text-[11px] font-medium momi-text truncate w-full text-center">
-                  {vibe.studioName}
-                </span>
-              </button>
-            ))}
+            const openVibeFullscreen = (vibe: VibeItem) => {
+              const idx = vibesList.findIndex(v => v.id === vibe.id);
+              if (idx < 0) return;
+              setVibeCommentsOpen(false);
+              setActiveVibeIndex(idx);
+              void fetchTargetComments(`vibe:${vibe.id}`, [
+                { id: 'vc-1', author: 'nova.studio', text: 'Clean 24h Vibe — love the lighting!' },
+              ]).then(comments => {
+                setVibeCommentsMap(prev => ({ ...prev, [vibe.id]: comments }));
+              });
+            };
+
+            const otherVibes = activeVibes.filter(v => !ownVibe || v.id !== ownVibe.id);
+
+            return (
+              <>
+                {/* Card 1: Create Vibe */}
+                <button
+                  type="button"
+                  onClick={openCreateVibeModal}
+                  className="relative w-[98px] h-[152px] shrink-0 rounded-2xl overflow-hidden border border-[#d89756]/45 bg-[#1c0910] flex flex-col text-center group shadow-md active:scale-[0.98] transition"
+                >
+                  <div className="relative h-[104px] w-full overflow-hidden bg-gradient-to-br from-[#4b091a] to-[#072e23]">
+                    {currentUser?.avatar && !currentUser.avatar.includes('momiroot_custom_logo') ? (
+                      <img
+                        src={sanitizeMediaSrc(currentUser.avatar, '')}
+                        alt={currentUser.name || 'Create Vibe'}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center">
+                        <StudioAvatar
+                          src={currentUser?.avatar}
+                          name={currentUser?.name || currentUser?.username || 'MC'}
+                          className="w-12 h-12 rounded-full border border-[#d89756]/60"
+                          textClassName="text-sm"
+                        />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/55 to-transparent" />
+                  </div>
+
+                  <span className="absolute top-[88px] left-1/2 -translate-x-1/2 w-8 h-8 rounded-full mc-btn-copper border-2 border-[#1c0910] flex items-center justify-center shadow-lg">
+                    <Plus className="w-4 h-4 stroke-[2.8]" />
+                  </span>
+
+                  <div className="flex-1 w-full bg-[linear-gradient(180deg,rgba(28,9,16,0.96)_0%,rgba(6,32,24,0.96)_100%)] pt-4 px-1.5 flex items-center justify-center">
+                    <span className="text-[11px] font-bold momi-text leading-tight">
+                      Create Vibe
+                    </span>
+                  </div>
+                </button>
+
+                {/* Card 2: Your Vibe */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (ownVibe) {
+                      openVibeFullscreen(ownVibe);
+                    } else {
+                      openCreateVibeModal();
+                    }
+                  }}
+                  className="relative w-[98px] h-[152px] shrink-0 rounded-2xl overflow-hidden border border-[#eab97c]/65 bg-black text-left group shadow-md active:scale-[0.98] transition"
+                >
+                  {ownVibe ? (
+                    ownVibe.mediaType === 'video' ? (
+                      <video
+                        src={sanitizeMediaSrc(ownVibe.mediaUrl, '')}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <img
+                        src={sanitizeMediaSrc(ownVibe.mediaUrl, '/media/posters/poster_cinema_horizon.jpg')}
+                        alt="Your Vibe"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    )
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-[#3a0a18] via-[#170910] to-[#063124] flex items-center justify-center">
+                      <StudioAvatar
+                        src={currentUser?.avatar}
+                        name={currentUser?.name || currentUser?.username || 'You'}
+                        className="w-12 h-12 rounded-full border-2 border-[#d89756]/55"
+                        textClassName="text-sm"
+                      />
+                    </div>
+                  )}
+
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/25" />
+
+                  <div className="absolute top-2 left-2 w-8 h-8 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63] shadow">
+                    <StudioAvatar
+                      src={ownVibe?.avatar || currentUser?.avatar}
+                      name={ownVibe?.studioName || currentUser?.name || 'You'}
+                      className="w-full h-full rounded-full border border-[#160c11]"
+                      textClassName="text-[10px]"
+                    />
+                  </div>
+
+                  <div className="absolute bottom-2 left-2 right-2">
+                    <p className="text-[11px] font-bold text-white leading-tight truncate drop-shadow">
+                      Your Vibe
+                    </p>
+                    {!ownVibe && (
+                      <p className="text-[9px] text-[#f4cf8e] font-medium truncate">
+                        Tap to share
+                      </p>
+                    )}
+                  </div>
+                </button>
+
+                {/* Cards 3+: Other Creators' Active 24h Vibes */}
+                {otherVibes.map(vibe => (
+                  <button
+                    key={vibe.id}
+                    type="button"
+                    onClick={() => openVibeFullscreen(vibe)}
+                    className="relative w-[98px] h-[152px] shrink-0 rounded-2xl overflow-hidden border border-[#d89756]/40 bg-black text-left group shadow-md active:scale-[0.98] transition"
+                  >
+                    {vibe.mediaType === 'video' ? (
+                      <video
+                        src={sanitizeMediaSrc(vibe.mediaUrl, '')}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <img
+                        src={sanitizeMediaSrc(vibe.mediaUrl, '/media/posters/poster_cinema_horizon.jpg')}
+                        alt={vibe.studioName}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/25" />
+
+                    <div className="absolute top-2 left-2 w-8 h-8 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63] shadow">
+                      <StudioAvatar
+                        src={vibe.avatar}
+                        name={vibe.studioName}
+                        className="w-full h-full rounded-full border border-[#160c11]"
+                        textClassName="text-[10px]"
+                      />
+                    </div>
+
+                    <div className="absolute bottom-2 left-2 right-2">
+                      <p className="text-[11px] font-bold text-white leading-tight line-clamp-2 drop-shadow">
+                        {vibe.studioName}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </>
+            );
+          })()}
         </section>
 
         {/* 2. First Landscape Post (16:9 Only) */}
@@ -1644,6 +1909,168 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             ))}
           </div>
         </section>
+
+        {/* 5. Music Section (Audius Trending Songs — same card style as Shorts) */}
+        <section aria-label="Music" className="space-y-2.5 pt-1">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm sm:text-base font-bold momi-text flex items-center gap-1.5">
+              <Music className="w-4 h-4 momi-gold" />
+              <span>Music</span>
+            </h2>
+            <button
+              type="button"
+              onClick={onOpenMusic}
+              className="text-xs font-semibold momi-gold hover:underline"
+            >
+              See All
+            </button>
+          </div>
+
+          {loadingMusicShelf ? (
+            <div className="py-8 flex items-center justify-center gap-2 text-xs momi-muted momi-card rounded-2xl">
+              <Loader2 className="w-4 h-4 animate-spin momi-gold" />
+              <span>Loading trending music...</span>
+            </div>
+          ) : musicShelf.length === 0 ? (
+            <div className="py-6 text-center text-xs momi-muted momi-card rounded-2xl">
+              No trending songs available right now.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              {musicShelf.map(track => {
+                const isCurrent = currentMusicTrack?.id === track.id;
+                const isTrackPlaying = isCurrent && isMusicPlaying;
+                const imgBroken = !track.coverUrl || Boolean(failedMusicCovers[track.id]);
+
+                return (
+                  <div
+                    key={track.id}
+                    className={`relative aspect-[4/3] rounded-2xl overflow-hidden border bg-black text-left group ${
+                      isCurrent ? 'border-[#eab97c] ring-1 ring-[#eab97c]/70' : 'border-[#d89756]/35'
+                    }`}
+                  >
+                    {imgBroken ? (
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#4b091a] via-[#1f0911] to-[#062e22]">
+                        <Music className="w-8 h-8 momi-gold opacity-80" />
+                      </div>
+                    ) : (
+                      <img
+                        src={track.coverUrl}
+                        alt={track.title}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        onError={() =>
+                          setFailedMusicCovers(prev => ({ ...prev, [track.id]: true }))
+                        }
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/20 to-transparent" />
+
+                    <button
+                      type="button"
+                      onClick={() => onPlayMusicTrack?.(track, musicShelf)}
+                      aria-label={isTrackPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
+                      className={`absolute top-2 left-2 w-8 h-8 rounded-full flex items-center justify-center shadow-lg transition ${
+                        isCurrent
+                          ? 'mc-btn-copper'
+                          : 'bg-black/70 border border-white/25 text-white hover:bg-black/90'
+                      }`}
+                    >
+                      {isTrackPlaying ? (
+                        <Pause className="w-3.5 h-3.5 fill-current" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onPlayMusicTrack?.(track, musicShelf)}
+                      className="absolute bottom-2 left-2.5 right-2.5 text-left"
+                    >
+                      <p className="text-xs font-bold text-white truncate drop-shadow">
+                        {track.title}
+                      </p>
+                      <p className="text-[11px] font-medium text-white/85 truncate">
+                        {track.artistName}
+                      </p>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* 6. Anime Section (Kitsu Trending Anime — ADMIN ONLY, hidden for everyone else) */}
+        {isAdminVerified && onOpenAnime && (
+          <section aria-label="Anime" className="space-y-2.5 pt-1">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm sm:text-base font-bold momi-text flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 momi-gold" />
+                <span>Anime</span>
+                <span className="text-[10px] font-semibold momi-muted">· Admin</span>
+              </h2>
+              <button
+                type="button"
+                onClick={onOpenAnime}
+                className="text-xs font-semibold momi-gold hover:underline"
+              >
+                See All
+              </button>
+            </div>
+
+            {loadingAnimeShelf ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-xs momi-muted momi-card rounded-2xl">
+                <Loader2 className="w-4 h-4 animate-spin momi-gold" />
+                <span>Loading trending anime...</span>
+              </div>
+            ) : animeShelf.length === 0 ? (
+              <div className="py-6 text-center text-xs momi-muted momi-card rounded-2xl">
+                No trending anime available right now.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                {animeShelf.map(item => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={onOpenAnime}
+                    className="relative aspect-[4/3] rounded-2xl overflow-hidden border border-[#d89756]/35 bg-black text-left group"
+                  >
+                    {item.posterUrl ? (
+                      <img
+                        src={item.posterUrl}
+                        alt={item.title}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#4b091a] via-[#1f0911] to-[#062e22]">
+                        <Sparkles className="w-8 h-8 momi-gold opacity-80" />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/15 to-transparent" />
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/70 border border-white/20 text-[10px] font-bold text-[#f4cf8e] flex items-center gap-1 font-mono-tabular">
+                      <Star className="w-2.5 h-2.5 fill-[#f4cf8e] text-[#f4cf8e]" />
+                      <span>{item.rating}</span>
+                    </span>
+                    <div className="absolute bottom-2 left-2.5 right-2.5">
+                      <p className="text-[10px] font-semibold text-white/80 uppercase tracking-wide">
+                        {item.subtype}
+                      </p>
+                      <p className="text-xs font-bold text-white truncate drop-shadow">
+                        {item.title}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Remaining Landscape Posts (if any uploaded by creators) */}
         {landscapePosts.length > 2 && (
@@ -2036,190 +2463,199 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         </div>
       )}
 
-      {/* Create Post / Short Modal */}
-      {isCreateOpen && (
-        <div
-          onPointerDown={e => e.stopPropagation()}
-          onTouchStart={e => e.stopPropagation()}
-          onClick={handleCloseCreateModal}
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center"
-        >
+      {/* Main Auto-Detect Upload Modal + Separate 24h Vibes Modal */}
+      {(isCreateOpen || isVibeUploadOpen) && (() => {
+        const isVibeMode = isVibeUploadOpen && !isCreateOpen;
+        const autoDest =
+          !isVibeMode && mediaType
+            ? detectUploadDestination(mediaType, detectedOrientation, detectedDuration)
+            : null;
+
+        return (
           <div
             onPointerDown={e => e.stopPropagation()}
             onTouchStart={e => e.stopPropagation()}
-            onClick={e => e.stopPropagation()}
-            className="w-full max-w-md max-h-[94dvh] overflow-y-auto momi-modal rounded-t-3xl sm:rounded-3xl p-5 space-y-4"
+            onClick={handleCloseCreateModal}
+            className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center"
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-display text-lg font-bold momi-gold">Create Studio Post</h2>
-                <p className="text-xs momi-muted">Keep 9:16 Shorts and 16:9 Landscape separate</p>
-              </div>
-              <button
-                type="button"
-                onPointerDown={e => e.stopPropagation()}
-                onTouchStart={e => e.stopPropagation()}
-                onClick={handleCloseCreateModal}
-                aria-label="Close create dialog"
-                className="w-9 h-9 rounded-full momi-btn-secondary flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setCreateFormat('landscape')}
-                className={`min-h-[38px] rounded-xl text-[11px] font-bold px-1.5 ${
-                  createFormat === 'landscape' ? 'mc-btn-copper' : 'mc-btn-raised'
-                }`}
-              >
-                Landscape (16:9)
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreateFormat('short')}
-                className={`min-h-[38px] rounded-xl text-[11px] font-bold px-1.5 ${
-                  createFormat === 'short' ? 'mc-btn-copper' : 'mc-btn-raised'
-                }`}
-              >
-                Short (9:16)
-              </button>
-              <button
-                type="button"
-                onClick={() => setCreateFormat('vibe')}
-                className={`min-h-[38px] rounded-xl text-[11px] font-bold px-1.5 ${
-                  createFormat === 'vibe' ? 'mc-btn-copper' : 'mc-btn-raised'
-                }`}
-              >
-                Vibe (24h)
-              </button>
-            </div>
-
-            {mediaType && (
-              <div className="rounded-xl px-3 py-2 border border-[#d89756]/45 bg-black/30 flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-bold momi-gold truncate">
-                  {mediaType === 'video' ? 'Video' : 'Photo'} ·{' '}
-                  {detectedOrientation === 'landscape' ? 'Landscape (16:9)' : 'Portrait (9:16)'}
-                </span>
-                <span className="font-mono-tabular momi-muted shrink-0">
-                  {mediaType === 'video' ? `${detectedDuration}s` : '0s'} →{' '}
-                  {createFormat === 'vibe' ? 'vibes' : 'posts'}
-                </span>
-              </div>
-            )}
-
-            {uploadError && (
-              <div className="p-3 rounded-xl bg-rose-950/85 border border-rose-400/50 text-rose-100 text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
-                <span>{uploadError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmitCreate} className="space-y-3.5">
-              <div
-                style={
-                  detectedDims
-                    ? { aspectRatio: `${detectedDims.w} / ${detectedDims.h}` }
-                    : undefined
-                }
-                className={`relative ${
-                  detectedDims
-                    ? detectedOrientation === 'portrait'
-                      ? 'h-[260px] max-w-full mx-auto'
-                      : 'w-full max-h-[260px]'
-                    : createFormat === 'landscape'
-                    ? 'w-full aspect-video'
-                    : 'aspect-[9/16] max-h-[260px] mx-auto'
-                } rounded-2xl overflow-hidden bg-black/75 border border-[#d89756]/45 flex items-center justify-center`}
-              >
-                {inspectingMedia ? (
-                  <div className="flex flex-col items-center gap-2 p-6 text-center momi-gold">
-                    <Loader2 className="w-7 h-7 animate-spin" />
-                    <span className="text-xs font-semibold">Detecting format & aspect...</span>
-                  </div>
-                ) : previewUrl && mediaType ? (
-                  mediaType === 'video' ? (
-                    <video
-                      src={previewUrl}
-                      muted
-                      playsInline
-                      controls
-                      className="w-full h-full object-contain bg-black"
-                    />
-                  ) : (
-                    <img
-                      src={previewUrl}
-                      alt="Preview"
-                      className="w-full h-full object-contain bg-black"
-                    />
-                  )
-                ) : (
-                  <label className="absolute inset-0 cursor-pointer flex flex-col items-center justify-center gap-2 text-center p-4">
-                    <input
-                      type="file"
-                      accept="image/*,video/*"
-                      onChange={handlePickMedia}
-                      className="hidden"
-                    />
-                    <UploadCloud className="w-8 h-8 momi-gold" />
-                    <span className="text-xs font-semibold momi-text">
-                      Tap to preview photo or video
-                    </span>
-                  </label>
-                )}
-              </div>
-
-              <label className="block cursor-pointer">
-                <input
-                  type="file"
-                  accept="image/*,video/*"
-                  onChange={handlePickMedia}
-                  className="hidden"
-                />
-                <div className="w-full min-h-[44px] rounded-xl mc-btn-raised px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-bold">
-                  <UploadCloud className="w-4 h-4 momi-gold" />
-                  <span>{selectedFile ? 'Choose Different Photo / Video' : 'Choose Photo / Video'}</span>
+            <div
+              onPointerDown={e => e.stopPropagation()}
+              onTouchStart={e => e.stopPropagation()}
+              onClick={e => e.stopPropagation()}
+              className="w-full max-w-md max-h-[94dvh] overflow-y-auto momi-modal rounded-t-3xl sm:rounded-3xl p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="font-display text-lg font-bold momi-gold">
+                    {isVibeMode ? 'Post 24h Vibe' : 'Upload to Studio'}
+                  </h2>
+                  <p className="text-xs momi-muted">
+                    {isVibeMode
+                      ? 'Visible for 24 hours in Vibes'
+                      : 'Pick a photo or video and add a title'}
+                  </p>
                 </div>
-              </label>
+                <button
+                  type="button"
+                  onPointerDown={e => e.stopPropagation()}
+                  onTouchStart={e => e.stopPropagation()}
+                  onClick={handleCloseCreateModal}
+                  aria-label="Close upload dialog"
+                  className="w-9 h-9 rounded-full momi-btn-secondary flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-              <textarea
-                rows={2}
-                value={caption}
-                onChange={e => setCaption(e.target.value)}
-                placeholder={
-                  createFormat === 'vibe'
-                    ? 'Optional caption — tap Post 24h Vibe to publish...'
-                    : 'Optional caption — 1 tap to post...'
-                }
-                className="w-full rounded-xl momi-input px-4 py-3 text-sm resize-none"
-              />
+              {uploadDoneLabel ? (
+                <div className="py-6 px-3 text-center space-y-4">
+                  <div className="w-16 h-16 mx-auto rounded-full bg-emerald-600/95 border-2 border-emerald-200/80 flex items-center justify-center text-white shadow-xl">
+                    <CheckCircle2 className="w-9 h-9" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="font-display text-xl font-bold momi-gold">Done</h3>
+                    <p className="text-xs momi-text opacity-90">
+                      Published to <span className="font-bold momi-gold">{uploadDoneLabel}</span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCloseCreateModal}
+                    className="w-full min-h-[46px] rounded-full mc-btn-copper text-sm font-bold"
+                  >
+                    Done
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {uploadError && (
+                    <div className="p-3 rounded-xl bg-rose-950/85 border border-rose-400/50 text-rose-100 text-xs flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                      <span>{uploadError}</span>
+                    </div>
+                  )}
 
-              <button
-                type="submit"
-                disabled={uploading || inspectingMedia || !selectedFile}
-                className="w-full min-h-[48px] rounded-full mc-btn-copper text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-45"
-              >
-                {uploading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Publishing...</span>
-                  </>
-                ) : (
-                  <span>
-                    {createFormat === 'vibe'
-                      ? 'Post 24h Vibe'
-                      : createFormat === 'landscape'
-                      ? 'Post Landscape (16:9)'
-                      : 'Post Short (9:16)'}
-                  </span>
-                )}
-              </button>
-            </form>
+                  <form onSubmit={e => void runUpload(e, isVibeMode)} className="space-y-3.5">
+                    <div
+                      style={
+                        detectedDims
+                          ? { aspectRatio: `${detectedDims.w} / ${detectedDims.h}` }
+                          : undefined
+                      }
+                      className={`relative ${
+                        detectedDims
+                          ? detectedOrientation === 'portrait'
+                            ? 'h-[240px] max-w-full mx-auto'
+                            : 'w-full max-h-[240px]'
+                          : 'w-full aspect-video'
+                      } rounded-2xl overflow-hidden bg-black/75 border border-[#d89756]/45 flex items-center justify-center`}
+                    >
+                      {inspectingMedia ? (
+                        <div className="flex flex-col items-center gap-2 p-6 text-center momi-gold">
+                          <Loader2 className="w-7 h-7 animate-spin" />
+                          <span className="text-xs font-semibold">Auto-detecting media...</span>
+                        </div>
+                      ) : previewUrl && mediaType ? (
+                        mediaType === 'video' ? (
+                          <video
+                            src={previewUrl}
+                            muted
+                            playsInline
+                            controls
+                            className="w-full h-full object-contain bg-black"
+                          />
+                        ) : (
+                          <img
+                            src={previewUrl}
+                            alt="Preview"
+                            className="w-full h-full object-contain bg-black"
+                          />
+                        )
+                      ) : (
+                        <label className="absolute inset-0 cursor-pointer flex flex-col items-center justify-center gap-2 text-center p-4">
+                          <input
+                            type="file"
+                            accept="image/*,video/*"
+                            onChange={handlePickMedia}
+                            className="hidden"
+                          />
+                          <UploadCloud className="w-8 h-8 momi-gold" />
+                          <span className="text-xs font-semibold momi-text">
+                            Tap to pick photo or video
+                          </span>
+                        </label>
+                      )}
+                    </div>
+
+                    <label className="block cursor-pointer">
+                      <input
+                        type="file"
+                        accept="image/*,video/*"
+                        onChange={handlePickMedia}
+                        className="hidden"
+                      />
+                      <div className="w-full min-h-[44px] rounded-xl mc-btn-raised px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-bold">
+                        <UploadCloud className="w-4 h-4 momi-gold" />
+                        <span>
+                          {selectedFile ? 'Change Photo or Video' : 'Choose Photo or Video'}
+                        </span>
+                      </div>
+                    </label>
+
+                    {!isVibeMode && autoDest && (
+                      <div className="rounded-xl px-3.5 py-2.5 border border-[#d89756]/45 bg-black/35 flex items-center justify-between gap-2 text-xs">
+                        <span className="momi-muted font-medium">Auto-detected:</span>
+                        <span className="font-bold momi-gold">{autoDest.label}</span>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-medium momi-muted mb-1">Title</label>
+                      <input
+                        type="text"
+                        value={caption}
+                        onChange={e => setCaption(e.target.value)}
+                        placeholder={isVibeMode ? 'Vibe title...' : 'Add a title...'}
+                        className="w-full min-h-[44px] rounded-xl momi-input px-4 text-sm"
+                      />
+                    </div>
+
+                    {uploading && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs font-bold momi-gold">
+                          <span>Uploading...</span>
+                          <span className="font-mono-tabular">{uploadProgress}%</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-black/50 border border-[#d89756]/35 overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-[#8b1738] via-[#d89756] to-[#10b981] transition-all duration-300"
+                            style={{ width: `${uploadProgress}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={uploading || inspectingMedia || !selectedFile}
+                      className="w-full min-h-[48px] rounded-full mc-btn-copper text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-45"
+                    >
+                      {uploading ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Uploading {uploadProgress}%</span>
+                        </>
+                      ) : (
+                        <span>{isVibeMode ? 'Post Vibe' : 'Upload'}</span>
+                      )}
+                    </button>
+                  </form>
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

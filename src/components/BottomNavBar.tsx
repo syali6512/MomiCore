@@ -3,7 +3,7 @@ import { User } from '../types';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { Compass, Film, Home, Plus, User as UserIcon } from 'lucide-react';
 
-export type BottomNavTab = 'home' | 'explore' | 'shorts' | 'profile';
+export type BottomNavTab = 'home' | 'explore' | 'shorts' | 'profile' | 'anime' | 'music';
 
 interface BottomNavBarProps {
   activeTab: BottomNavTab;
@@ -62,15 +62,18 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           </span>
         </button>
 
-        {/* 3. Create (Embossed Raised Copper Gold Center Button) */}
+        {/* 3. One Upload Button Only (Embossed Raised Copper Gold Center Button) */}
         <button
           type="button"
           onClick={onCreate}
-          aria-label="Create"
-          className="h-full min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition"
+          aria-label="Upload"
+          className="h-full min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition"
         >
-          <span className="w-10 h-10 rounded-full mc-btn-copper flex items-center justify-center">
-            <Plus className="w-5 h-5 stroke-[2.6]" />
+          <span className="w-8 h-8 rounded-full mc-btn-copper flex items-center justify-center">
+            <Plus className="w-4 h-4 stroke-[2.8]" />
+          </span>
+          <span className="text-[10px] font-semibold leading-none tracking-tight momi-gold whitespace-nowrap">
+            Upload
           </span>
         </button>
 

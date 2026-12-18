@@ -962,7 +962,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       setWaitlist(prev => prev.map(w => (w.id === id ? updated : w)));
       setEditingWlId(null);
       broadcastSync();
-      notify('success', 'Waitlist subscriber updated.');
+      notify('success', 'Waitlist member updated.');
     } catch (err: any) {
       notify('error', err?.message || 'Could not update waitlist entry.');
     }
@@ -975,7 +975,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       if (!res.ok) throw new Error(data?.error || 'Delete failed');
       setWaitlist(prev => prev.filter(w => w.id !== id));
       broadcastSync();
-      notify('success', 'Subscriber removed.');
+      notify('success', 'Audience member removed.');
     } catch (err: any) {
       notify('error', err?.message || 'Could not delete waitlist entry.');
     }
@@ -1254,7 +1254,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                 className="mc-btn-copper min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Private Anime</span>
+                <span>Anime</span>
               </button>
             )}
 
@@ -2395,7 +2395,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                       disabled={wlSaving}
                       className="min-h-[40px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#8b1738] to-[#c98b40] text-xs font-bold text-white"
                     >
-                      {wlSaving ? 'Saving...' : 'Add Subscriber'}
+                      {wlSaving ? 'Saving...' : 'Add Audience'}
                     </button>
                   </div>
                 </form>

@@ -21,7 +21,8 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
   const initialPending = loadPendingAuth();
   const [email, setEmail] = useState(initialPending?.email || '');
   const [mode, setMode] = useState<'signup' | 'recovery'>(initialPending?.mode || 'signup');
-  const [fullName] = useState(initialPending?.studioName || initialPending?.fullName || '');
+  const [fullName] = useState(initialPending?.fullName || '');
+  const [pendingStudioName] = useState(initialPending?.studioName || '');
   const [pendingUsername] = useState(initialPending?.username || '');
   const [notice, setNotice] = useState(
     initialPending?.notice || 'We sent a 6-digit code to your email'
@@ -164,17 +165,20 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
       // Create / upsert row in public.profiles & public.studios with EMPTY DP and cover
       const userId = data.user?.id || data.session?.user?.id;
       if (userId) {
-        const resolvedName =
+        const resolvedPersonName =
           fullName.trim() ||
-          data.user?.user_metadata?.studio_name ||
-          data.user?.user_metadata?.display_name ||
           data.user?.user_metadata?.full_name ||
           data.user?.user_metadata?.name ||
           cleanEmail.split('@')[0];
+        const resolvedStudioName =
+          pendingStudioName.trim() ||
+          data.user?.user_metadata?.studio_name ||
+          data.user?.user_metadata?.display_name ||
+          resolvedPersonName;
         const resolvedUsername = (
           pendingUsername.trim() ||
           data.user?.user_metadata?.username ||
-          resolvedName.toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
+          resolvedStudioName.toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
           cleanEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_')
         ).slice(0, 40);
         const ownerFlag = isOwnerEmail(cleanEmail);
@@ -184,9 +188,10 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
             id: userId,
             email: cleanEmail,
             username: resolvedUsername,
-            name: resolvedName,
+            name: resolvedPersonName,
             avatar: '',
             banner_url: '',
+            bio: '',
             is_admin: ownerFlag,
             is_verified: ownerFlag,
             is_confirmed: true,
@@ -198,7 +203,7 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
         const { error: studioErr } = await supabase.from('studios').upsert(
           {
             user_id: userId,
-            name: resolvedName,
+            name: resolvedStudioName,
             username: resolvedUsername,
             avatar: '',
             cover_url: '',
@@ -212,7 +217,7 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
             .from('studios')
             .insert({
               user_id: userId,
-              name: resolvedName,
+              name: resolvedStudioName,
               handle: resolvedUsername,
               is_verified: ownerFlag,
             })
@@ -220,7 +225,7 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
         }
       }
 
-      setVerifiedMsg('Verified!');
+      setVerifiedMsg('Studio Created!');
       clearPendingAuth();
       await supabase.auth.signOut().catch(() => {});
 

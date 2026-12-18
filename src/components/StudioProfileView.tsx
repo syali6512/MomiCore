@@ -12,6 +12,7 @@ import { MomiLogo } from './MomiLogo';
 import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
+import { classifyPostRowKind } from '../utils/mediaInspect';
 import {
   AlertCircle,
   ArrowLeft,
@@ -28,6 +29,7 @@ import {
   LogIn,
   LogOut,
   MonitorPlay,
+  Music,
   Play,
   ShieldCheck,
   SlidersHorizontal,
@@ -85,6 +87,7 @@ interface StudioProfileViewProps {
   onOpenJanuary13: () => void;
   onOpenOwnerDashboard: () => void;
   onOpenPrivateAnime?: () => void;
+  onOpenMusic?: () => void;
   onBack?: () => void;
   onUpdateUser: (user: User) => void;
   onLogout: () => Promise<void> | void;
@@ -259,13 +262,15 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   onOpenJanuary13,
   onOpenOwnerDashboard,
   onOpenPrivateAnime,
+  onOpenMusic,
   onBack,
   onUpdateUser,
   onLogout,
 }) => {
-  const [tab, setTab] = useState<'videos' | 'shorts' | 'playlists'>('videos');
+  const [tab, setTab] = useState<'videos' | 'shorts' | 'posts' | 'playlists'>('videos');
   const [posts, setPosts] = useState<StudioPostTile[]>([]);
   const [resolvedStudio, setResolvedStudio] = useState<StudioTargetInfo | null>(viewedStudio);
+  const [ownStudioName, setOwnStudioName] = useState<string>('');
   const [loading, setLoading] = useState(false);
 
   const [isEditing, setIsEditing] = useState(false);
@@ -433,6 +438,17 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
         return;
       }
 
+      if (!viewedStudio && resolvedUid) {
+        const ownStRes = await supabase
+          .from('studios')
+          .select('name, bio, avatar, cover_url, banner_url')
+          .eq('user_id', resolvedUid)
+          .maybeSingle();
+        if (!ownStRes.error && ownStRes.data?.name) {
+          setOwnStudioName(String(ownStRes.data.name));
+        }
+      }
+
       let query = supabase
         .from('posts')
         .select('id, media_type, media_url, thumbnail_url, caption, category, duration_seconds, likes_count')
@@ -447,7 +463,14 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
       if (!error && Array.isArray(data)) {
         setPosts(
           data
-            .filter((r: any) => !String(r.category || '').toLowerCase().startsWith('vibe'))
+            .filter(
+              (r: any) =>
+                classifyPostRowKind({
+                  media_type: r.media_type,
+                  category: r.category,
+                  duration_seconds: r.duration_seconds,
+                }) !== 'vibe'
+            )
             .map((r: any) => ({
               id: String(r.id),
               mediaType: r.media_type === 'video' ? 'video' : 'image',
@@ -550,10 +573,28 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   };
 
   const userVideos = posts.filter(
-    p => p.durationSeconds >= 120 || p.category.toLowerCase().startsWith('landscape')
+    p =>
+      classifyPostRowKind({
+        media_type: p.mediaType,
+        category: p.category,
+        duration_seconds: p.durationSeconds,
+      }) === 'long_video'
   );
   const userShorts = posts.filter(
-    p => p.durationSeconds < 120 && !p.category.toLowerCase().startsWith('landscape')
+    p =>
+      classifyPostRowKind({
+        media_type: p.mediaType,
+        category: p.category,
+        duration_seconds: p.durationSeconds,
+      }) === 'short'
+  );
+  const communityPosts = posts.filter(
+    p =>
+      classifyPostRowKind({
+        media_type: p.mediaType,
+        category: p.category,
+        duration_seconds: p.durationSeconds,
+      }) === 'community'
   );
 
   const isCuratedSampleStudio =
@@ -618,7 +659,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   const studioTitle = isViewingExternalStudio && resolvedStudio
     ? resolvedStudio.name || resolvedStudio.username
     : currentUser && !isOwner
-    ? currentUser.name
+    ? ownStudioName || currentUser.name
     : 'Momi_Official';
   const studioHandle = isViewingExternalStudio && resolvedStudio
     ? `@${resolvedStudio.username}`
@@ -870,24 +911,36 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
               </div>
             </div>
 
-            {isOwner && (
-              <div className={onOpenPrivateAnime ? 'grid grid-cols-2 gap-2' : ''}>
-                <button
-                  type="button"
-                  onClick={onOpenOwnerDashboard}
-                  className="w-full min-h-[38px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-2"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Admin Control</span>
-                </button>
+            {(isOwner || onOpenPrivateAnime || onOpenMusic) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={onOpenOwnerDashboard}
+                    className="flex-1 min-w-[110px] min-h-[38px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Admin Control</span>
+                  </button>
+                )}
+                {onOpenMusic && (
+                  <button
+                    type="button"
+                    onClick={onOpenMusic}
+                    className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <Music className="w-4 h-4" />
+                    <span>Music</span>
+                  </button>
+                )}
                 {onOpenPrivateAnime && (
                   <button
                     type="button"
                     onClick={onOpenPrivateAnime}
-                    className="w-full min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-2"
+                    className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
                   >
                     <Film className="w-4 h-4" />
-                    <span>Private Anime</span>
+                    <span>Anime</span>
                   </button>
                 )}
               </div>
@@ -895,38 +948,49 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
           </div>
         </section>
 
-        {/* 3-Tab Content Switcher: Videos / Shorts / Playlists */}
-        <div className="grid grid-cols-3 gap-2">
+        {/* 4-Tab Content Switcher: Videos / Shorts / Posts / Playlists */}
+        <div className="grid grid-cols-4 gap-1.5">
           <button
             type="button"
             onClick={() => setTab('videos')}
-            className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            className={`min-h-[38px] rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap px-1 ${
               tab === 'videos' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
             }`}
           >
-            <MonitorPlay className="w-3.5 h-3.5" />
+            <MonitorPlay className="w-3.5 h-3.5 shrink-0" />
             <span>Videos</span>
           </button>
 
           <button
             type="button"
             onClick={() => setTab('shorts')}
-            className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            className={`min-h-[38px] rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap px-1 ${
               tab === 'shorts' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
             }`}
           >
-            <Film className="w-3.5 h-3.5" />
+            <Film className="w-3.5 h-3.5 shrink-0" />
             <span>Shorts</span>
           </button>
 
           <button
             type="button"
+            onClick={() => setTab('posts')}
+            className={`min-h-[38px] rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap px-1 ${
+              tab === 'posts' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+            }`}
+          >
+            <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+            <span>Posts</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setTab('playlists')}
-            className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap ${
+            className={`min-h-[38px] rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap px-1 ${
               tab === 'playlists' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
             }`}
           >
-            <ListVideo className="w-3.5 h-3.5" />
+            <ListVideo className="w-3.5 h-3.5 shrink-0" />
             <span>Playlists</span>
           </button>
         </div>
@@ -940,7 +1004,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
         ) : tab === 'videos' ? (
           videosList.length === 0 ? (
             <div className="momi-card rounded-2xl p-8 text-center text-xs momi-muted">
-              No Landscape (16:9) videos uploaded to this Studio yet.
+              No Long Videos uploaded to this Studio yet.
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -971,7 +1035,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   </div>
                   <div className="p-3">
                     <p className="text-xs font-bold momi-text line-clamp-1">
-                      {item.caption || 'Studio Feature Video'}
+                      {item.caption || 'Studio Long Video'}
                     </p>
                     <p className="text-[11px] momi-muted mt-0.5">{item.category}</p>
                   </div>
@@ -1010,6 +1074,36 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                       <Heart className="w-2.5 h-2.5 fill-current" />
                       <span>{item.likesCount.toLocaleString()}</span>
                     </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )
+        ) : tab === 'posts' ? (
+          communityPosts.length === 0 ? (
+            <div className="momi-card rounded-2xl p-8 text-center text-xs momi-muted">
+              No Community Posts uploaded to this Studio yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {communityPosts.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setPlayingVideo(item)}
+                  className="momi-card rounded-2xl overflow-hidden text-left group"
+                >
+                  <div className="relative aspect-square bg-black overflow-hidden">
+                    <img
+                      src={sanitizeMediaSrc(item.mediaUrl, CURATED_COVER_URL)}
+                      alt={item.caption || 'Community Post'}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                  <div className="p-2.5">
+                    <p className="text-xs font-bold momi-text line-clamp-1">
+                      {item.caption || 'Community Post'}
+                    </p>
                   </div>
                 </button>
               ))}

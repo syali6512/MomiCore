@@ -201,3 +201,55 @@ export async function inspectMediaUpload(
     };
   });
 }
+
+export type UploadDestination = 'community_posts' | 'shorts' | 'long_video';
+
+export interface UploadDestinationMeta {
+  destination: UploadDestination;
+  label: string;
+  category: string;
+}
+
+export function detectUploadDestination(
+  mediaType: DetectedMediaType,
+  orientation: DetectedOrientation | null,
+  durationSeconds: number
+): UploadDestinationMeta {
+  if (mediaType === 'image') {
+    return {
+      destination: 'community_posts',
+      label: 'Community Posts',
+      category: 'Community · Studio',
+    };
+  }
+  if (orientation === 'portrait' && durationSeconds < 120) {
+    return {
+      destination: 'shorts',
+      label: 'Shorts',
+      category: 'Shorts · Studio',
+    };
+  }
+  return {
+    destination: 'long_video',
+    label: 'Long Video',
+    category: 'Long Video · Studio',
+  };
+}
+
+export type PostFeedKind = 'vibe' | 'community' | 'short' | 'long_video';
+
+export function classifyPostRowKind(row: {
+  media_type?: string | null;
+  category?: string | null;
+  duration_seconds?: number | null;
+}): PostFeedKind {
+  const catLower = String(row?.category || '').trim().toLowerCase();
+  if (catLower.startsWith('vibe')) return 'vibe';
+  if (row?.media_type === 'image' || catLower.startsWith('community')) return 'community';
+  const dur = Number(row?.duration_seconds || 0);
+  if (catLower.startsWith('long') || catLower.startsWith('landscape') || dur >= 120) {
+    return 'long_video';
+  }
+  return 'short';
+}
+

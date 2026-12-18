@@ -19,6 +19,9 @@ import { January13Page } from './components/January13Page';
 import { OwnerDashboardView } from './components/OwnerDashboardView';
 import { AdminSlidesPage } from './components/AdminSlidesPage';
 import { PrivateAnimeView } from './components/PrivateAnimeView';
+import { MusicView } from './components/music/MusicView';
+import { BottomMusicPlayer } from './components/music/BottomMusicPlayer';
+import type { AudiusTrack } from './services/audiusApi';
 import { BottomNavBar, BottomNavTab } from './components/BottomNavBar';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { VerifyPage } from './components/auth/VerifyPage';
@@ -26,7 +29,7 @@ import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { AuthModal } from './components/AuthModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
-import { RefreshCw, X as CloseIcon, Lock, Loader2 } from 'lucide-react';
+import { RefreshCw, X as CloseIcon, Lock } from 'lucide-react';
 
 const AdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard }))
@@ -44,6 +47,7 @@ export type AppRoute =
   | '/forgot-password'
   | '/january-13'
   | '/anime'
+  | '/music'
   | '/admin'
   | '/admin/slides';
 
@@ -80,7 +84,16 @@ export default function App() {
   const [studioReturnPath, setStudioReturnPath] = useState<'/' | '/explore'>('/');
   const [initialShortId, setInitialShortId] = useState<string | null>(null);
   const [hasSupabaseAuthSession, setHasSupabaseAuthSession] = useState(false);
-  const [supabaseAuthChecked, setSupabaseAuthChecked] = useState(!isSupabaseConfigured);
+
+  // Persistent Audius Music Player state (stays alive across route changes)
+  const [musicQueue, setMusicQueue] = useState<AudiusTrack[]>([]);
+  const [currentTrackIndex, setCurrentTrackIndex] = useState<number>(-1);
+  const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+
+  const currentMusicTrack =
+    currentTrackIndex >= 0 && currentTrackIndex < musicQueue.length
+      ? musicQueue[currentTrackIndex]
+      : null;
 
   const isOwner = checkIsOwner(currentUser);
   const isAdminAuthVerified = Boolean(
@@ -90,6 +103,7 @@ export default function App() {
   const isAdminSlidesRoute = pathname === '/admin/slides' || pathname.startsWith('/admin/slides/');
   const isAdminRoute = !isAdminSlidesRoute && (pathname === '/admin' || pathname.startsWith('/admin/'));
   const isAnimeRoute = pathname === '/anime' || pathname.startsWith('/anime/');
+  const isMusicRoute = pathname === '/music' || pathname.startsWith('/music/');
   const isShortsRoute = pathname === '/shorts' || pathname.startsWith('/shorts/');
   const isExploreRoute = pathname === '/explore' || pathname.startsWith('/explore/');
   const isStudioRoute = pathname === '/studio' || pathname.startsWith('/studio/');
@@ -184,17 +198,14 @@ export default function App() {
       .getSession()
       .then(({ data }) => {
         setHasSupabaseAuthSession(Boolean(data?.session?.user));
-        setSupabaseAuthChecked(true);
         return handleRefreshProfile();
       })
       .catch(() => {
         setHasSupabaseAuthSession(false);
-        setSupabaseAuthChecked(true);
       });
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       setHasSupabaseAuthSession(Boolean(session?.user));
-      setSupabaseAuthChecked(true);
       if (event === 'PASSWORD_RECOVERY' && !window.location.pathname.startsWith('/verify')) {
         setIsResetPasswordOpen(true);
       }
@@ -246,10 +257,51 @@ export default function App() {
     [navigateTo]
   );
 
+  const handlePlayMusicTrack = useCallback(
+    (track: AudiusTrack, playlist: AudiusTrack[]) => {
+      if (currentMusicTrack?.id === track.id) {
+        setIsMusicPlaying(prev => !prev);
+        return;
+      }
+      const nextQueue = playlist.length > 0 ? playlist : [track];
+      const foundIdx = nextQueue.findIndex(t => t.id === track.id);
+      setMusicQueue(nextQueue);
+      setCurrentTrackIndex(foundIdx >= 0 ? foundIdx : 0);
+      setIsMusicPlaying(true);
+    },
+    [currentMusicTrack?.id]
+  );
+
+  const handleToggleMusicPlayPause = useCallback(() => {
+    if (!currentMusicTrack) return;
+    setIsMusicPlaying(prev => !prev);
+  }, [currentMusicTrack]);
+
+  const handleNextMusicTrack = useCallback(() => {
+    if (musicQueue.length === 0) return;
+    setCurrentTrackIndex(prev => (prev + 1) % musicQueue.length);
+    setIsMusicPlaying(true);
+  }, [musicQueue.length]);
+
+  const handlePrevMusicTrack = useCallback(() => {
+    if (musicQueue.length === 0) return;
+    setCurrentTrackIndex(prev => (prev - 1 + musicQueue.length) % musicQueue.length);
+    setIsMusicPlaying(true);
+  }, [musicQueue.length]);
+
+  const handleCloseMusicPlayer = useCallback(() => {
+    setIsMusicPlaying(false);
+    setCurrentTrackIndex(-1);
+  }, []);
+
   const activeBottomTab: BottomNavTab = isShortsRoute
     ? shortsProfileOpen
       ? 'profile'
       : 'shorts'
+    : isMusicRoute
+    ? 'music'
+    : isAnimeRoute
+    ? 'anime'
     : isExploreRoute || (isStudioRoute && studioReturnPath === '/explore')
     ? 'explore'
     : isProfileRoute
@@ -259,7 +311,6 @@ export default function App() {
   const showBottomNav =
     !isAuthRoute &&
     !isJanuary13Route &&
-    !(isAnimeRoute && isAdminAuthVerified) &&
     !isAdminRoute &&
     !isAdminSlidesRoute &&
     !(isOwner && ownerMode !== 'none');
@@ -347,13 +398,24 @@ export default function App() {
             navigateTo('/shorts');
           }}
           onOpenStudio={studio => handleOpenStudioPage(studio, '/explore')}
+          onOpenAnime={isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
+          onOpenMusic={() => navigateTo('/music')}
           onOpenJanuary13={() => navigateTo('/january-13')}
           onOpenAuth={() => navigateTo('/signup')}
         />
-      ) : isAnimeRoute && !supabaseAuthChecked ? (
-        <div className="min-h-[100dvh] w-full momi-shell flex items-center justify-center p-4">
-          <Loader2 className="w-6 h-6 animate-spin momi-gold" />
-        </div>
+      ) : isMusicRoute ? (
+        <MusicView
+          currentTrack={currentMusicTrack}
+          isPlaying={isMusicPlaying}
+          themeMode={themeMode}
+          onSelectTheme={handleSelectTheme}
+          onCycleTheme={handleCycleTheme}
+          onPlayTrack={handlePlayMusicTrack}
+          onBackHome={() => {
+            setOwnerMode('none');
+            navigateTo('/');
+          }}
+        />
       ) : isAnimeRoute && isAdminAuthVerified ? (
         <PrivateAnimeView
           currentUser={currentUser}
@@ -361,6 +423,7 @@ export default function App() {
           themeMode={themeMode}
           onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
+          onOpenMusic={() => navigateTo('/music')}
           onBackHome={() => {
             setOwnerMode('none');
             navigateTo('/');
@@ -370,6 +433,27 @@ export default function App() {
             navigateTo('/admin');
           }}
         />
+      ) : isAnimeRoute ? (
+        <div className="min-h-[100dvh] w-full momi-shell flex items-center justify-center p-4">
+          <div className="max-w-sm w-full momi-card rounded-3xl p-6 text-center space-y-4">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#4b091a] border border-[#d89756]/60 flex items-center justify-center text-[#eeb97a] shadow-lg">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h1 className="font-display text-xl font-bold momi-gold">Page Unavailable</h1>
+              <p className="text-xs momi-muted leading-relaxed">
+                This page is only visible to the MomiCore Admin Account.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigateTo('/')}
+              className="w-full min-h-[42px] rounded-full mc-btn-copper text-xs font-bold"
+            >
+              Return Home
+            </button>
+          </div>
+        </div>
       ) : isProfileRoute || isStudioRoute ? (
         <StudioProfileView
           currentUser={currentUser}
@@ -392,6 +476,10 @@ export default function App() {
                 }
               : undefined
           }
+          onOpenMusic={() => {
+            setOwnerMode('none');
+            navigateTo('/music');
+          }}
           onBack={
             isStudioRoute
               ? () => {
@@ -495,6 +583,7 @@ export default function App() {
         <MainHomeView
           currentUser={currentUser}
           isOwner={isOwner}
+          isAdminVerified={isAdminAuthVerified}
           themeMode={themeMode}
           onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
@@ -508,6 +597,11 @@ export default function App() {
             navigateTo('/explore');
           }}
           onOpenStudio={studio => handleOpenStudioPage(studio, '/')}
+          onOpenAnime={isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
+          onOpenMusic={() => navigateTo('/music')}
+          currentMusicTrack={currentMusicTrack}
+          isMusicPlaying={isMusicPlaying}
+          onPlayMusicTrack={handlePlayMusicTrack}
           onOpenJanuary13={() => navigateTo('/january-13')}
           onOpenProfile={() => {
             setViewedStudioTarget(null);
@@ -522,6 +616,20 @@ export default function App() {
           onConsumeCreateNonce={handleConsumeCreateNonce}
         />
       )}
+
+      {/* Persistent Bottom Music Player (stays visible across all pages while playing) */}
+      <BottomMusicPlayer
+        track={currentMusicTrack}
+        isPlaying={isMusicPlaying}
+        hasPrev={musicQueue.length > 1}
+        hasNext={musicQueue.length > 1}
+        aboveBottomNav={showBottomNav}
+        onTogglePlayPause={handleToggleMusicPlayPause}
+        onPrev={handlePrevMusicTrack}
+        onNext={handleNextMusicTrack}
+        onOpenMusicPage={() => navigateTo('/music')}
+        onClose={handleCloseMusicPlayer}
+      />
 
       {/* Fixed 5-Tab Bottom Navigation Bar */}
       {showBottomNav && (

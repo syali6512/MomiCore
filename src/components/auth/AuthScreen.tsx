@@ -17,7 +17,7 @@ import {
   Lock,
   Mail,
   Sparkles,
-  AtSign,
+  User as UserIcon,
 } from 'lucide-react';
 
 interface AuthScreenProps {
@@ -40,8 +40,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onAuthSuccess,
 }) => {
   const [tab, setTab] = useState<'signin' | 'signup'>(initialTab);
+  const [creatorName, setCreatorName] = useState('');
   const [studioName, setStudioName] = useState('');
-  const [studioHandle, setStudioHandle] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -56,6 +56,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     const cleanEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+    if (tab === 'signup' && (!creatorName.trim() || !studioName.trim())) {
+      setErrorMsg('Please enter your Name and Studio name.');
       return;
     }
     if (!password || (tab === 'signup' && password.length < 6)) {
@@ -76,14 +80,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       if (tab === 'signup') {
         const emailPrefix =
           cleanEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'studio';
-        const resolvedStudioName = studioName.trim() || emailPrefix;
-        const resolvedHandle = (
-          studioHandle.trim().replace(/^@+/, '') ||
+        const resolvedPersonName = creatorName.trim() || emailPrefix;
+        const resolvedStudioName = studioName.trim() || resolvedPersonName;
+        const resolvedHandle =
           resolvedStudioName
-        )
-          .toLowerCase()
-          .replace(/[^a-z0-9_]/g, '_')
-          .slice(0, 32) || emailPrefix;
+            .toLowerCase()
+            .replace(/[^a-z0-9_]/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .slice(0, 32) || emailPrefix;
 
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
@@ -91,10 +95,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           options: {
             data: {
               display_name: resolvedStudioName,
-              full_name: resolvedStudioName,
-              name: resolvedStudioName,
+              full_name: resolvedPersonName,
+              name: resolvedPersonName,
               studio_name: resolvedStudioName,
               username: resolvedHandle,
+              avatar: '',
+              banner_url: '',
             },
           },
         });
@@ -117,9 +123,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               id: data.user.id,
               email: cleanEmail,
               username: resolvedHandle,
-              name: resolvedStudioName,
+              name: resolvedPersonName,
               avatar: '',
               banner_url: '',
+              bio: '',
               is_admin: ownerFlag,
               is_verified: ownerFlag,
               is_confirmed: true,
@@ -128,7 +135,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             { onConflict: 'id' }
           );
 
-          // Best-effort Studio creation with empty DP and Cover
+          // Studio created with EMPTY DP and EMPTY Cover
           const { error: studioErr } = await supabase.from('studios').upsert(
             {
               user_id: data.user.id,
@@ -155,14 +162,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           const profile = await supabaseService.getCurrentProfile();
           if (profile) onAuthSuccess(profile);
-          onNavigate('/');
+          onNavigate('/profile');
           return;
         }
 
         savePendingAuth({
           email: cleanEmail,
           mode: 'signup',
-          fullName: resolvedStudioName,
+          fullName: resolvedPersonName,
           studioName: resolvedStudioName,
           username: resolvedHandle,
           notice: 'We sent a 6-digit code to your email',
@@ -339,7 +346,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-2.5">
           {tab === 'signup' && (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="relative">
+                <UserIcon className="absolute left-3 top-3.5 w-3.5 h-3.5 momi-gold pointer-events-none" />
+                <input
+                  type="text"
+                  required
+                  autoComplete="name"
+                  aria-label="Name"
+                  value={creatorName}
+                  onChange={e => setCreatorName(e.target.value)}
+                  placeholder="Your Name"
+                  className="w-full min-h-[44px] rounded-xl momi-input pl-8 pr-3 py-2 text-xs sm:text-sm"
+                />
+              </div>
               <div className="relative">
                 <Sparkles className="absolute left-3 top-3.5 w-3.5 h-3.5 momi-gold pointer-events-none" />
                 <input
@@ -350,18 +370,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   value={studioName}
                   onChange={e => setStudioName(e.target.value)}
                   placeholder="Studio Name"
-                  className="w-full min-h-[44px] rounded-xl momi-input pl-8 pr-3 py-2 text-xs sm:text-sm"
-                />
-              </div>
-              <div className="relative">
-                <AtSign className="absolute left-3 top-3.5 w-3.5 h-3.5 momi-gold pointer-events-none" />
-                <input
-                  type="text"
-                  autoComplete="username"
-                  aria-label="Studio Handle"
-                  value={studioHandle}
-                  onChange={e => setStudioHandle(e.target.value.replace(/\s+/g, '_').toLowerCase())}
-                  placeholder="handle"
                   className="w-full min-h-[44px] rounded-xl momi-input pl-8 pr-3 py-2 text-xs sm:text-sm"
                 />
               </div>
@@ -420,7 +428,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             className="w-full min-h-[44px] py-2.5 rounded-full mc-btn-copper text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-            <span>{tab === 'signup' ? 'Sign Up' : 'Sign In'}</span>
+            <span>{tab === 'signup' ? 'Create Studio' : 'Sign In'}</span>
             {!loading && <ArrowRight className="w-4 h-4" />}
           </button>
         </form>

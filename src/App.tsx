@@ -28,12 +28,17 @@ import { VerifyPage } from './components/auth/VerifyPage';
 import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { AuthModal } from './components/AuthModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
+import { GuestModeModal } from './components/GuestModeModal';
+import { UploadAuthModal } from './components/UploadAuthModal';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { RefreshCw, X as CloseIcon, Lock } from 'lucide-react';
 
 const AdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard }))
+);
+const MomiCoreLiteView = lazy(() =>
+  import('./components/MomiCoreLiteView').then(m => ({ default: m.MomiCoreLiteView }))
 );
 
 export type AppRoute =
@@ -42,6 +47,10 @@ export type AppRoute =
   | '/shorts'
   | '/studio'
   | '/profile'
+  | '/lite'
+  | '/lite/shorts'
+  | '/lite/images'
+  | '/lite/studio'
   | '/signup'
   | '/login'
   | '/verify'
@@ -69,6 +78,7 @@ function getInitialStartupPathname(): string {
   const hash = window.location.hash || '';
   const search = window.location.search || '';
   const hasHomeOrAuthDeepLink =
+    params.has('openUpload') ||
     params.has('post') ||
     params.has('vibe') ||
     params.has('studio') ||
@@ -95,6 +105,10 @@ export default function App() {
   const [exploreQuery, setExploreQuery] = useState('');
   const [ownerMode, setOwnerMode] = useState<'none' | 'dashboard' | 'legacy_studio'>('none');
   const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isUploadAuthOpen, setIsUploadAuthOpen] = useState(false);
+  const [pendingUploadAfterAuth, setPendingUploadAfterAuth] = useState<'shorts' | 'home' | null>(null);
+  const [deferredOpenUpload, setDeferredOpenUpload] = useState<'shorts' | 'home' | null>(null);
+  const [uploadRedirectTarget, setUploadRedirectTarget] = useState('/shorts?openUpload=1');
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<AppUpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
@@ -127,6 +141,12 @@ export default function App() {
 
   const isAdminSlidesRoute = pathname === '/admin/slides' || pathname.startsWith('/admin/slides/');
   const isAdminRoute = !isAdminSlidesRoute && (pathname === '/admin' || pathname.startsWith('/admin/'));
+  const isLiteRoute = pathname === '/lite' || pathname.startsWith('/lite/');
+  const liteTab: 'shorts' | 'images' | 'studio' = pathname.startsWith('/lite/images')
+    ? 'images'
+    : pathname.startsWith('/lite/studio')
+    ? 'studio'
+    : 'shorts';
   const isAnimeRoute = pathname === '/anime' || pathname.startsWith('/anime/');
   const isMusicRoute = pathname === '/music' || pathname.startsWith('/music/');
   const isShortsRoute = pathname === '/shorts' || pathname.startsWith('/shorts/');
@@ -169,6 +189,21 @@ export default function App() {
     applyThemeMode(themeMode);
   }, [themeMode]);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const manifestEl = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    const appleTitleEl = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+    if (isLiteRoute) {
+      document.title = 'MomiCore Lite — Shorts, Images & Studio';
+      if (manifestEl) manifestEl.href = '/lite-manifest.webmanifest';
+      if (appleTitleEl) appleTitleEl.content = 'MomiLite';
+    } else {
+      document.title = 'MomiCore — Studios, Shorts & Original Media';
+      if (manifestEl) manifestEl.href = '/manifest.webmanifest';
+      if (appleTitleEl) appleTitleEl.content = 'MomiCore';
+    }
+  }, [isLiteRoute]);
+
   const applyUrlDeepLinks = useCallback(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -182,6 +217,15 @@ export default function App() {
         setPathname('/shorts');
       }
       return;
+    }
+    const openUploadParam = params.get('openUpload');
+    if (openUploadParam === '1') {
+      const target = window.location.pathname === '/' ? 'home' : 'shorts';
+      setDeferredOpenUpload(target);
+      params.delete('openUpload');
+      const nextSearch = params.toString();
+      const cleaned = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', cleaned);
     }
     const postParam = params.get('post')?.trim();
     if (postParam) {
@@ -316,6 +360,22 @@ export default function App() {
     setHomeCreateNonce(0);
   }, []);
 
+  useEffect(() => {
+    if (!deferredOpenUpload || !currentUser) return;
+    if (deferredOpenUpload === 'home') {
+      setHomeCreateNonce(n => n + 1);
+    } else {
+      setOpenUploadNonce(n => n + 1);
+    }
+    setDeferredOpenUpload(null);
+  }, [deferredOpenUpload, currentUser]);
+
+  const openUploadAuth = useCallback((target: 'shorts' | 'home' = 'shorts') => {
+    setPendingUploadAfterAuth(target);
+    setUploadRedirectTarget(target === 'home' ? '/?openUpload=1' : '/shorts?openUpload=1');
+    setIsUploadAuthOpen(true);
+  }, []);
+
   const handleLogout = async () => {
     await supabaseService.signOut();
     setCurrentUser(null);
@@ -383,6 +443,7 @@ export default function App() {
     : 'home';
 
   const showBottomNav =
+    !isLiteRoute &&
     !isAuthRoute &&
     !isJanuary13Route &&
     !isAdminRoute &&
@@ -390,7 +451,7 @@ export default function App() {
     !(isOwner && ownerMode !== 'none');
 
   const suppressInstallBanner =
-    isAuthRoute || isAdminRoute || isAdminSlidesRoute || isShortsRoute;
+    isLiteRoute || isAuthRoute || isAdminRoute || isAdminSlidesRoute || isShortsRoute;
 
   return (
     <div className="min-h-[100dvh] flex flex-col momi-shell antialiased">
@@ -448,12 +509,29 @@ export default function App() {
           onOpenAuth={() => navigateTo('/signup')}
           onOpenShorts={() => navigateTo('/shorts')}
         />
+      ) : isLiteRoute ? (
+        <Suspense
+          fallback={
+            <div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">
+              Loading MomiCore Lite...
+            </div>
+          }
+        >
+          <MomiCoreLiteView
+            currentUser={currentUser}
+            initialTab={liteTab}
+            onTabChange={nextTab => navigateTo(`/lite/${nextTab}` as AppRoute)}
+            onRequireAuth={() => openUploadAuth('shorts')}
+            onOpenFullApp={() => navigateTo('/shorts')}
+            onLogout={handleLogout}
+          />
+        </Suspense>
       ) : isShortsRoute ? (
         <ShortsView
           currentUser={currentUser}
           initialShortId={initialShortId}
           onClearInitialShortId={() => setInitialShortId(null)}
-          onRequireAuth={() => navigateTo('/login')}
+          onRequireAuth={() => openUploadAuth('shorts')}
           onBackToLanding={() => {
             setShortsProfileOpen(false);
             navigateTo('/');
@@ -478,7 +556,7 @@ export default function App() {
           onOpenAnime={isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
           onOpenMusic={() => navigateTo('/music')}
           onOpenJanuary13={() => navigateTo('/january-13')}
-          onOpenAuth={() => navigateTo('/signup')}
+          onOpenAuth={() => openUploadAuth('shorts')}
         />
       ) : isMusicRoute ? (
         <MusicView
@@ -556,6 +634,10 @@ export default function App() {
           onOpenMusic={() => {
             setOwnerMode('none');
             navigateTo('/music');
+          }}
+          onOpenLite={() => {
+            setOwnerMode('none');
+            navigateTo('/lite');
           }}
           onBack={
             isStudioRoute
@@ -664,7 +746,7 @@ export default function App() {
           themeMode={themeMode}
           onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
-          onOpenAuth={() => navigateTo('/signup')}
+          onOpenAuth={() => openUploadAuth('home')}
           onOpenShorts={shortId => {
             setInitialShortId(shortId || null);
             navigateTo('/shorts');
@@ -699,18 +781,20 @@ export default function App() {
       )}
 
       {/* Persistent Bottom Music Player (stays visible across all pages while playing) */}
-      <BottomMusicPlayer
-        track={currentMusicTrack}
-        isPlaying={isMusicPlaying}
-        hasPrev={musicQueue.length > 1}
-        hasNext={musicQueue.length > 1}
-        aboveBottomNav={showBottomNav}
-        onTogglePlayPause={handleToggleMusicPlayPause}
-        onPrev={handlePrevMusicTrack}
-        onNext={handleNextMusicTrack}
-        onOpenMusicPage={() => navigateTo('/music')}
-        onClose={handleCloseMusicPlayer}
-      />
+      {!isLiteRoute && (
+        <BottomMusicPlayer
+          track={currentMusicTrack}
+          isPlaying={isMusicPlaying}
+          hasPrev={musicQueue.length > 1}
+          hasNext={musicQueue.length > 1}
+          aboveBottomNav={showBottomNav}
+          onTogglePlayPause={handleToggleMusicPlayPause}
+          onPrev={handlePrevMusicTrack}
+          onNext={handleNextMusicTrack}
+          onOpenMusicPage={() => navigateTo('/music')}
+          onClose={handleCloseMusicPlayer}
+        />
+      )}
 
       {/* Fixed 5-Tab Bottom Navigation Bar */}
       {showBottomNav && (
@@ -729,7 +813,7 @@ export default function App() {
           }}
           onCreate={() => {
             if (!currentUser) {
-              navigateTo('/signup');
+              openUploadAuth(isShortsRoute ? 'shorts' : 'home');
               return;
             }
             if (isShortsRoute) {
@@ -752,6 +836,41 @@ export default function App() {
           }}
         />
       )}
+
+      {/* Closable Guest Mode Welcome Pop-up */}
+      <GuestModeModal
+        isAuthenticated={Boolean(currentUser)}
+        suppressed={
+          isAuthRoute ||
+          isAdminRoute ||
+          isAdminSlidesRoute ||
+          isUploadAuthOpen ||
+          isAuthOpen
+        }
+        onOpenSignIn={() => openUploadAuth(isShortsRoute ? 'shorts' : 'home')}
+      />
+
+      {/* Upload Login Chooser (Google / Gmail & WhatsApp Number) */}
+      <UploadAuthModal
+        isOpen={isUploadAuthOpen}
+        onClose={() => {
+          setIsUploadAuthOpen(false);
+          setPendingUploadAfterAuth(null);
+        }}
+        redirectAfterAuth={uploadRedirectTarget}
+        onLoginSuccess={user => {
+          setCurrentUser(user);
+          void handleRefreshProfile();
+          if (pendingUploadAfterAuth === 'home') {
+            navigateTo('/');
+            setHomeCreateNonce(n => n + 1);
+          } else {
+            navigateTo('/shorts');
+            setOpenUploadNonce(n => n + 1);
+          }
+          setPendingUploadAfterAuth(null);
+        }}
+      />
 
       {/* Owner / Account Sign-In Modals */}
       <AuthModal

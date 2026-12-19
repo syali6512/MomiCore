@@ -3605,6 +3605,324 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, slides: slidesStore });
   });
 
+  // ---------------- WHATSAPP ONE-TIME PASSWORD AUTH ----------------
+  interface WhatsAppOtpRecord {
+    hashHex: string;
+    expiresAt: number;
+    lastSentAt: number;
+    attempts: number;
+  }
+
+  const WA_OTP_SECRET = crypto.randomBytes(32);
+  const waOtpStore = new Map<string, WhatsAppOtpRecord>();
+  const waRateMap = new Map<string, number[]>();
+
+  function checkRateLimit(bucketKey: string, maxRequests: number, windowMs: number): boolean {
+    const now = Date.now();
+    const recent = (waRateMap.get(bucketKey) || []).filter(ts => now - ts < windowMs);
+    if (recent.length >= maxRequests) {
+      waRateMap.set(bucketKey, recent);
+      return false;
+    }
+    recent.push(now);
+    waRateMap.set(bucketKey, recent);
+    return true;
+  }
+
+  function hashWaOtp(phone: string, code: string): string {
+    return crypto.createHmac('sha256', WA_OTP_SECRET).update(`${phone}:${code}`).digest('hex');
+  }
+
+  function maskPhone(phone: string): string {
+    if (phone.length <= 6) return phone;
+    return `${phone.slice(0, 4)}••••${phone.slice(-3)}`;
+  }
+
+  function getClientIp(req: Request): string {
+    const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    return forwarded || req.ip || 'unknown';
+  }
+
+  async function sendWhatsAppMessage(toPhone: string, otpCode: string): Promise<{ ok: boolean; error?: string }> {
+    const messageBody = `Your MomiCore login password is: ${otpCode}. It expires in 10 minutes. Do not share this code.`;
+
+    const metaToken = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+    const metaPhoneId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+    if (metaToken && metaPhoneId) {
+      try {
+        const cleanTo = toPhone.replace(/^\+/, '');
+        const metaRes = await fetch(
+          `https://graph.facebook.com/v20.0/${encodeURIComponent(metaPhoneId)}/messages`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${metaToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              to: cleanTo,
+              type: 'text',
+              text: { preview_url: false, body: messageBody },
+            }),
+          }
+        );
+        if (!metaRes.ok) {
+          const errBody = await metaRes.json().catch(() => null) as any;
+          return {
+            ok: false,
+            error: errBody?.error?.message || 'WhatsApp Cloud API rejected the delivery request.',
+          };
+        }
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Could not reach the Meta WhatsApp Cloud API.' };
+      }
+    }
+
+    const twilioSid = (process.env.TWILIO_ACCOUNT_SID || '').trim();
+    const twilioToken = (process.env.TWILIO_AUTH_TOKEN || '').trim();
+    const twilioFrom = (process.env.TWILIO_WHATSAPP_FROM || '').trim();
+    if (twilioSid && twilioToken && twilioFrom) {
+      try {
+        const fromNormalized = twilioFrom.startsWith('whatsapp:') ? twilioFrom : `whatsapp:${twilioFrom}`;
+        const form = new URLSearchParams({
+          From: fromNormalized,
+          To: `whatsapp:${toPhone}`,
+          Body: messageBody,
+        });
+        const auth = Buffer.from(`${twilioSid}:${twilioToken}`).toString('base64');
+        const twRes = await fetch(
+          `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(twilioSid)}/Messages.json`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Basic ${auth}`,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: form.toString(),
+          }
+        );
+        if (!twRes.ok) {
+          const errBody = await twRes.json().catch(() => null) as any;
+          return {
+            ok: false,
+            error: errBody?.message || 'Twilio WhatsApp API rejected the delivery request.',
+          };
+        }
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Could not reach Twilio WhatsApp API.' };
+      }
+    }
+
+    return {
+      ok: false,
+      error:
+        'WhatsApp message delivery is not configured yet on the server. Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID (or Twilio WhatsApp variables) in Settings → Secrets, or log in with Google / Gmail.',
+    };
+  }
+
+  app.post('/api/auth/whatsapp/send-code', async (req: Request, res: Response) => {
+    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    const phone = rawPhone.replace(/[\s\-()]/g, '');
+    if (!/^\+[1-9]\d{6,14}$/.test(phone)) {
+      res.status(400).json({ error: 'Please enter a valid WhatsApp number with country code.' });
+      return;
+    }
+
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`wa_send_ip:${ip}`, 10, 15 * 60 * 1000)) {
+      res.status(429).json({ error: 'Too many code requests. Please wait a few minutes and try again.' });
+      return;
+    }
+
+    const existing = waOtpStore.get(phone);
+    const now = Date.now();
+    if (existing && now - existing.lastSentAt < 60_000) {
+      const waitSec = Math.ceil((60_000 - (now - existing.lastSentAt)) / 1000);
+      res.status(429).json({ error: `Please wait ${waitSec}s before requesting a new WhatsApp password.` });
+      return;
+    }
+
+    const code = String(crypto.randomInt(100000, 1_000_000));
+    const delivery = await sendWhatsAppMessage(phone, code);
+    if (!delivery.ok) {
+      res.status(503).json({ error: delivery.error });
+      return;
+    }
+
+    waOtpStore.set(phone, {
+      hashHex: hashWaOtp(phone, code),
+      expiresAt: now + 10 * 60 * 1000,
+      lastSentAt: now,
+      attempts: 0,
+    });
+
+    res.json({
+      sent: true,
+      maskedPhone: maskPhone(phone),
+      expiresInSeconds: 600,
+    });
+  });
+
+  app.post('/api/auth/whatsapp/verify-code', async (req: Request, res: Response) => {
+    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    const phone = rawPhone.replace(/[\s\-()]/g, '');
+    const code = typeof req.body?.code === 'string' ? req.body.code.replace(/\D/g, '') : '';
+    if (!/^\+[1-9]\d{6,14}$/.test(phone) || code.length !== 6) {
+      res.status(400).json({ error: 'Enter a valid WhatsApp number and 6-digit password.' });
+      return;
+    }
+
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`wa_verify_ip:${ip}`, 20, 15 * 60 * 1000)) {
+      res.status(429).json({ error: 'Too many verification attempts. Please wait and try again.' });
+      return;
+    }
+
+    const record = waOtpStore.get(phone);
+    if (!record || Date.now() > record.expiresAt) {
+      waOtpStore.delete(phone);
+      res.status(400).json({ error: 'WhatsApp password expired or not found. Request a new code.' });
+      return;
+    }
+
+    if (record.attempts >= 5) {
+      waOtpStore.delete(phone);
+      res.status(429).json({ error: 'Too many incorrect attempts. Please request a new WhatsApp password.' });
+      return;
+    }
+
+    const expectedBuf = Buffer.from(record.hashHex, 'hex');
+    const actualBuf = Buffer.from(hashWaOtp(phone, code), 'hex');
+    const match = expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+    if (!match) {
+      record.attempts += 1;
+      waOtpStore.set(phone, record);
+      res.status(400).json({ error: 'Incorrect WhatsApp password. Please check and try again.' });
+      return;
+    }
+
+    waOtpStore.delete(phone);
+
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    if (!SUPABASE_URL || !SUPABASE_KEY || !serviceRoleKey) {
+      res.status(503).json({
+        error:
+          'WhatsApp password verified, but SUPABASE_SERVICE_ROLE_KEY is required on the server to finish creating your upload session. Add it in Settings → Secrets or sign in with Google / Gmail.',
+      });
+      return;
+    }
+
+    try {
+      const phoneDigest = crypto.createHash('sha256').update(phone).digest('hex').slice(0, 20);
+      const syntheticEmail = `wa_${phoneDigest}@whatsapp.momicore.local`;
+      const ephemeralPassword = crypto.randomBytes(24).toString('base64url');
+      const fallbackName = `WA ${phone.slice(-4)}`;
+      const fallbackUsername = `wa_${phoneDigest.slice(0, 10)}`;
+
+      const adminHeaders = {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        'Content-Type': 'application/json',
+      };
+
+      const createRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          email: syntheticEmail,
+          password: ephemeralPassword,
+          email_confirm: true,
+          user_metadata: {
+            name: fallbackName,
+            username: fallbackUsername,
+            phone_masked: maskPhone(phone),
+            auth_channel: 'whatsapp',
+          },
+        }),
+      });
+
+      let userId = '';
+      if (createRes.ok) {
+        const created = await createRes.json().catch(() => null) as any;
+        userId = String(created?.id || '');
+      } else {
+        for (let page = 1; page <= 10 && !userId; page++) {
+          const listRes = await fetch(
+            `${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=100`,
+            { headers: adminHeaders }
+          );
+          if (!listRes.ok) break;
+          const listData = await listRes.json().catch(() => null) as any;
+          const usersArr = Array.isArray(listData?.users) ? listData.users : [];
+          if (usersArr.length === 0) break;
+          const existingUser = usersArr.find(
+            (u: any) => String(u?.email || '').toLowerCase() === syntheticEmail
+          );
+          if (existingUser?.id) {
+            userId = String(existingUser.id);
+            await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+              method: 'PUT',
+              headers: adminHeaders,
+              body: JSON.stringify({ password: ephemeralPassword, email_confirm: true }),
+            });
+            break;
+          }
+          if (usersArr.length < 100) break;
+        }
+      }
+
+      if (!userId) {
+        res.status(500).json({ error: 'Could not provision WhatsApp creator account in Supabase.' });
+        return;
+      }
+
+      await fetch(`${SUPABASE_URL}/rest/v1/profiles?on_conflict=id`, {
+        method: 'POST',
+        headers: {
+          ...adminHeaders,
+          Prefer: 'resolution=ignore-duplicates',
+        },
+        body: JSON.stringify({
+          id: userId,
+          email: syntheticEmail,
+          username: fallbackUsername,
+          name: fallbackName,
+          is_confirmed: true,
+        }),
+      }).catch(() => undefined);
+
+      const tokenRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: syntheticEmail,
+          password: ephemeralPassword,
+        }),
+      });
+      const tokenPayload = await tokenRes.json().catch(() => null) as any;
+      if (!tokenRes.ok || !tokenPayload?.access_token || !tokenPayload?.refresh_token) {
+        res.status(500).json({ error: 'Could not create authenticated session after WhatsApp verification.' });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        session: {
+          access_token: tokenPayload.access_token,
+          refresh_token: tokenPayload.refresh_token,
+        },
+      });
+    } catch {
+      res.status(500).json({ error: 'Failed to complete WhatsApp login.' });
+    }
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

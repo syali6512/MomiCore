@@ -13,6 +13,7 @@ import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { classifyPostRowKind } from '../utils/mediaInspect';
+import { AdaptiveVideoPlayer } from './AdaptiveVideoPlayer';
 import { buildShareUrl, shareExactLink } from '../utils/shareLink';
 import {
   AlertCircle,
@@ -35,6 +36,7 @@ import {
   Share2,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   SunMoon,
   Users,
   X,
@@ -90,6 +92,7 @@ interface StudioProfileViewProps {
   onOpenOwnerDashboard: () => void;
   onOpenPrivateAnime?: () => void;
   onOpenMusic?: () => void;
+  onOpenLite?: () => void;
   onBack?: () => void;
   onUpdateUser: (user: User) => void;
   onLogout: () => Promise<void> | void;
@@ -172,6 +175,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   onOpenOwnerDashboard,
   onOpenPrivateAnime,
   onOpenMusic,
+  onOpenLite,
   onBack,
   onUpdateUser,
   onLogout,
@@ -814,7 +818,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
               </div>
             </div>
 
-            {(isOwner || onOpenPrivateAnime || onOpenMusic) && (
+            {(isOwner || onOpenPrivateAnime || onOpenMusic || onOpenLite) && (
               <div className="flex flex-wrap items-center gap-2">
                 {isOwner && (
                   <button
@@ -824,6 +828,16 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   >
                     <ShieldCheck className="w-4 h-4" />
                     <span>Admin Control</span>
+                  </button>
+                )}
+                {onOpenLite && (
+                  <button
+                    type="button"
+                    onClick={onOpenLite}
+                    className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <Smartphone className="w-4 h-4" />
+                    <span>Lite App</span>
                   </button>
                 )}
                 {onOpenMusic && (
@@ -921,11 +935,11 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   <div className="relative aspect-video bg-black overflow-hidden">
                     {item.mediaType === 'video' && !item.thumbnailUrl ? (
                       <video
-                        src={`${sanitizeMediaSrc(item.mediaUrl, '')}#t=0.5`}
+                        src={sanitizeMediaSrc(item.mediaUrl, '')}
                         preload="metadata"
                         muted
                         playsInline
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        className="w-full h-full object-contain bg-black group-hover:scale-105 transition-transform duration-300"
                       />
                     ) : (
                       <img
@@ -1098,19 +1112,19 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
               </div>
             </div>
             {playingVideo.mediaType === 'video' ? (
-              <video
-                src={sanitizeMediaSrc(playingVideo.mediaUrl, '')}
-                poster={sanitizeMediaSrc(playingVideo.thumbnailUrl, CURATED_COVER_URL)}
+              <AdaptiveVideoPlayer
+                src={playingVideo.mediaUrl}
+                poster={playingVideo.thumbnailUrl || undefined}
                 controls
                 autoPlay
                 playsInline
-                className="w-full aspect-video bg-black"
+                maxHeightClass="max-h-[75dvh]"
               />
             ) : (
               <img
                 src={sanitizeMediaSrc(playingVideo.mediaUrl, CURATED_COVER_URL)}
                 alt={playingVideo.caption}
-                className="w-full aspect-video object-cover"
+                className="w-full max-h-[75dvh] object-contain bg-black mx-auto"
               />
             )}
           </div>

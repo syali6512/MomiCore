@@ -209,6 +209,15 @@ export async function uploadVideoResumable(
           );
           return;
         }
+        if (status === 415 && contentType !== 'application/octet-stream') {
+          uploadVideoResumable({
+            ...params,
+            contentType: 'application/octet-stream',
+          })
+            .then(resolve)
+            .catch(reject);
+          return;
+        }
         reject(new Error(`Resumable upload interrupted (${rawMsg}). Tap Retry to resume.`));
       },
       onSuccess: () => {

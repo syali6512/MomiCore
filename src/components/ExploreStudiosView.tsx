@@ -14,6 +14,7 @@ import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { classifyPostRowKind } from '../utils/mediaInspect';
 import { resolveCreatorIdentity } from '../utils/creatorIdentity';
+import { AdaptiveVideoPlayer } from './AdaptiveVideoPlayer';
 import { buildShareUrl, shareExactLink } from '../utils/shareLink';
 import type { StudioTargetInfo } from './StudioProfileView';
 import {
@@ -922,19 +923,19 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
               </div>
             </div>
             {playingVideo.mediaType === 'video' ? (
-              <video
-                src={sanitizeMediaSrc(playingVideo.mediaUrl, '')}
-                poster={sanitizeMediaSrc(playingVideo.thumbnailUrl, '')}
+              <AdaptiveVideoPlayer
+                src={playingVideo.mediaUrl}
+                poster={playingVideo.thumbnailUrl || undefined}
                 controls
                 autoPlay
                 playsInline
-                className="w-full aspect-video bg-black"
+                maxHeightClass="max-h-[75dvh]"
               />
             ) : (
               <img
                 src={sanitizeMediaSrc(playingVideo.mediaUrl, '/media/posters/poster_cinema_horizon.jpg')}
                 alt={playingVideo.caption}
-                className="w-full aspect-video object-cover"
+                className="w-full max-h-[75dvh] object-contain bg-black mx-auto"
               />
             )}
           </div>

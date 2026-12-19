@@ -13,6 +13,7 @@ import {
 } from '../services/socialPersistence';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { uploadVideoResumable } from '../services/resumableUpload';
+import { AdaptiveVideoPlayer } from './AdaptiveVideoPlayer';
 import {
   inspectMediaUpload,
   DetectedOrientation,
@@ -22,6 +23,7 @@ import {
   inferVideoContentType,
   processCustomThumbnail,
   MAX_VIDEO_SIZE_LABEL,
+  MEDIA_FILE_ACCEPT,
 } from '../utils/mediaInspect';
 import { resolveCreatorIdentity } from '../utils/creatorIdentity';
 import { buildShareUrl, shareExactLink } from '../utils/shareLink';
@@ -198,6 +200,9 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const [pausedIds, setPausedIds] = useState<Record<string, boolean>>({});
+  const [landscapeShortIds, setLandscapeShortIds] = useState<Record<string, boolean>>({});
+  const [bufferingShortIds, setBufferingShortIds] = useState<Record<string, boolean>>({});
+  const [errorShortIds, setErrorShortIds] = useState<Record<string, boolean>>({});
   const [likeAnimKeys, setLikeAnimKeys] = useState<Record<string, number>>({});
   const [heartBursts, setHeartBursts] = useState<
     Array<{
@@ -1801,9 +1806,72 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         loop
                         muted={isMuted}
                         preload={Math.abs(idx - activeIndex) <= 1 ? 'auto' : 'metadata'}
-                        className="w-full h-full object-cover"
+                        onLoadedMetadata={e => {
+                          const el = e.currentTarget;
+                          if (el.videoWidth > 0 && el.videoHeight > 0) {
+                            const isLandscape = el.videoWidth > el.videoHeight * 1.04;
+                            setLandscapeShortIds(prev =>
+                              prev[item.id] === isLandscape ? prev : { ...prev, [item.id]: isLandscape }
+                            );
+                          }
+                          setBufferingShortIds(prev => ({ ...prev, [item.id]: false }));
+                          setErrorShortIds(prev => ({ ...prev, [item.id]: false }));
+                        }}
+                        onWaiting={() => setBufferingShortIds(prev => ({ ...prev, [item.id]: true }))}
+                        onCanPlay={() => setBufferingShortIds(prev => ({ ...prev, [item.id]: false }))}
+                        onPlaying={() => setBufferingShortIds(prev => ({ ...prev, [item.id]: false }))}
+                        onError={() => {
+                          setBufferingShortIds(prev => ({ ...prev, [item.id]: false }));
+                          setErrorShortIds(prev => ({ ...prev, [item.id]: true }));
+                        }}
+                        className={`w-full h-full bg-black ${
+                          landscapeShortIds[item.id] ? 'object-contain' : 'object-cover'
+                        }`}
                       />
-                      {isManuallyPaused && (
+                      {bufferingShortIds[item.id] && !errorShortIds[item.id] && (
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                          <Loader2 className="w-9 h-9 text-[#eeb97a] animate-spin" />
+                        </div>
+                      )}
+                      {errorShortIds[item.id] && (
+                        <div
+                          onClick={e => e.stopPropagation()}
+                          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-6 text-center bg-black/80"
+                        >
+                          <AlertCircle className="w-8 h-8 text-[#eeb97a]" />
+                          <p className="text-xs text-[#f9eed4]">
+                            Could not play this video inline. Tap Retry or open it directly.
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setErrorShortIds(prev => ({ ...prev, [item.id]: false }));
+                                setBufferingShortIds(prev => ({ ...prev, [item.id]: true }));
+                                const el = videoRefs.current[item.id];
+                                if (el) {
+                                  el.load();
+                                  el.play().catch(() => {});
+                                }
+                              }}
+                              className="min-h-[36px] px-4 rounded-full mc-btn-copper text-xs font-bold"
+                            >
+                              Retry
+                            </button>
+                            {mediaSrc && (
+                              <a
+                                href={mediaSrc}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[36px] px-4 rounded-full mc-btn-raised text-[#f0cf7b] text-xs font-bold flex items-center"
+                              >
+                                Open Video
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      {isManuallyPaused && !errorShortIds[item.id] && (
                         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 transition-opacity duration-150">
                           <div className="w-16 h-16 rounded-full bg-black/65 border border-white/25 backdrop-blur-md flex items-center justify-center">
                             <Play className="w-7 h-7 text-white fill-white ml-0.5" />
@@ -1815,7 +1883,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                     <img
                       src={mediaSrc || thumbSrc}
                       alt={item.caption}
-                      className="w-full h-full object-cover select-none"
+                      className="w-full h-full object-contain bg-black select-none"
                     />
                   )}
 
@@ -2180,7 +2248,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                       <label className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black/70 border border-dashed border-[#d99b52]/55 shadow-xl flex flex-col items-center justify-center gap-2.5 p-6 text-center cursor-pointer hover:bg-white/[0.03] transition">
                         <input
                           type="file"
-                          accept="image/*,video/*"
+                          accept={MEDIA_FILE_ACCEPT}
                           multiple
                           onChange={handleFileChange}
                           className="hidden"
@@ -2192,7 +2260,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                           Tap to pick photo(s) or video(s)
                         </p>
                         <p className="text-[11px] text-[#cbbba2]">
-                          Max {MAX_VIDEO_SIZE_LABEL} per video · resumable chunks · multiple supported
+                          All video formats supported · Max {MAX_VIDEO_SIZE_LABEL} · resumable chunks
                         </p>
                       </label>
                     ) : singleQueueItem ? (
@@ -2351,7 +2419,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         <label className="block cursor-pointer w-full">
                           <input
                             type="file"
-                            accept="image/*,video/*"
+                            accept={MEDIA_FILE_ACCEPT}
                             multiple
                             onChange={handleFileChange}
                             className="hidden"
@@ -2583,11 +2651,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                             />
                           ) : (
                             <video
-                              src={`${sanitizeMediaSrc(lv.videoUrl, '')}#t=0.5`}
+                              src={sanitizeMediaSrc(lv.videoUrl, '')}
                               preload="metadata"
                               muted
                               playsInline
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-contain bg-black"
                             />
                           )}
                           <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-black/80 text-[10px] font-mono text-[#f0cf7b]">
@@ -2650,13 +2718,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                 </button>
               </div>
             </div>
-            <video
-              src={sanitizeMediaSrc(playingLongVideo.videoUrl, '')}
-              poster={sanitizeMediaSrc(playingLongVideo.thumbnailUrl, '')}
+            <AdaptiveVideoPlayer
+              src={playingLongVideo.videoUrl}
+              poster={playingLongVideo.thumbnailUrl}
               controls
               autoPlay
               playsInline
-              className="w-full max-h-[70dvh] bg-black"
+              maxHeightClass="max-h-[72dvh]"
             />
             {playingLongVideo.caption && (
               <p className="px-4 py-3 text-xs text-[#e5d8c2]">{playingLongVideo.caption}</p>

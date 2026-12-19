@@ -14,7 +14,11 @@ export interface InspectedMediaResult {
   normalizedFile?: File;
 }
 
-const VIDEO_EXT_RE = /\.(mp4|mov|m4v|webm|ogv|3gp|mkv)$/i;
+const VIDEO_EXT_RE =
+  /\.(mp4|mov|m4v|webm|ogv|ogg|3gp|3g2|mkv|avi|wmv|flv|f4v|ts|mts|m2ts|mpg|mpeg|mpe|vob|asf|divx|rm|rmvb|hevc|h265|mxf|dv)$/i;
+
+export const MEDIA_FILE_ACCEPT =
+  'image/*,video/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.wmv,.flv,.f4v,.ogv,.ogg,.3gp,.3g2,.ts,.mts,.m2ts,.mpg,.mpeg,.vob,.asf,.divx,.mxf';
 
 export const MAX_VIDEO_SIZE_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB
 export const MAX_VIDEO_SIZE_LABEL = '2GB';
@@ -29,20 +33,30 @@ export function formatBytes(bytes: number): string {
 }
 
 export function inferMediaTypeFromFile(file: File): DetectedMediaType {
-  if (file.type.startsWith('video/')) return 'video';
-  if (file.type.startsWith('image/')) return 'image';
+  const mime = (file.type || '').toLowerCase();
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('image/')) return 'image';
   return VIDEO_EXT_RE.test(file.name || '') ? 'video' : 'image';
 }
 
 export function inferVideoContentType(file: File): string {
-  if (file.type && file.type.startsWith('video/')) return file.type;
+  const mime = (file.type || '').toLowerCase();
+  if (mime && mime.startsWith('video/')) return mime;
   const name = (file.name || '').toLowerCase();
   if (name.endsWith('.webm')) return 'video/webm';
   if (name.endsWith('.mov')) return 'video/quicktime';
-  if (name.endsWith('.m4v')) return 'video/mp4';
-  if (name.endsWith('.ogv')) return 'video/ogg';
+  if (name.endsWith('.m4v') || name.endsWith('.mp4')) return 'video/mp4';
+  if (name.endsWith('.ogv') || name.endsWith('.ogg')) return 'video/ogg';
   if (name.endsWith('.3gp')) return 'video/3gpp';
+  if (name.endsWith('.3g2')) return 'video/3gpp2';
   if (name.endsWith('.mkv')) return 'video/x-matroska';
+  if (name.endsWith('.avi') || name.endsWith('.divx')) return 'video/x-msvideo';
+  if (name.endsWith('.wmv') || name.endsWith('.asf')) return 'video/x-ms-wmv';
+  if (name.endsWith('.flv') || name.endsWith('.f4v')) return 'video/x-flv';
+  if (name.endsWith('.ts') || name.endsWith('.mts') || name.endsWith('.m2ts')) return 'video/mp2t';
+  if (name.endsWith('.mpg') || name.endsWith('.mpeg') || name.endsWith('.mpe')) return 'video/mpeg';
+  if (name.endsWith('.vob')) return 'video/dvd';
+  if (name.endsWith('.mxf')) return 'application/mxf';
   return 'video/mp4';
 }
 
@@ -256,9 +270,9 @@ export async function inspectMediaUpload(
   // Video inspection: duration_seconds + natural width/height + smart non-black automatic thumbnail
   const previewUrl = URL.createObjectURL(file);
 
-  return await new Promise((resolve, reject) => {
+  return await new Promise(resolve => {
     const video = document.createElement('video');
-    video.preload = 'auto';
+    video.preload = 'metadata';
     video.muted = true;
     video.playsInline = true;
     video.src = previewUrl;
@@ -297,12 +311,12 @@ export async function inspectMediaUpload(
       if (settled) return;
       const fallbackGrab = await captureVideoFrameBlob(video, 960);
       finish(
-        video.duration || 10,
+        video.duration || 0,
         video.videoWidth || 1280,
         video.videoHeight || 720,
         fallbackGrab.blob
       );
-    }, 15000);
+    }, 8000);
 
     const tryNextSeek = () => {
       const dur = Number.isFinite(video.duration) ? video.duration : 0;
@@ -374,9 +388,8 @@ export async function inspectMediaUpload(
     };
 
     video.onerror = () => {
-      window.clearTimeout(timeout);
-      URL.revokeObjectURL(previewUrl);
-      reject(new Error('Could not read this video on your device. Please try an MP4 or WebM file.'));
+      // Never block uploading non-standard containers (MKV, AVI, WMV, FLV, etc.) that the browser can't preview inline
+      finish(0, 1280, 720, null);
     };
   });
 }

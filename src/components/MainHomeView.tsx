@@ -31,6 +31,7 @@ import {
   revokeQueueItemUrls,
 } from './UploadQueueList';
 import { uploadVideoResumable } from '../services/resumableUpload';
+import { AdaptiveVideoPlayer } from './AdaptiveVideoPlayer';
 import {
   inspectMediaUpload,
   DetectedOrientation,
@@ -40,6 +41,7 @@ import {
   inferVideoContentType,
   processCustomThumbnail,
   MAX_VIDEO_SIZE_LABEL,
+  MEDIA_FILE_ACCEPT,
 } from '../utils/mediaInspect';
 import { resolveCreatorIdentity } from '../utils/creatorIdentity';
 import { buildShareUrl, shareExactLink } from '../utils/shareLink';
@@ -272,6 +274,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [commentsList, setCommentsList] = useState<Array<{ id: string; author: string; text: string }>>([]);
   const [commentInput, setCommentInput] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [postAspectRatios, setPostAspectRatios] = useState<Record<string, number>>({});
 
   // Main Upload Modal + Separate Vibes Upload Modal state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -1781,20 +1784,39 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           </button>
         </div>
 
-        {/* Strict 16:9 Landscape Media Only */}
-        <div className="relative aspect-video w-full bg-black overflow-hidden">
+        {/* Adaptive Orientation Media (Landscape, Portrait, Square) */}
+        <div
+          className="relative w-full bg-black overflow-hidden"
+          style={
+            post.mediaType === 'video' && isPlaying
+              ? undefined
+              : {
+                  aspectRatio: postAspectRatios[post.id]
+                    ? `${postAspectRatios[post.id]}`
+                    : '16 / 9',
+                  maxHeight: '72dvh',
+                }
+          }
+        >
           {post.mediaType === 'video' && isPlaying ? (
-            <video
-              src={sanitizeMediaSrc(post.mediaUrl, '')}
+            <AdaptiveVideoPlayer
+              src={post.mediaUrl}
               poster={
                 post.thumbnailUrl && !(post.isDbPost && post.thumbnailUrl.includes('poster_cinema_horizon.jpg'))
-                  ? sanitizeMediaSrc(post.thumbnailUrl, '')
+                  ? post.thumbnailUrl
                   : undefined
               }
-              controls
               autoPlay
+              controls
               playsInline
-              className="w-full h-full object-cover"
+              initialAspectRatio={postAspectRatios[post.id]}
+              maxHeightClass="max-h-[75dvh]"
+              onOrientationDetected={({ width, height }) => {
+                if (width > 0 && height > 0) {
+                  const ratio = Math.max(0.5, Math.min(2.4, width / height));
+                  setPostAspectRatios(prev => (prev[post.id] === ratio ? prev : { ...prev, [post.id]: ratio }));
+                }
+              }}
             />
           ) : (
             <button
@@ -1802,17 +1824,24 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               onClick={() => {
                 if (post.mediaType === 'video') setPlayingPostId(post.id);
               }}
-              className="relative w-full h-full block group text-left"
+              className="relative w-full h-full flex items-center justify-center bg-black group text-left"
             >
               {post.mediaType === 'video' &&
               (!post.thumbnailUrl ||
                 (post.isDbPost && post.thumbnailUrl.includes('poster_cinema_horizon.jpg'))) ? (
                 <video
-                  src={`${sanitizeMediaSrc(post.mediaUrl, '')}#t=0.5`}
+                  src={sanitizeMediaSrc(post.mediaUrl, '')}
                   preload="metadata"
                   muted
                   playsInline
-                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                  onLoadedMetadata={e => {
+                    const el = e.currentTarget;
+                    if (el.videoWidth > 0 && el.videoHeight > 0) {
+                      const ratio = Math.max(0.5, Math.min(2.4, el.videoWidth / el.videoHeight));
+                      setPostAspectRatios(prev => (prev[post.id] === ratio ? prev : { ...prev, [post.id]: ratio }));
+                    }
+                  }}
+                  className="w-full h-full object-contain bg-black group-hover:scale-[1.01] transition-transform duration-300"
                 />
               ) : (
                 <img
@@ -1821,13 +1850,23 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     ''
                   )}
                   alt={post.caption || post.studioName}
-                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                  onLoad={e => {
+                    const el = e.currentTarget;
+                    if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+                      const ratio = Math.max(0.5, Math.min(2.4, el.naturalWidth / el.naturalHeight));
+                      setPostAspectRatios(prev => (prev[post.id] === ratio ? prev : { ...prev, [post.id]: ratio }));
+                    }
+                  }}
+                  className="w-full h-full object-contain bg-black group-hover:scale-[1.01] transition-transform duration-300"
                 />
               )}
               {post.mediaType === 'video' && (
                 <>
                   <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-bold tracking-wider uppercase text-white">
                     {post.postKind === 'long_video' ? 'LONG VIDEO' : 'VIDEO'}
+                  </span>
+                  <span className="w-12 h-12 rounded-full bg-black/65 border border-[#d89756]/70 flex items-center justify-center absolute inset-0 m-auto pointer-events-none shadow-lg group-hover:scale-105 transition-transform">
+                    <Play className="w-5 h-5 fill-[#f9eed4] text-[#f9eed4] ml-0.5" />
                   </span>
                   <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[11px] font-mono-tabular font-semibold text-white flex items-center gap-1">
                     <Play className="w-3 h-3 fill-white" />
@@ -3026,7 +3065,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                         <label className="absolute inset-0 cursor-pointer flex flex-col items-center justify-center gap-2 text-center p-4">
                           <input
                             type="file"
-                            accept="image/*,video/*"
+                            accept={MEDIA_FILE_ACCEPT}
                             onChange={handlePickMedia}
                             className="hidden"
                           />
@@ -3041,7 +3080,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     <label className="block cursor-pointer">
                       <input
                         type="file"
-                        accept="image/*,video/*"
+                        accept={MEDIA_FILE_ACCEPT}
                         onChange={handlePickMedia}
                         className="hidden"
                       />
@@ -3117,7 +3156,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                       <label className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black/75 border border-dashed border-[#d89756]/55 flex flex-col items-center justify-center gap-2 text-center p-4 cursor-pointer hover:bg-black/60 transition">
                         <input
                           type="file"
-                          accept="image/*,video/*"
+                          accept={MEDIA_FILE_ACCEPT}
                           multiple
                           onChange={handlePickMultipleMedia}
                           className="hidden"
@@ -3127,7 +3166,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                           Tap to pick photo(s) or video(s)
                         </span>
                         <span className="text-[11px] momi-muted">
-                          Max {MAX_VIDEO_SIZE_LABEL} per video · resumable chunks · multiple supported
+                          All video formats supported · Max {MAX_VIDEO_SIZE_LABEL} · resumable chunks
                         </span>
                       </label>
                     ) : singleQueueItem ? (
@@ -3275,7 +3314,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                         <label className="flex-1 block cursor-pointer">
                           <input
                             type="file"
-                            accept="image/*,video/*"
+                            accept={MEDIA_FILE_ACCEPT}
                             multiple
                             onChange={handlePickMultipleMedia}
                             className="hidden"

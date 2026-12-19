@@ -97,7 +97,7 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ url, request }) =>
                 request.destination === 'video' ||
                 request.destination === 'audio' ||
-                /\.(?:mp4|webm|mov|m3u8|ts|mp3|wav|ogg|m4a)(?:\?.*)?$/i.test(url.pathname) ||
+                /\.(?:mp4|webm|mov|m4v|mkv|avi|wmv|flv|f4v|ogv|3gp|3g2|m3u8|ts|mts|m2ts|mpg|mpeg|vob|asf|divx|mxf|mp3|wav|ogg|m4a)(?:\?.*)?$/i.test(url.pathname) ||
                 /\/stream(?:\?.*)?$/i.test(url.pathname),
               handler: 'NetworkOnly',
             },

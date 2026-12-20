@@ -64,7 +64,14 @@ export default defineConfig(({ mode }) => {
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/version.json', '**/sw.js', '**/workbox-*.js', '**/media/**'],
+          globIgnores: [
+            '**/version.json',
+            '**/sw.js',
+            '**/lite/sw.js',
+            '**/lite.html',
+            '**/workbox-*.js',
+            '**/media/**',
+          ],
           navigateFallbackDenylist: [
             /^\/api\//,
             /^\/ws\//,
@@ -72,6 +79,11 @@ export default defineConfig(({ mode }) => {
             /^\/rest\//,
             /^\/storage\//,
             /^\/shorts-media\//,
+            /^\/lite(?:\/|$)/,
+            /^\/lite-manifest\.webmanifest$/,
+            /^\/lite-pwa-/,
+            /^\/lite-apple-touch-icon/,
+            /^\/lite-favicon/,
             /\/version\.json/,
           ],
           runtimeCaching: [
@@ -233,6 +245,14 @@ export default defineConfig(({ mode }) => {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
           if (fs.existsSync(distDir)) {
+            const distLiteHtmlPath = path.resolve(distDir, 'lite.html');
+            if (fs.existsSync(distLiteHtmlPath)) {
+              const rawLite = fs.readFileSync(distLiteHtmlPath, 'utf-8');
+              const cleanedLite = rawLite
+                .replace(/<link[^>]+href="\/manifest\.webmanifest"[^>]*>\s*/gi, '')
+                .replace(/<script[^>]+src="\/registerSW\.js"[^>]*><\/script>\s*/gi, '');
+              fs.writeFileSync(distLiteHtmlPath, cleanedLite, 'utf-8');
+            }
             fs.writeFileSync(
               path.resolve(distDir, 'version.json'),
               JSON.stringify(
@@ -252,6 +272,10 @@ export default defineConfig(({ mode }) => {
     ],
     build: {
       rolldownOptions: {
+        input: {
+          main: path.resolve(rootDir, 'index.html'),
+          lite: path.resolve(rootDir, 'lite.html'),
+        },
         output: {
           manualChunks(id) {
             if (id.includes('node_modules/@supabase')) {

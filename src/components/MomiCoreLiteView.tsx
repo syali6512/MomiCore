@@ -107,7 +107,8 @@ export const MomiCoreLiteView: React.FC<MomiCoreLiteViewProps> = ({
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const visitorIdRef = useRef(getOrCreateVisitorId());
 
-  const { isInstalled, isInstallable, install } = usePWAInstall();
+  const { isInstalled, isInstallable, isIOS, isInAppBrowser, install } = usePWAInstall();
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -117,6 +118,18 @@ export const MomiCoreLiteView: React.FC<MomiCoreLiteViewProps> = ({
     setToast(msg);
     window.setTimeout(() => setToast(prev => (prev === msg ? null : prev)), 2400);
   }, []);
+
+  const handleInstallClick = useCallback(async () => {
+    if (isInstallable) {
+      const outcome = await install();
+      if (outcome === 'accepted') {
+        showToast('Momi Lite installed!');
+        return;
+      }
+      if (outcome === 'dismissed') return;
+    }
+    setShowInstallGuide(true);
+  }, [isInstallable, install, showToast]);
 
   const switchTab = useCallback(
     (tab: LiteTab) => {
@@ -442,13 +455,28 @@ export const MomiCoreLiteView: React.FC<MomiCoreLiteViewProps> = ({
           onClick={() => switchTab('shorts')}
           className="flex items-center gap-2"
         >
-          <MomiLogo size={26} />
-          <span className="text-[11px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-md bg-[#d89756]/20 border border-[#d89756]/45 text-[#eeb97a]">
-            Lite
+          <img
+            src="/lite-pwa-192x192.png"
+            alt="Momi Lite"
+            className="w-7 h-7 rounded-lg object-cover border border-[#d89756]/50 shadow"
+          />
+          <span className="font-display text-sm font-bold text-[#f9eed4] tracking-wide">
+            Momi <span className="text-[#eeb97a]">Lite</span>
           </span>
         </button>
 
         <div className="flex items-center gap-1.5">
+          {!isInstalled && (
+            <button
+              type="button"
+              onClick={() => void handleInstallClick()}
+              aria-label="Install Momi Lite"
+              className="min-h-[30px] px-2.5 rounded-full bg-[#0a3c2e]/90 border border-[#34d399]/50 text-[#a7f3d0] text-[10px] font-bold flex items-center gap-1"
+            >
+              <Download className="w-3 h-3" />
+              <span>Install</span>
+            </button>
+          )}
           {activeTab === 'shorts' && (
             <button
               type="button"
@@ -810,14 +838,14 @@ export const MomiCoreLiteView: React.FC<MomiCoreLiteViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {!isInstalled && isInstallable && (
+                  {!isInstalled && (
                     <button
                       type="button"
-                      onClick={() => void install()}
+                      onClick={() => void handleInstallClick()}
                       className="flex-1 min-w-[130px] min-h-[38px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-1.5"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Install Lite App</span>
+                      <span>Install Momi Lite</span>
                     </button>
                   )}
                   <button
@@ -1098,6 +1126,70 @@ export const MomiCoreLiteView: React.FC<MomiCoreLiteViewProps> = ({
               {uploading ? `Uploading ${uploadPct}%...` : 'Post Now'}
             </button>
           </form>
+        </div>
+      )}
+
+      {/* Install Momi Lite Guide Sheet (fallback for iOS / browsers without instant native prompt) */}
+      {showInstallGuide && (
+        <div
+          onClick={() => setShowInstallGuide(false)}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-sm momi-modal rounded-t-3xl sm:rounded-3xl border border-[#d89756]/50 p-5 space-y-4 text-center"
+          >
+            <div className="flex justify-end -mb-3">
+              <button
+                type="button"
+                onClick={() => setShowInstallGuide(false)}
+                aria-label="Close install guide"
+                className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src="/lite-pwa-192x192.png"
+              alt="Momi Lite Icon"
+              className="w-16 h-16 mx-auto rounded-2xl border border-[#d89756]/60 shadow-xl object-cover"
+            />
+            <div className="space-y-1">
+              <h2 className="font-display text-lg font-bold momi-gold">Install Momi Lite</h2>
+              <p className="text-xs momi-muted leading-relaxed">
+                Installs as its own separate app right beside MomiCore with Shorts, Images &amp; Studio.
+              </p>
+            </div>
+
+            {isInAppBrowser ? (
+              <div className="p-3 rounded-xl bg-black/40 border border-[#d89756]/35 text-xs text-[#f9eed4] text-left space-y-1">
+                <p className="font-bold momi-gold">Open in your browser first:</p>
+                <p className="momi-muted leading-relaxed">
+                  Tap the menu (⋮) and choose <strong className="text-white">Open in Chrome / Safari</strong>, then install Momi Lite from there.
+                </p>
+              </div>
+            ) : isIOS ? (
+              <div className="p-3 rounded-xl bg-black/40 border border-[#d89756]/35 text-xs text-[#f9eed4] text-left space-y-1.5">
+                <p>1. Tap the <strong className="text-[#eeb97a]">Share</strong> button in Safari.</p>
+                <p>2. Scroll down and tap <strong className="text-[#eeb97a]">Add to Home Screen</strong>.</p>
+                <p>3. Tap <strong className="text-[#eeb97a]">Add</strong> — Momi Lite appears with its own icon.</p>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-black/40 border border-[#d89756]/35 text-xs text-[#f9eed4] text-left space-y-1.5">
+                <p>1. Open this page in <strong className="text-[#eeb97a]">Chrome</strong> or <strong className="text-[#eeb97a]">Edge</strong>.</p>
+                <p>2. Tap the browser menu (<strong className="text-[#eeb97a]">⋮</strong>) → <strong className="text-[#eeb97a]">Install app</strong> or <strong className="text-[#eeb97a]">Add to Home screen</strong>.</p>
+                <p>3. It installs separately even if MomiCore is already installed.</p>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowInstallGuide(false)}
+              className="w-full min-h-[42px] rounded-full mc-btn-copper text-xs font-bold"
+            >
+              Got it
+            </button>
+          </div>
         </div>
       )}
 

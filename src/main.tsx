@@ -3,13 +3,31 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
-// Unregister stale dev service workers that can cause Vite HMR client errors or blank screens
-if (import.meta.env.DEV && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then(registrations => {
-    for (const reg of registrations) {
-      reg.unregister().catch(() => {});
-    }
-  }).catch(() => {});
+const isLitePath =
+  typeof window !== 'undefined' &&
+  (window.location.pathname === '/lite' || window.location.pathname.startsWith('/lite/'));
+
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  if (isLitePath) {
+    // Register MomiCore Lite's dedicated service worker strictly scoped to /lite/
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('/lite/sw.js', { scope: '/lite/' })
+        .catch(() => {});
+    });
+  } else if (import.meta.env.DEV) {
+    // Unregister stale root dev service workers only (never remove /lite/sw.js)
+    navigator.serviceWorker
+      .getRegistrations()
+      .then(registrations => {
+        for (const reg of registrations) {
+          if (!reg.scope.includes('/lite/')) {
+            reg.unregister().catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+  }
 }
 
 interface ErrorBoundaryState {

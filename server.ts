@@ -3923,6 +3923,13 @@ async function startServer(): Promise<void> {
     }
   });
 
+  // Redirect exact /lite -> /lite/ so it always matches the Lite PWA manifest scope (/lite/)
+  app.get('/lite', (req: Request, res: Response) => {
+    const qsIdx = req.originalUrl.indexOf('?');
+    const qs = qsIdx >= 0 ? req.originalUrl.slice(qsIdx) : '';
+    res.redirect(302, `/lite/${qs}`);
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -3933,12 +3940,42 @@ async function startServer(): Promise<void> {
       },
       appType: 'spa',
     });
+
+    app.get(/^\/lite\/(?!sw\.js$|assets\/).*/, async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const lastSeg = path.basename(req.path || '');
+        if (lastSeg.includes('.')) {
+          next();
+          return;
+        }
+        const rawHtml = fs.readFileSync(path.resolve(process.cwd(), 'lite.html'), 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
+    const distLiteHtml = path.join(distDir, 'lite.html');
+    const distIndexHtml = path.join(distDir, 'index.html');
     app.use(express.static(distDir));
+    app.get(/^\/lite\/.*/, (req: Request, res: Response, next: NextFunction) => {
+      const lastSeg = path.basename(req.path || '');
+      if (lastSeg.includes('.')) {
+        next();
+        return;
+      }
+      if (fs.existsSync(distLiteHtml)) {
+        res.sendFile(distLiteHtml);
+        return;
+      }
+      res.sendFile(distIndexHtml);
+    });
     app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.sendFile(distIndexHtml);
     });
   }
 

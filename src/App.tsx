@@ -193,14 +193,20 @@ export default function App() {
     if (typeof document === 'undefined') return;
     const manifestEl = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     const appleTitleEl = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+    const appleIconEl = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    const iconEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (isLiteRoute) {
       document.title = 'MomiCore Lite — Shorts, Images & Studio';
       if (manifestEl) manifestEl.href = '/lite-manifest.webmanifest';
-      if (appleTitleEl) appleTitleEl.content = 'MomiLite';
+      if (appleTitleEl) appleTitleEl.content = 'Momi Lite';
+      if (appleIconEl) appleIconEl.href = '/lite-apple-touch-icon.png';
+      if (iconEl) iconEl.href = '/lite-favicon.png';
     } else {
       document.title = 'MomiCore — Studios, Shorts & Original Media';
       if (manifestEl) manifestEl.href = '/manifest.webmanifest';
       if (appleTitleEl) appleTitleEl.content = 'MomiCore';
+      if (appleIconEl) appleIconEl.href = '/apple-touch-icon.png';
+      if (iconEl) iconEl.href = '/favicon.ico';
     }
   }, [isLiteRoute]);
 
@@ -522,7 +528,10 @@ export default function App() {
             initialTab={liteTab}
             onTabChange={nextTab => navigateTo(`/lite/${nextTab}` as AppRoute)}
             onRequireAuth={() => openUploadAuth('shorts')}
-            onOpenFullApp={() => navigateTo('/shorts')}
+            onOpenFullApp={() => {
+              if (typeof window !== 'undefined') window.location.assign('/shorts');
+              else navigateTo('/shorts');
+            }}
             onLogout={handleLogout}
           />
         </Suspense>
@@ -637,7 +646,8 @@ export default function App() {
           }}
           onOpenLite={() => {
             setOwnerMode('none');
-            navigateTo('/lite');
+            if (typeof window !== 'undefined') window.location.assign('/lite/');
+            else navigateTo('/lite');
           }}
           onBack={
             isStudioRoute

@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
+import { GoogleGenAI } from '@google/genai';
 import 'dotenv/config';
 
 interface DayVisitorRecord {
@@ -3922,6 +3923,157 @@ async function startServer(): Promise<void> {
       res.status(500).json({ error: 'Failed to complete WhatsApp login.' });
     }
   });
+
+  // ---------------- OWNER-ONLY TEXT-TO-VIDEO (GEMINI OMNI FLASH) ----------------
+  const textToVideoLimiter = createRateLimiter(60_000, 6);
+  let mediaBetaClient: GoogleGenAI | null = null;
+  let mediaBetaKeyUsed = '';
+
+  const getMediaBetaClient = (apiKey: string): GoogleGenAI => {
+    if (!mediaBetaClient || mediaBetaKeyUsed !== apiKey) {
+      mediaBetaKeyUsed = apiKey;
+      mediaBetaClient = new GoogleGenAI({
+        apiKey,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          timeout: 300_000,
+          headers: { 'User-Agent': 'aistudio-build' },
+        },
+      });
+    }
+    return mediaBetaClient;
+  };
+
+  app.post(
+    '/api/ai/text-to-video',
+    requireOwner,
+    textToVideoLimiter,
+    async (req: Request, res: Response) => {
+      const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+      if (!apiKey) {
+        res.status(503).json({
+          error:
+            'GEMINI_API_KEY is not configured on the server. Please add it in Settings > Secrets and restart.',
+        });
+        return;
+      }
+
+      const prompt =
+        typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 1000) : '';
+      if (prompt.length < 3) {
+        res.status(400).json({ error: 'Please describe the video you want to generate.' });
+        return;
+      }
+
+      const aspectRatio: '9:16' | '16:9' =
+        req.body?.aspectRatio === '16:9' ? '16:9' : '9:16';
+      const rawDuration = Number(req.body?.durationSeconds);
+      const durationSeconds = Number.isFinite(rawDuration)
+        ? Math.min(15, Math.max(3, Math.round(rawDuration)))
+        : 8;
+      const allowedResolutions = new Set(['360p', '720p', '1080p']);
+      const requestedRes =
+        typeof req.body?.resolution === 'string' ? req.body.resolution.trim().toLowerCase() : '720p';
+      const resolution = (
+        allowedResolutions.has(requestedRes) ? requestedRes : '720p'
+      ) as '360p' | '720p' | '1080p';
+
+      try {
+        const mediaBetaAi = getMediaBetaClient(apiKey);
+        const interaction = await mediaBetaAi.interactions.create(
+          {
+            model: 'gemini-omni-1.2-flash',
+            input: prompt,
+            background: false,
+            store: false,
+            stream: false,
+            response_format: {
+              type: 'video',
+              aspect_ratio: aspectRatio,
+              duration: `${durationSeconds}s`,
+              resolution,
+            },
+          },
+          { timeout: 300_000 }
+        );
+
+        const videoPart = interaction.output_video;
+        let videoBuffer: Buffer;
+        let mimeType = videoPart?.mime_type || 'video/mp4';
+
+        if (videoPart?.data) {
+          videoBuffer = Buffer.from(videoPart.data, 'base64');
+        } else if (videoPart?.uri) {
+          const parsedUri = new URL(videoPart.uri);
+          if (
+            parsedUri.protocol !== 'https:' ||
+            parsedUri.hostname !== 'generativelanguage.googleapis.com'
+          ) {
+            res.status(502).json({
+              error: `Unexpected video output host: ${parsedUri.origin}`,
+            });
+            return;
+          }
+          const upstream = await fetch(parsedUri, {
+            headers: { 'x-goog-api-key': apiKey },
+          });
+          if (!upstream.ok) {
+            res.status(502).json({
+              error: `Video download failed from generator (HTTP ${upstream.status}).`,
+            });
+            return;
+          }
+          const ct = upstream.headers.get('content-type');
+          if (ct && ct.startsWith('video/')) {
+            mimeType = ct.split(';')[0].trim();
+          }
+          videoBuffer = Buffer.from(await upstream.arrayBuffer());
+        } else {
+          res.status(502).json({
+            error: `No video output returned (status: ${interaction.status ?? 'unknown'}).`,
+          });
+          return;
+        }
+
+        res.setHeader('Content-Type', mimeType);
+        res.setHeader('Content-Length', String(videoBuffer.length));
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Video-Duration', String(durationSeconds));
+        res.setHeader('X-Video-Aspect', aspectRatio);
+        res.status(200).send(videoBuffer);
+      } catch (err: any) {
+        const statusCode = Number(err?.status || err?.statusCode || 0);
+        const rawMsg = String(err?.message || 'Video generation failed.');
+        if (
+          statusCode === 403 ||
+          /PERMISSION_DENIED|API_KEY_INVALID|invalid api key/i.test(rawMsg)
+        ) {
+          res.status(403).json({
+            error:
+              'Your API key was rejected or lacks permission for video generation. Please verify GEMINI_API_KEY in Settings > Secrets.',
+          });
+          return;
+        }
+        if (statusCode === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(rawMsg)) {
+          res.status(429).json({
+            error:
+              'Video generation quota exceeded for this API key. Check billing/quota or select a billing-enabled key in Settings > Secrets.',
+          });
+          return;
+        }
+        if (statusCode === 404 || /NOT_FOUND/i.test(rawMsg)) {
+          res.status(404).json({
+            error:
+              'The gemini-omni-1.2-flash model was not found for this API key. Make sure your key has access to Gemini video generation.',
+          });
+          return;
+        }
+        res.status(statusCode >= 400 && statusCode < 600 ? statusCode : 500).json({
+          error: rawMsg.slice(0, 320),
+        });
+      }
+    }
+  );
 
   const isProd = process.env.NODE_ENV === 'production';
   const isLiteHtmlRequest = (reqPath: string): boolean => {

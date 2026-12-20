@@ -30,6 +30,7 @@ import {
   Loader2,
   LogIn,
   LogOut,
+  MessageCircle,
   MonitorPlay,
   Music,
   Play,
@@ -37,6 +38,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
   SunMoon,
   Users,
   X,
@@ -93,6 +95,8 @@ interface StudioProfileViewProps {
   onOpenPrivateAnime?: () => void;
   onOpenMusic?: () => void;
   onOpenLite?: () => void;
+  onOpenTextToVideo?: () => void;
+  onMessageStudio?: (peerUserId: string) => void;
   onBack?: () => void;
   onUpdateUser: (user: User) => void;
   onLogout: () => Promise<void> | void;
@@ -176,6 +180,8 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   onOpenPrivateAnime,
   onOpenMusic,
   onOpenLite,
+  onOpenTextToVideo,
+  onMessageStudio,
   onBack,
   onUpdateUser,
   onLogout,
@@ -711,6 +717,17 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   <span>Share</span>
                 </button>
 
+                {isViewingExternalStudio && onMessageStudio && studioUserIdForFollow && (
+                  <button
+                    type="button"
+                    onClick={() => onMessageStudio(studioUserIdForFollow)}
+                    className="mc-btn-raised min-h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 momi-gold" />
+                    <span>Message</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() =>
@@ -828,6 +845,16 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   >
                     <ShieldCheck className="w-4 h-4" />
                     <span>Admin Control</span>
+                  </button>
+                )}
+                {isOwner && onOpenTextToVideo && (
+                  <button
+                    type="button"
+                    onClick={onOpenTextToVideo}
+                    className="flex-1 min-w-[115px] min-h-[38px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Text to Video</span>
                   </button>
                 )}
                 {onOpenLite && (

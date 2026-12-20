@@ -509,11 +509,31 @@ create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(),
   sender_id uuid not null references auth.users(id) on delete cascade,
   receiver_id uuid not null references auth.users(id) on delete cascade,
-  text text not null,
-  sender_name text not null,
+  text text not null default '',
+  sender_name text not null default 'Member',
   sender_avatar text not null default '',
+  image_url text,
+  short_id text,
+  short_url text,
+  short_caption text,
+  short_thumb_url text,
+  seen_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+-- Safe additive upgrades if table already existed
+alter table public.messages add column if not exists image_url text;
+alter table public.messages add column if not exists short_id text;
+alter table public.messages add column if not exists short_url text;
+alter table public.messages add column if not exists short_caption text;
+alter table public.messages add column if not exists short_thumb_url text;
+alter table public.messages add column if not exists seen_at timestamptz;
+
+create index if not exists idx_messages_sender_receiver_created
+  on public.messages (sender_id, receiver_id, created_at desc);
+create index if not exists idx_messages_receiver_seen
+  on public.messages (receiver_id, seen_at)
+  where seen_at is null;
 
 alter table public.messages enable row level security;
 
@@ -522,9 +542,9 @@ create policy "Users read only messages they sent or received"
   on public.messages for select
   using (
     (auth.uid() = sender_id or auth.uid() = receiver_id)
-    and exists (
+    and not exists (
       select 1 from public.profiles p
-      where p.id = auth.uid() and p.is_banned = false and (p.is_verified = true or p.is_admin = true)
+      where p.id = auth.uid() and p.is_banned = true
     )
   );
 
@@ -533,11 +553,28 @@ create policy "Users send messages as themselves"
   on public.messages for insert
   with check (
     auth.uid() = sender_id
-    and exists (
+    and sender_id <> receiver_id
+    and not exists (
       select 1 from public.profiles p
-      where p.id = auth.uid() and p.is_banned = false and (p.is_verified = true or p.is_admin = true)
+      where p.id = auth.uid() and p.is_banned = true
     )
   );
+
+drop policy if exists "Receivers mark messages as seen" on public.messages;
+create policy "Receivers mark messages as seen"
+  on public.messages for update
+  using (auth.uid() = receiver_id)
+  with check (auth.uid() = receiver_id);
+
+-- Enable Realtime updates for Momi Messenger (safe if already added)
+do $$
+begin
+  alter publication supabase_realtime add table public.messages;
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end;
+$$;
 
 create table if not exists public.notifications (
   id uuid primary key default gen_random_uuid(),

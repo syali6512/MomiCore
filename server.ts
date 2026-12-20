@@ -3923,14 +3923,14 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Redirect exact /lite -> /lite/ so it always matches the Lite PWA manifest scope (/lite/)
-  app.get('/lite', (req: Request, res: Response) => {
-    const qsIdx = req.originalUrl.indexOf('?');
-    const qs = qsIdx >= 0 ? req.originalUrl.slice(qsIdx) : '';
-    res.redirect(302, `/lite/${qs}`);
-  });
-
   const isProd = process.env.NODE_ENV === 'production';
+  const isLiteHtmlRequest = (reqPath: string): boolean => {
+    if (reqPath === '/lite' || reqPath === '/lite/') return true;
+    if (!reqPath.startsWith('/lite/')) return false;
+    const lastSeg = path.basename(reqPath);
+    return !lastSeg.includes('.');
+  };
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -3941,10 +3941,9 @@ async function startServer(): Promise<void> {
       appType: 'spa',
     });
 
-    app.get(/^\/lite\/(?!sw\.js$|assets\/).*/, async (req: Request, res: Response, next: NextFunction) => {
+    app.get(/^\/lite(?:\/.*)?$/, async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const lastSeg = path.basename(req.path || '');
-        if (lastSeg.includes('.')) {
+        if (!isLiteHtmlRequest(req.path || '')) {
           next();
           return;
         }
@@ -3961,19 +3960,21 @@ async function startServer(): Promise<void> {
     const distDir = path.resolve(process.cwd(), 'dist');
     const distLiteHtml = path.join(distDir, 'lite.html');
     const distIndexHtml = path.join(distDir, 'index.html');
-    app.use(express.static(distDir));
-    app.get(/^\/lite\/.*/, (req: Request, res: Response, next: NextFunction) => {
-      const lastSeg = path.basename(req.path || '');
-      if (lastSeg.includes('.')) {
+
+    // Handle /lite and /lite/* HTML routes BEFORE express.static so dist/lite/ directory never triggers a redirect
+    app.get(/^\/lite(?:\/.*)?$/, (req: Request, res: Response, next: NextFunction) => {
+      if (!isLiteHtmlRequest(req.path || '')) {
         next();
         return;
       }
       if (fs.existsSync(distLiteHtml)) {
-        res.sendFile(distLiteHtml);
+        res.status(200).sendFile(distLiteHtml);
         return;
       }
-      res.sendFile(distIndexHtml);
+      res.status(200).sendFile(distIndexHtml);
     });
+
+    app.use(express.static(distDir, { redirect: false }));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(distIndexHtml);
     });

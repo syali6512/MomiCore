@@ -4,6 +4,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { MomiLogo } from './MomiLogo';
+import { AppSwitcherButton } from './AppSwitcherButton';
 import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { AdaptiveVideoPlayer } from './AdaptiveVideoPlayer';
@@ -495,6 +496,11 @@ export const MomiCoreLiteView: React.FC<MomiCoreLiteViewProps> = ({
             <Plus className="w-3.5 h-3.5" />
             <span>Upload</span>
           </button>
+          <AppSwitcherButton
+            currentApp="lite"
+            compact
+            onOpenCore={onOpenFullApp}
+          />
           <button
             type="button"
             onClick={onOpenFullApp}

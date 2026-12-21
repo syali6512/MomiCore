@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
+import { getFilterOverlayProps, parseFilterFromMediaUrl } from './shorts/videoFilters';
 
 export interface AdaptiveVideoPlayerProps {
   src: string;
@@ -37,6 +38,10 @@ export const AdaptiveVideoPlayer: React.FC<AdaptiveVideoPlayerProps> = ({
 }) => {
   const safeSrc = sanitizeMediaSrc(src, '');
   const safePoster = poster ? sanitizeMediaSrc(poster, '') : '';
+  const appliedFilter = parseFilterFromMediaUrl(safeSrc);
+  const filterOverlays = appliedFilter
+    ? getFilterOverlayProps(appliedFilter.preset, appliedFilter.intensity)
+    : {};
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const [aspectRatio, setAspectRatio] = useState<number | null>(
@@ -174,10 +179,24 @@ export const AdaptiveVideoPlayer: React.FC<AdaptiveVideoPlayerProps> = ({
                 setErrorDetail('Unable to load video stream right now. Tap Retry to try again.');
               }
             }}
+            style={appliedFilter ? { filter: appliedFilter.cssFilter } : undefined}
             className={`w-full h-full object-contain bg-black ${
               isPortrait ? 'max-h-[75dvh]' : ''
             }`}
           />
+
+          {filterOverlays.tintStyle && (
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={filterOverlays.tintStyle}
+            />
+          )}
+          {filterOverlays.vignetteStyle && (
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={filterOverlays.vignetteStyle}
+            />
+          )}
 
           {isLoading && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/45 backdrop-blur-[1px]">

@@ -9,17 +9,21 @@ import {
   toggleStudioFollowPersisted,
 } from '../services/socialPersistence';
 import { MomiLogo } from './MomiLogo';
+import { AppSwitcherButton } from './AppSwitcherButton';
 import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { classifyPostRowKind } from '../utils/mediaInspect';
 import { AdaptiveVideoPlayer } from './AdaptiveVideoPlayer';
 import { buildShareUrl, shareExactLink } from '../utils/shareLink';
+import { BeautyCamModal } from './shorts/BeautyCamModal';
+import { publishStudioPhoto } from '../utils/publishStudioPhoto';
 import {
   AlertCircle,
   ArrowLeft,
   Award,
   BarChart3,
+  Bell,
   Calendar,
   Camera,
   CheckCircle2,
@@ -95,8 +99,9 @@ interface StudioProfileViewProps {
   onOpenPrivateAnime?: () => void;
   onOpenMusic?: () => void;
   onOpenLite?: () => void;
-  onOpenTextToVideo?: () => void;
   onMessageStudio?: (peerUserId: string) => void;
+  onOpenNotifications?: () => void;
+  unreadNotificationsCount?: number;
   onBack?: () => void;
   onUpdateUser: (user: User) => void;
   onLogout: () => Promise<void> | void;
@@ -180,8 +185,9 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   onOpenPrivateAnime,
   onOpenMusic,
   onOpenLite,
-  onOpenTextToVideo,
   onMessageStudio,
+  onOpenNotifications,
+  unreadNotificationsCount = 0,
   onBack,
   onUpdateUser,
   onLogout,
@@ -196,6 +202,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
   const [isEventsOpen, setIsEventsOpen] = useState(false);
   const [isAudienceOpen, setIsAudienceOpen] = useState(false);
+  const [isBeautyCamOpen, setIsBeautyCamOpen] = useState(false);
   const [playingVideo, setPlayingVideo] = useState<StudioPostTile | null>(null);
   const [studioLiked, setStudioLiked] = useState(false);
   const [followedMap, setFollowedMap] = useState<Record<string, boolean>>({});
@@ -612,13 +619,36 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                aria-label="Notifications"
+                className="mc-btn-raised h-8 w-8 rounded-full flex items-center justify-center relative shrink-0"
+              >
+                <Bell className="w-3.5 h-3.5 momi-gold" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-emerald-600 border border-[#eeb97a]/70 text-white text-[9px] font-mono-tabular font-bold flex items-center justify-center leading-none">
+                    {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <AppSwitcherButton
+              currentApp="core"
+              compact
+              unreadNotificationsCount={unreadNotificationsCount}
+              onOpenNotifications={onOpenNotifications}
+            />
+
             <button
               type="button"
               onClick={onOpenJanuary13}
               className="mc-btn-copper h-8 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
             >
               <Calendar className="w-3 h-3" />
-              <span>Jan 13</span>
+              <span className="hidden sm:inline">Jan 13</span>
             </button>
 
             {currentUser ? (
@@ -835,60 +865,56 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
               </div>
             </div>
 
-            {(isOwner || onOpenPrivateAnime || onOpenMusic || onOpenLite) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {isOwner && (
-                  <button
-                    type="button"
-                    onClick={onOpenOwnerDashboard}
-                    className="flex-1 min-w-[110px] min-h-[38px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Admin Control</span>
-                  </button>
-                )}
-                {isOwner && onOpenTextToVideo && (
-                  <button
-                    type="button"
-                    onClick={onOpenTextToVideo}
-                    className="flex-1 min-w-[115px] min-h-[38px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>Text to Video</span>
-                  </button>
-                )}
-                {onOpenLite && (
-                  <button
-                    type="button"
-                    onClick={onOpenLite}
-                    className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <Smartphone className="w-4 h-4" />
-                    <span>Lite App</span>
-                  </button>
-                )}
-                {onOpenMusic && (
-                  <button
-                    type="button"
-                    onClick={onOpenMusic}
-                    className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <Music className="w-4 h-4" />
-                    <span>Music</span>
-                  </button>
-                )}
-                {onOpenPrivateAnime && (
-                  <button
-                    type="button"
-                    onClick={onOpenPrivateAnime}
-                    className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <Film className="w-4 h-4" />
-                    <span>Anime</span>
-                  </button>
-                )}
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={onOpenOwnerDashboard}
+                  className="flex-1 min-w-[110px] min-h-[38px] rounded-xl mc-btn-copper text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Admin Control</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsBeautyCamOpen(true)}
+                className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>Beauty Cam</span>
+              </button>
+              {onOpenLite && (
+                <button
+                  type="button"
+                  onClick={onOpenLite}
+                  className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  <span>Lite App</span>
+                </button>
+              )}
+              {onOpenMusic && (
+                <button
+                  type="button"
+                  onClick={onOpenMusic}
+                  className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <Music className="w-4 h-4" />
+                  <span>Music</span>
+                </button>
+              )}
+              {onOpenPrivateAnime && (
+                <button
+                  type="button"
+                  onClick={onOpenPrivateAnime}
+                  className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <Film className="w-4 h-4" />
+                  <span>Anime</span>
+                </button>
+              )}
+            </div>
           </div>
         </section>
 
@@ -1464,6 +1490,25 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
           </div>
         </div>
       )}
+
+      <BeautyCamModal
+        isOpen={isBeautyCamOpen}
+        onClose={() => setIsBeautyCamOpen(false)}
+        onPublishToStudio={async (file, label) => {
+          if (!currentUser) {
+            setIsBeautyCamOpen(false);
+            showToast('Sign in to publish photos to your Studio.');
+            onOpenAuth();
+            return false;
+          }
+          await publishStudioPhoto(file, currentUser, label);
+          setTab('posts');
+          await loadStudioPosts();
+          showToast('Published to your Studio Posts!');
+          window.setTimeout(() => setIsBeautyCamOpen(false), 750);
+          return true;
+        }}
+      />
     </div>
   );
 };

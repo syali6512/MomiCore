@@ -3,11 +3,13 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { User } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
+import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 import {
   ChatMessage,
   ChatThreadSummary,
   MessengerMember,
   MessengerShortOption,
+  deleteMessengerMessage,
   fetchMessengerMembers,
   fetchMyMessages,
   fetchShareableShorts,
@@ -16,34 +18,90 @@ import {
   markConversationSeen,
   sendMessengerMessage,
   uploadMessengerImage,
+  uploadMessengerVoice,
 } from '../services/messengerService';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
 import { StudioAvatar } from './StudioMedia';
 import { MomiLogo } from './MomiLogo';
 import { VerifiedBadge } from './VerifiedBadge';
+import { VoiceNoteBubble } from './messenger/VoiceNoteBubble';
+import {
+  CreateRoomModal,
+  RoomThreadView,
+  RoomsListView,
+} from './messenger/RoomsPanel';
+import {
+  MessengerRoom,
+  fetchMessengerRooms,
+  joinBroadcastChannel,
+} from '../services/messengerRoomsService';
+import { AppSwitcherButton } from './AppSwitcherButton';
+import { BeautyCamModal } from './shorts/BeautyCamModal';
 import {
   ArrowLeft,
+  Camera,
   Check,
   CheckCheck,
+  Copy,
+  Download,
   Film,
+  Forward,
+  Home,
   ImagePlus,
   Loader2,
+  Megaphone,
   MessageCircle,
+  Mic,
+  MoreVertical,
   Play,
+  Reply,
   Search,
   Send,
+  Star,
+  Trash2,
   UserPlus,
   Users,
+  WifiOff,
   X,
 } from 'lucide-react';
 
 interface MomiMessengerViewProps {
   currentUser: User | null;
   initialPeerUserId?: string | null;
+  isStandalone?: boolean;
   onClearInitialPeer?: () => void;
   onRequireAuth: () => void;
   onOpenShort: (shortId: string) => void;
+  onOpenStandaloneApp?: () => void;
+  onOpenMainApp?: () => void;
   onUnreadChange?: (count: number) => void;
+}
+
+type InboxFilterTab = 'all' | 'unread' | 'online' | 'groups' | 'channels' | 'follow';
+
+const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '🙏', '🔥'];
+
+function getStorageKey(prefix: string, userId: string): string {
+  return `momi_msg_${prefix}_${userId}`;
+}
+
+function readJsonMap<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonMap(key: string, value: unknown): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 function formatMessageTime(iso: string): string {
@@ -52,18 +110,47 @@ function formatMessageTime(iso: string): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function formatDateKey(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function formatDateLabel(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const todayKey = formatDateKey(now.toISOString());
+  const yest = new Date(now.getTime() - 86_400_000);
+  const yestKey = formatDateKey(yest.toISOString());
+  const key = formatDateKey(iso);
+  if (key === todayKey) return 'Today';
+  if (key === yestKey) return 'Yesterday';
+  return date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 function formatThreadTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   const now = new Date();
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate();
+  const sameDay = formatDateKey(iso) === formatDateKey(now.toISOString());
   if (sameDay) {
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
+  const yest = new Date(now.getTime() - 86_400_000);
+  if (formatDateKey(iso) === formatDateKey(yest.toISOString())) {
+    return 'Yesterday';
+  }
   return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function formatDurationClock(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 function extractShortIdFromText(text: string): string | null {
@@ -86,17 +173,29 @@ function mergeMessageList(prev: ChatMessage[], incoming: ChatMessage): ChatMessa
 export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   currentUser,
   initialPeerUserId,
+  isStandalone = false,
   onClearInitialPeer,
   onRequireAuth,
   onOpenShort,
+  onOpenStandaloneApp,
+  onOpenMainApp,
   onUnreadChange,
 }) => {
-  const [listTab, setListTab] = useState<'chats' | 'follow'>('chats');
+  const isOnlineNet = useOnlineStatus();
+  const { isInstalled, isInstallable, isIOS, isInAppBrowser, install } = usePWAInstall();
+
+  const [listTab, setListTab] = useState<InboxFilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [members, setMembers] = useState<MessengerMember[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [rooms, setRooms] = useState<MessengerRoom[]>([]);
+  const [roomsLoading, setRoomsLoading] = useState(false);
+  const [roomsError, setRoomsError] = useState('');
+  const [activeRoom, setActiveRoom] = useState<MessengerRoom | null>(null);
+  const [createRoomType, setCreateRoomType] = useState<'group' | 'channel' | null>(null);
   const [activePeerId, setActivePeerId] = useState<string | null>(null);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(() => new Set());
+  const [lastSeenByUser, setLastSeenByUser] = useState<Record<string, string>>({});
   const [peerTyping, setPeerTyping] = useState(false);
 
   const [isLoading, setIsLoading] = useState(false);
@@ -104,9 +203,32 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   const [toastMsg, setToastMsg] = useState('');
 
   const [composerText, setComposerText] = useState('');
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isUploadingVoice, setIsUploadingVoice] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [isBeautyCamOpen, setIsBeautyCamOpen] = useState(false);
+
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordStreamRef = useRef<MediaStream | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<number | null>(null);
+  const recordCancelRef = useRef(false);
+  const recordSecondsRef = useRef(0);
+
+  const [actionMessage, setActionMessage] = useState<ChatMessage | null>(null);
+  const [forwardingMessage, setForwardingMessage] = useState<ChatMessage | null>(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const [showStarredModal, setShowStarredModal] = useState(false);
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
+
+  // Per-user local state for reactions, stars & "Delete for me"
+  const [reactionsMap, setReactionsMap] = useState<Record<string, Record<string, string>>>({});
+  const [starredIds, setStarredIds] = useState<string[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
 
   const [isShortPickerOpen, setIsShortPickerOpen] = useState(false);
   const [shortOptions, setShortOptions] = useState<MessengerShortOption[]>([]);
@@ -114,6 +236,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messageNodeRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const convChannelRef = useRef<RealtimeChannel | null>(null);
   const typingClearTimerRef = useRef<number | null>(null);
   const lastTypingSentAtRef = useRef(0);
@@ -129,11 +252,40 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!currentUser) {
+      setReactionsMap({});
+      setStarredIds([]);
+      setHiddenIds([]);
+      return;
+    }
+    setReactionsMap(readJsonMap(getStorageKey('react', currentUser.id), {}));
+    setStarredIds(readJsonMap(getStorageKey('star', currentUser.id), []));
+    setHiddenIds(readJsonMap(getStorageKey('hide', currentUser.id), []));
+  }, [currentUser]);
+
+  const stopVoiceRecorderCleanup = useCallback(() => {
+    if (recordTimerRef.current) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (recordStreamRef.current) {
+      recordStreamRef.current.getTracks().forEach(t => t.stop());
+      recordStreamRef.current = null;
+    }
+    mediaRecorderRef.current = null;
+    recordChunksRef.current = [];
+    setIsRecording(false);
+    setRecordSeconds(0);
+    recordSecondsRef.current = 0;
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (typingClearTimerRef.current) window.clearTimeout(typingClearTimerRef.current);
+      stopVoiceRecorderCleanup();
     };
-  }, []);
+  }, [stopVoiceRecorderCleanup]);
 
   const refreshData = useCallback(async () => {
     if (!currentUser || !isSupabaseConfigured) return;
@@ -156,18 +308,54 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     }
   }, [currentUser]);
 
+  const refreshRooms = useCallback(async () => {
+    if (!currentUser || !isSupabaseConfigured) return;
+    setRoomsLoading(true);
+    setRoomsError('');
+    try {
+      const list = await fetchMessengerRooms();
+      setRooms(list);
+    } catch (err: any) {
+      setRoomsError(err?.message || 'Could not load groups & channels.');
+    } finally {
+      setRoomsLoading(false);
+    }
+  }, [currentUser]);
+
   useEffect(() => {
     if (!currentUser) {
       setMembers([]);
       setMessages([]);
+      setRooms([]);
+      setActiveRoom(null);
       setActivePeerId(null);
       onUnreadChange?.(0);
       return;
     }
     void refreshData();
-  }, [currentUser, refreshData, onUnreadChange]);
+    void refreshRooms();
+  }, [currentUser, refreshData, refreshRooms, onUnreadChange]);
 
-  // Honor initialPeerUserId deep link (/chat?to=<userId>)
+  useEffect(() => {
+    if (!currentUser) return;
+    const onRoomWs = () => {
+      void refreshRooms();
+    };
+    window.addEventListener('momi-messenger-rooms-update', onRoomWs);
+    return () => window.removeEventListener('momi-messenger-rooms-update', onRoomWs);
+  }, [currentUser, refreshRooms]);
+
+  // Auto-sync when connectivity returns
+  useEffect(() => {
+    if (!currentUser) return;
+    const onOnline = () => {
+      void refreshData();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [currentUser, refreshData]);
+
+  // Honor initialPeerUserId deep link (/chat?to=<userId> or /messenger?to=<userId>)
   useEffect(() => {
     if (!initialPeerUserId || !currentUser) return;
     if (initialPeerUserId !== currentUser.id) {
@@ -176,7 +364,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     onClearInitialPeer?.();
   }, [initialPeerUserId, currentUser, onClearInitialPeer]);
 
-  // Global Online Presence channel
+  // Global Online Presence channel + last seen tracking
   useEffect(() => {
     if (!currentUser || !isSupabaseConfigured) return;
 
@@ -189,18 +377,36 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     const syncPresence = () => {
       const state = channel.presenceState();
       const next = new Set<string>();
+      const seenPatch: Record<string, string> = {};
       Object.values(state).forEach(entries => {
         (entries as any[]).forEach(entry => {
-          if (entry?.user_id) next.add(String(entry.user_id));
+          if (entry?.user_id) {
+            const uid = String(entry.user_id);
+            next.add(uid);
+            if (entry?.online_at) seenPatch[uid] = String(entry.online_at);
+          }
         });
       });
       setOnlineUserIds(next);
+      if (Object.keys(seenPatch).length > 0) {
+        setLastSeenByUser(prev => ({ ...prev, ...seenPatch }));
+      }
     };
 
     channel
       .on('presence', { event: 'sync' }, syncPresence)
       .on('presence', { event: 'join' }, syncPresence)
-      .on('presence', { event: 'leave' }, syncPresence)
+      .on('presence', { event: 'leave' }, ({ leftPresences }) => {
+        const nowIso = new Date().toISOString();
+        const patch: Record<string, string> = {};
+        (leftPresences as any[] || []).forEach(p => {
+          if (p?.user_id) patch[String(p.user_id)] = nowIso;
+        });
+        if (Object.keys(patch).length > 0) {
+          setLastSeenByUser(prev => ({ ...prev, ...patch }));
+        }
+        syncPresence();
+      })
       .subscribe(async status => {
         if (status === 'SUBSCRIBED') {
           await channel.track({
@@ -216,7 +422,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     };
   }, [currentUser]);
 
-  // Global postgres_changes listener for incoming messages & seen receipts
+  // Global postgres_changes listener for incoming messages, deletes & seen receipts
   useEffect(() => {
     if (!currentUser || !isSupabaseConfigured) return;
 
@@ -230,18 +436,19 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           if (!row) return;
           const sId = String(row.sender_id || '');
           const rId = String(row.receiver_id || '');
+          if (payload.eventType === 'DELETE') {
+            const deletedId = String(row.id || '');
+            if (deletedId) {
+              setMessages(prev => prev.filter(m => m.id !== deletedId));
+            }
+            return;
+          }
           if (sId !== currentUser.id && rId !== currentUser.id) return;
 
-          // Reload clean decoded rows on insert/update
           void fetchMyMessages(currentUser.id)
-            .then(latest => {
-              setMessages(latest);
-            })
-            .catch(() => {
-              // Ignore transient realtime refresh errors
-            });
+            .then(latest => setMessages(latest))
+            .catch(() => {});
 
-          // If viewing this sender right now and a new incoming message arrives, mark seen
           if (
             payload.eventType === 'INSERT' &&
             rId === currentUser.id &&
@@ -265,7 +472,6 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     };
   }, [currentUser]);
 
-  // Mark active conversation incoming messages as seen
   const markActiveSeen = useCallback(
     async (peerId: string) => {
       if (!currentUser) return;
@@ -287,7 +493,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     [currentUser]
   );
 
-  // Per-pair Broadcast channel for instant typing, seen ticks & message delivery
+  // Per-pair Broadcast channel for instant typing, seen ticks, messages, reactions & deletes
   useEffect(() => {
     if (!currentUser || !activePeerId || !isSupabaseConfigured) {
       setPeerTyping(false);
@@ -328,6 +534,27 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           void markActiveSeen(activePeerId);
         }
       })
+      .on('broadcast', { event: 'delete' }, ({ payload }) => {
+        const deletedId = String(payload?.messageId || '');
+        if (!deletedId) return;
+        setMessages(prev => prev.filter(m => m.id !== deletedId));
+      })
+      .on('broadcast', { event: 'reaction' }, ({ payload }) => {
+        const messageId = String(payload?.messageId || '');
+        const userId = String(payload?.userId || '');
+        const emoji = payload?.emoji ? String(payload.emoji) : '';
+        if (!messageId || !userId) return;
+        setReactionsMap(prev => {
+          const next = { ...prev };
+          const row = { ...(next[messageId] || {}) };
+          if (!emoji) delete row[userId];
+          else row[userId] = emoji;
+          if (Object.keys(row).length === 0) delete next[messageId];
+          else next[messageId] = row;
+          writeJsonMap(getStorageKey('react', currentUser.id), next);
+          return next;
+        });
+      })
       .subscribe();
 
     convChannelRef.current = channel;
@@ -336,9 +563,19 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     return () => {
       convChannelRef.current = null;
       setPeerTyping(false);
+      setReplyingTo(null);
+      setActionMessage(null);
       void supabase.removeChannel(channel);
     };
   }, [currentUser, activePeerId, markActiveSeen]);
+
+  const hiddenSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
+  const starredSet = useMemo(() => new Set(starredIds), [starredIds]);
+
+  const visibleMessages = useMemo(
+    () => messages.filter(m => !hiddenSet.has(m.id)),
+    [messages, hiddenSet]
+  );
 
   const membersById = useMemo(() => {
     const map = new Map<string, MessengerMember>();
@@ -350,7 +587,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     if (!currentUser) return [];
     const byPeer = new Map<string, { lastMessage: ChatMessage; unreadCount: number }>();
 
-    for (const msg of messages) {
+    for (const msg of visibleMessages) {
       const peerId = msg.senderId === currentUser.id ? msg.receiverId : msg.senderId;
       if (!peerId || peerId === currentUser.id) continue;
       const existing = byPeer.get(peerId);
@@ -400,7 +637,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
         new Date(b.lastMessage.createdAt).getTime() -
         new Date(a.lastMessage.createdAt).getTime()
     );
-  }, [currentUser, messages, membersById]);
+  }, [currentUser, visibleMessages, membersById]);
 
   const totalUnreadCount = useMemo(
     () => threads.reduce((sum, t) => sum + t.unreadCount, 0),
@@ -430,12 +667,20 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
 
   const activeMessages = useMemo(() => {
     if (!currentUser || !activePeerId) return [];
-    return messages.filter(
+    return visibleMessages.filter(
       m =>
         (m.senderId === currentUser.id && m.receiverId === activePeerId) ||
         (m.senderId === activePeerId && m.receiverId === currentUser.id)
     );
-  }, [currentUser, activePeerId, messages]);
+  }, [currentUser, activePeerId, visibleMessages]);
+
+  const starredMessages = useMemo(
+    () =>
+      visibleMessages
+        .filter(m => starredSet.has(m.id))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [visibleMessages, starredSet]
+  );
 
   useEffect(() => {
     if (!activePeerId) return;
@@ -444,14 +689,17 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
 
   const filteredThreads = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return threads;
-    return threads.filter(
-      t =>
+    return threads.filter(t => {
+      if (listTab === 'unread' && t.unreadCount <= 0) return false;
+      if (listTab === 'online' && !onlineUserIds.has(t.peer.userId)) return false;
+      if (!q) return true;
+      return (
         t.peer.name.toLowerCase().includes(q) ||
         t.peer.username.toLowerCase().includes(q) ||
         getMessagePreviewText(t.lastMessage).toLowerCase().includes(q)
-    );
-  }, [threads, searchQuery]);
+      );
+    });
+  }, [threads, searchQuery, listTab, onlineUserIds]);
 
   const filteredMembers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -498,29 +746,40 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   );
 
   const dispatchMessage = useCallback(
-    async (payload: {
-      text: string;
-      imageUrl?: string;
-      shortId?: string;
-      shortUrl?: string;
-      shortCaption?: string;
-      shortThumbUrl?: string;
-    }) => {
-      if (!currentUser || !activePeerId) return;
+    async (
+      payload: {
+        text: string;
+        imageUrl?: string;
+        audioUrl?: string;
+        audioDuration?: number;
+        shortId?: string;
+        shortUrl?: string;
+        shortCaption?: string;
+        shortThumbUrl?: string;
+        replyToId?: string;
+        replyToText?: string;
+        replyToSender?: string;
+      },
+      targetPeerId?: string
+    ) => {
+      const peerId = targetPeerId || activePeerId;
+      if (!currentUser || !peerId) return;
       setIsSending(true);
       try {
         const sent = await sendMessengerMessage({
           sender: currentUser,
-          receiverId: activePeerId,
+          receiverId: peerId,
           ...payload,
         });
         setMessages(prev => mergeMessageList(prev, sent));
-        emitTyping(false);
-        convChannelRef.current?.send({
-          type: 'broadcast',
-          event: 'message',
-          payload: { message: sent },
-        });
+        if (!targetPeerId || targetPeerId === activePeerId) {
+          emitTyping(false);
+          convChannelRef.current?.send({
+            type: 'broadcast',
+            event: 'message',
+            payload: { message: sent },
+          });
+        }
       } catch (err: any) {
         showToast(err?.message || 'Could not send message.');
       } finally {
@@ -534,12 +793,21 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     e?.preventDefault();
     const clean = composerText.trim();
     if (!clean || isSending) return;
+    const replySnapshot = replyingTo;
     setComposerText('');
+    setReplyingTo(null);
     const linkedShortId = extractShortIdFromText(clean);
     await dispatchMessage({
       text: clean,
       shortId: linkedShortId || undefined,
       shortUrl: linkedShortId ? clean : undefined,
+      replyToId: replySnapshot?.id,
+      replyToText: replySnapshot ? getMessagePreviewText(replySnapshot) : undefined,
+      replyToSender: replySnapshot
+        ? replySnapshot.senderId === currentUser?.id
+          ? 'You'
+          : activePeer?.name || replySnapshot.senderName || 'Member'
+        : undefined,
     });
   };
 
@@ -550,16 +818,137 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     setIsUploadingImage(true);
     try {
       const publicUrl = await uploadMessengerImage(file, currentUser.id);
+      const replySnapshot = replyingTo;
+      setReplyingTo(null);
       await dispatchMessage({
         text: composerText.trim(),
         imageUrl: publicUrl,
+        replyToId: replySnapshot?.id,
+        replyToText: replySnapshot ? getMessagePreviewText(replySnapshot) : undefined,
+        replyToSender: replySnapshot
+          ? replySnapshot.senderId === currentUser.id
+            ? 'You'
+            : activePeer?.name || 'Member'
+          : undefined,
       });
       if (composerText.trim()) setComposerText('');
-      showToast('Image sent');
+      showToast('Photo sent');
     } catch (err: any) {
-      showToast(err?.message || 'Image upload failed');
+      showToast(err?.message || 'Photo upload failed');
     } finally {
       setIsUploadingImage(false);
+    }
+  };
+
+  const handleSendBeautyPhoto = async (file: File, label: string) => {
+    setIsBeautyCamOpen(false);
+    if (!currentUser || !activePeerId) return;
+    setIsUploadingImage(true);
+    try {
+      const publicUrl = await uploadMessengerImage(file, currentUser.id);
+      await dispatchMessage({
+        text: label && label !== 'Beauty Cam' ? label : '',
+        imageUrl: publicUrl,
+      });
+      showToast('Beauty photo sent');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not send photo');
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
+  const handleStartVoiceRecord = async () => {
+    if (!currentUser || !activePeerId || isRecording || isUploadingVoice) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast('Voice notes are not supported on this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordStreamRef.current = stream;
+      recordChunksRef.current = [];
+      recordCancelRef.current = false;
+      recordSecondsRef.current = 0;
+
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
+        : '';
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = ev => {
+        if (ev.data && ev.data.size > 0) recordChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        const shouldCancel = recordCancelRef.current;
+        const duration = Math.max(1, recordSecondsRef.current);
+        const blobType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(recordChunksRef.current, { type: blobType });
+        stopVoiceRecorderCleanup();
+        if (shouldCancel || blob.size === 0) return;
+
+        setIsUploadingVoice(true);
+        try {
+          const audioUrl = await uploadMessengerVoice(blob, currentUser.id);
+          const replySnapshot = replyingTo;
+          setReplyingTo(null);
+          await dispatchMessage({
+            text: '',
+            audioUrl,
+            audioDuration: duration,
+            replyToId: replySnapshot?.id,
+            replyToText: replySnapshot ? getMessagePreviewText(replySnapshot) : undefined,
+            replyToSender: replySnapshot
+              ? replySnapshot.senderId === currentUser.id
+                ? 'You'
+                : activePeer?.name || 'Member'
+              : undefined,
+          });
+          showToast('Voice note sent');
+        } catch (err: any) {
+          showToast(err?.message || 'Could not send voice note.');
+        } finally {
+          setIsUploadingVoice(false);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+      setRecordSeconds(0);
+      recordTimerRef.current = window.setInterval(() => {
+        recordSecondsRef.current += 1;
+        setRecordSeconds(recordSecondsRef.current);
+        if (recordSecondsRef.current >= 120) {
+          recorder.stop();
+        }
+      }, 1000);
+    } catch {
+      stopVoiceRecorderCleanup();
+      showToast('Microphone permission denied.');
+    }
+  };
+
+  const handleCancelVoiceRecord = () => {
+    recordCancelRef.current = true;
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      rec.stop();
+    } else {
+      stopVoiceRecorderCleanup();
+    }
+  };
+
+  const handleFinishVoiceRecord = () => {
+    recordCancelRef.current = false;
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      rec.stop();
     }
   };
 
@@ -590,59 +979,326 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     showToast('Short link sent');
   };
 
+  const handleReactMessage = (msg: ChatMessage, emoji: string) => {
+    if (!currentUser) return;
+    setActionMessage(null);
+    const currentMine = reactionsMap[msg.id]?.[currentUser.id] || '';
+    const nextEmoji = currentMine === emoji ? '' : emoji;
+    setReactionsMap(prev => {
+      const next = { ...prev };
+      const row = { ...(next[msg.id] || {}) };
+      if (!nextEmoji) delete row[currentUser.id];
+      else row[currentUser.id] = nextEmoji;
+      if (Object.keys(row).length === 0) delete next[msg.id];
+      else next[msg.id] = row;
+      writeJsonMap(getStorageKey('react', currentUser.id), next);
+      return next;
+    });
+    convChannelRef.current?.send({
+      type: 'broadcast',
+      event: 'reaction',
+      payload: { messageId: msg.id, userId: currentUser.id, emoji: nextEmoji },
+    });
+  };
+
+  const handleToggleStar = (msg: ChatMessage) => {
+    if (!currentUser) return;
+    setActionMessage(null);
+    setStarredIds(prev => {
+      const exists = prev.includes(msg.id);
+      const next = exists ? prev.filter(id => id !== msg.id) : [...prev, msg.id];
+      writeJsonMap(getStorageKey('star', currentUser.id), next);
+      showToast(exists ? 'Removed from Starred' : 'Message starred');
+      return next;
+    });
+  };
+
+  const handleDeleteForMe = (msg: ChatMessage) => {
+    if (!currentUser) return;
+    setActionMessage(null);
+    setHiddenIds(prev => {
+      if (prev.includes(msg.id)) return prev;
+      const next = [...prev, msg.id];
+      writeJsonMap(getStorageKey('hide', currentUser.id), next);
+      return next;
+    });
+    showToast('Deleted for you');
+  };
+
+  const handleDeleteForEveryone = async (msg: ChatMessage) => {
+    if (!currentUser || msg.senderId !== currentUser.id) return;
+    setActionMessage(null);
+    try {
+      await deleteMessengerMessage(msg.id, currentUser.id);
+      setMessages(prev => prev.filter(m => m.id !== msg.id));
+      convChannelRef.current?.send({
+        type: 'broadcast',
+        event: 'delete',
+        payload: { messageId: msg.id },
+      });
+      showToast('Deleted for everyone');
+    } catch (err: any) {
+      showToast(err?.message || 'Could not delete message.');
+    }
+  };
+
+  const handleCopyText = async (text: string) => {
+    setActionMessage(null);
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Copied to clipboard');
+    } catch {
+      showToast('Could not copy text.');
+    }
+  };
+
+  const handleForwardToMember = async (member: MessengerMember) => {
+    const src = forwardingMessage;
+    setForwardingMessage(null);
+    if (!src) return;
+    await dispatchMessage(
+      {
+        text: src.text,
+        imageUrl: src.imageUrl,
+        audioUrl: src.audioUrl,
+        audioDuration: src.audioDuration,
+        shortId: src.shortId,
+        shortUrl: src.shortUrl,
+        shortCaption: src.shortCaption,
+        shortThumbUrl: src.shortThumbUrl,
+      },
+      member.userId
+    );
+    setActivePeerId(member.userId);
+    showToast(`Forwarded to ${member.name}`);
+  };
+
+  const scrollToMessage = (messageId: string) => {
+    const node = messageNodeRefs.current[messageId];
+    if (!node) return;
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(messageId);
+    window.setTimeout(() => setHighlightedMsgId(prev => (prev === messageId ? null : prev)), 1400);
+  };
+
+  const handleInstallMessenger = async () => {
+    if (!isStandalone) {
+      onOpenStandaloneApp?.();
+      return;
+    }
+    if (isInstallable) {
+      const outcome = await install();
+      if (outcome === 'accepted') {
+        showToast('Momi Messenger installed!');
+        return;
+      }
+      if (outcome === 'dismissed') return;
+    }
+    setShowInstallGuide(true);
+  };
+
+  const renderInstallButton = () => {
+    if (isStandalone) {
+      if (isInstalled) return null;
+      return (
+        <button
+          type="button"
+          onClick={() => void handleInstallMessenger()}
+          className="mc-btn-raised min-h-[28px] px-2.5 rounded-full text-[10px] font-bold flex items-center gap-1 shrink-0"
+        >
+          <Download className="w-3 h-3 momi-gold" />
+          <span>Install</span>
+        </button>
+      );
+    }
+    if (!onOpenStandaloneApp) return null;
+    return (
+      <button
+        type="button"
+        onClick={onOpenStandaloneApp}
+        title="Open standalone installable Momi Messenger app"
+        className="mc-btn-raised min-h-[28px] px-2.5 rounded-full text-[10px] font-bold flex items-center gap-1 shrink-0"
+      >
+        <Download className="w-3 h-3 momi-gold" />
+        <span>Install</span>
+      </button>
+    );
+  };
+
+  const renderBrandMark = (size = 28) =>
+    isStandalone ? (
+      <img
+        src="/messenger-pwa-192x192.png"
+        alt="Momi Messenger"
+        style={{ width: size, height: size }}
+        className="rounded-lg border border-[#d89756]/65 shadow-sm shrink-0 object-cover"
+      />
+    ) : (
+      <MomiLogo size={size} />
+    );
+
   // Guest / Signed-out state
   if (!currentUser) {
     return (
-      <div className="min-h-[100dvh] momi-shell pb-24 flex flex-col">
-        <header className="sticky top-0 z-20 momi-header border-b border-[#d89756]/35 backdrop-blur-xl">
-          <div className="max-w-lg mx-auto px-3 py-2.5 flex items-center gap-2">
-            <MomiLogo size={26} />
-            <div>
-              <h1 className="font-display text-sm font-bold momi-gold leading-tight">
-                Momi Messenger
-              </h1>
-              <p className="text-[10px] momi-muted leading-none">
-                Studio &amp; Audience Chat
-              </p>
+      <div
+        className={`min-h-[100dvh] momi-shell flex flex-col ${
+          isStandalone ? 'pb-6' : 'pb-24'
+        }`}
+      >
+        <header className="sticky top-0 z-20 bg-[linear-gradient(180deg,#470819_0%,#063326_100%)] border-b border-[#d89756]/40 backdrop-blur-xl">
+          <div className="max-w-lg mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {renderBrandMark(28)}
+              <div>
+                <h1 className="font-display text-sm font-bold momi-gold leading-tight">
+                  Momi Messenger
+                </h1>
+                <p className="text-[10px] text-emerald-200/80 leading-none">
+                  {isStandalone ? 'Standalone Chat App' : 'Studio & Audience Chat'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {renderInstallButton()}
+              <AppSwitcherButton
+                currentApp="messenger"
+                compact
+                onOpenCore={onOpenMainApp}
+              />
+              {isStandalone && onOpenMainApp && (
+                <button
+                  type="button"
+                  onClick={onOpenMainApp}
+                  className="mc-btn-raised min-h-[28px] px-2.5 rounded-full text-[10px] font-bold flex items-center gap-1 shrink-0"
+                >
+                  <Home className="w-3 h-3 momi-gold" />
+                  <span>Main</span>
+                </button>
+              )}
             </div>
           </div>
         </header>
 
         <main className="flex-1 max-w-lg w-full mx-auto px-4 flex items-center justify-center">
           <div className="w-full momi-card rounded-2xl p-5 text-center space-y-3 border border-[#d89756]/45">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-[linear-gradient(155deg,#5a1126,#063326)] border border-[#d89756]/65 flex items-center justify-center shadow-lg">
-              <MessageCircle className="w-5 h-5 momi-gold" />
+            <div className="w-14 h-14 mx-auto rounded-2xl overflow-hidden border border-[#d89756]/70 shadow-lg">
+              <img
+                src="/messenger-pwa-192x192.png"
+                alt="Momi Messenger"
+                className="w-full h-full object-cover"
+              />
             </div>
             <div className="space-y-1">
               <h2 className="font-display text-lg font-bold momi-gold">
                 Momi Messenger
               </h2>
               <p className="text-xs momi-muted leading-relaxed">
-                Sign in to chat 1-to-1 with any Studio or Audience member, share photos,
-                and send Shorts links with live Online, typing, and Seen ticks.
+                Fast WhatsApp-style 1-to-1 chat with any Studio or Audience member. Send text,
+                voice notes, Beauty Cam photos, replies, and Shorts links with live Online,
+                typing &amp; Seen ticks.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onRequireAuth}
-              className="mc-btn-copper min-h-[34px] px-5 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span>Sign In to Chat</span>
-            </button>
+            <div className="flex flex-col items-center gap-2">
+              <button
+                type="button"
+                onClick={onRequireAuth}
+                className="mc-btn-copper min-h-[36px] px-5 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 w-full max-w-[220px]"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Sign In to Chat</span>
+              </button>
+              {isStandalone && !isInstalled && (
+                <button
+                  type="button"
+                  onClick={() => void handleInstallMessenger()}
+                  className="mc-btn-raised min-h-[32px] px-4 rounded-full text-[11px] font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 momi-gold" />
+                  <span>Install Momi Chat App</span>
+                </button>
+              )}
+            </div>
           </div>
         </main>
+
+        {/* iOS / Manual Standalone Install Guide */}
+        {showInstallGuide && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-sm momi-modal rounded-2xl p-5 space-y-3 border border-[#d89756]/60 text-left">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-sm font-bold momi-gold">
+                  Install Momi Messenger
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowInstallGuide(false)}
+                  aria-label="Close install guide"
+                  className="mc-btn-raised w-7 h-7 rounded-full flex items-center justify-center"
+                >
+                  <X className="w-3.5 h-3.5 momi-gold" />
+                </button>
+              </div>
+              <p className="text-xs momi-text leading-relaxed">
+                {isIOS
+                  ? '1. Tap the Share button in Safari.\n2. Scroll down and tap "Add to Home Screen".\n3. Open Momi Chat as its own standalone app!'
+                  : isInAppBrowser
+                  ? 'Open this /messenger/ link in Chrome or Safari, then tap the browser menu → "Install app" / "Add to Home screen".'
+                  : 'Open your browser menu (⋮) and tap "Install app" or "Add to Home screen" to install Momi Chat separately alongside MomiCore.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowInstallGuide(false)}
+                className="w-full mc-btn-copper min-h-[34px] rounded-full text-xs font-bold"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
 
-  // Active 1-to-1 Chat Thread view
+  // Active Group Chat or Creator Broadcast Channel Thread View
+  if (activeRoom) {
+    return (
+      <RoomThreadView
+        room={activeRoom}
+        currentUser={currentUser}
+        members={members}
+        isStandalone={isStandalone}
+        onBack={() => {
+          setActiveRoom(null);
+          void refreshRooms();
+        }}
+        onRoomUpdated={updated => {
+          setActiveRoom(updated);
+          setRooms(prev => prev.map(r => (r.id === updated.id ? updated : r)));
+        }}
+        onRoomDeleted={roomId => {
+          setActiveRoom(null);
+          setRooms(prev => prev.filter(r => r.id !== roomId));
+        }}
+        onOpenShort={onOpenShort}
+        onToast={showToast}
+      />
+    );
+  }
+
+  // Active 1-to-1 Chat Thread view (WhatsApp style)
   if (activePeerId && activePeer) {
     const isPeerOnline = onlineUserIds.has(activePeer.userId);
+    const peerLastSeen = lastSeenByUser[activePeer.userId];
+    const hasDraft = Boolean(composerText.trim());
+
     return (
-      <div className="h-[100dvh] momi-shell flex flex-col overflow-hidden pb-16">
+      <div
+        className={`h-[100dvh] momi-shell flex flex-col overflow-hidden ${
+          isStandalone ? 'pb-0' : 'pb-16'
+        }`}
+      >
         {/* Compact Maroon + Copper Thread Header */}
-        <header className="shrink-0 z-20 bg-[linear-gradient(180deg,#470819_0%,#2d0611_100%)] border-b border-[#d89756]/40 px-2.5 py-2 shadow-md">
+        <header className="shrink-0 z-20 bg-[linear-gradient(180deg,#470819_0%,#2d0611_100%)] border-b border-[#d89756]/45 px-2.5 py-2 shadow-md">
           <div className="max-w-lg mx-auto flex items-center gap-2">
             <button
               type="button"
@@ -662,7 +1318,9 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
               />
               <span
                 className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-[#1d070e] ${
-                  isPeerOnline ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]' : 'bg-stone-500'
+                  isPeerOnline
+                    ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                    : 'bg-stone-500'
                 }`}
               />
             </div>
@@ -688,7 +1346,9 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
                   ? 'typing...'
                   : isPeerOnline
                   ? `Online · @${activePeer.username}`
-                  : `Offline · @${activePeer.username}`}
+                  : peerLastSeen
+                  ? `last seen ${formatMessageTime(peerLastSeen)}`
+                  : `@${activePeer.username}`}
               </p>
             </div>
 
@@ -704,8 +1364,15 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           </div>
         </header>
 
+        {!isOnlineNet && (
+          <div className="shrink-0 bg-amber-950/90 border-b border-amber-500/40 px-3 py-1 text-[10px] font-semibold text-amber-200 flex items-center justify-center gap-1.5">
+            <WifiOff className="w-3 h-3" />
+            <span>Offline — messages will sync when reconnected.</span>
+          </div>
+        )}
+
         {/* Message List */}
-        <div className="flex-1 overflow-y-auto px-3 py-3 bg-[linear-gradient(180deg,rgba(54,8,20,0.45)_0%,rgba(6,40,30,0.72)_100%)]">
+        <div className="flex-1 overflow-y-auto px-3 py-3 bg-[linear-gradient(180deg,rgba(54,8,20,0.48)_0%,rgba(6,40,30,0.78)_100%)]">
           <div className="max-w-lg mx-auto space-y-2">
             {activeMessages.length === 0 ? (
               <div className="py-10 text-center space-y-2">
@@ -716,104 +1383,197 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
                   Say hello to {activePeer.name}
                 </p>
                 <p className="text-[10px] momi-muted">
-                  Send text, photos, or share a Short link right here.
+                  Send text, voice notes, Beauty Cam photos, or a Short link.
                 </p>
               </div>
             ) : (
-              activeMessages.map(msg => {
+              activeMessages.map((msg, idx) => {
                 const isMine = msg.senderId === currentUser.id;
                 const linkedShortId = msg.shortId || extractShortIdFromText(msg.text);
                 const cleanImg = msg.imageUrl ? sanitizeMediaSrc(msg.imageUrl, '') : '';
+                const cleanAudio = msg.audioUrl ? sanitizeMediaSrc(msg.audioUrl, '') : '';
                 const cleanShortThumb = msg.shortThumbUrl
                   ? sanitizeMediaSrc(msg.shortThumbUrl, '')
                   : '';
+                const prevMsg = idx > 0 ? activeMessages[idx - 1] : null;
+                const showDateChip =
+                  !prevMsg || formatDateKey(prevMsg.createdAt) !== formatDateKey(msg.createdAt);
+                const isStarred = starredSet.has(msg.id);
+                const msgReactions = Object.entries(reactionsMap[msg.id] || {});
+                const isHighlighted = highlightedMsgId === msg.id;
 
                 return (
-                  <div
-                    key={msg.id}
-                    className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
-                  >
+                  <React.Fragment key={msg.id}>
+                    {showDateChip && (
+                      <div className="flex justify-center py-1">
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#1a0a10]/85 border border-[#d89756]/30 text-[9.5px] font-semibold text-[#ebd7b7]">
+                          {formatDateLabel(msg.createdAt)}
+                        </span>
+                      </div>
+                    )}
+
                     <div
-                      className={`max-w-[82%] rounded-2xl px-2.5 py-2 shadow-md space-y-1.5 ${
-                        isMine
-                          ? 'rounded-br-sm bg-[linear-gradient(155deg,#5a1126,#380917)] border border-[#d89756]/55 text-[#fbf4e8]'
-                          : 'rounded-bl-sm bg-[linear-gradient(155deg,#0b4434,#062a20)] border border-[#d89756]/40 text-[#fbf4e8]'
-                      }`}
+                      ref={el => {
+                        messageNodeRefs.current[msg.id] = el;
+                      }}
+                      className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                     >
-                      {cleanImg && (
-                        <button
-                          type="button"
-                          onClick={() => setLightboxImage(cleanImg)}
-                          className="block rounded-xl overflow-hidden border border-[#d89756]/40 active:scale-[0.98] transition"
+                      <div className={`flex items-end gap-1 max-w-[85%] ${isMine ? 'flex-row-reverse' : 'flex-row'}`}>
+                        <div
+                          onClick={() => setActionMessage(msg)}
+                          className={`group relative rounded-2xl px-2.5 py-2 shadow-md space-y-1.5 cursor-pointer transition ${
+                            isHighlighted ? 'ring-2 ring-[#f4cf8e]' : ''
+                          } ${
+                            isMine
+                              ? 'rounded-br-sm bg-[linear-gradient(155deg,#5a1126,#380917)] border border-[#d89756]/55 text-[#fbf4e8]'
+                              : 'rounded-bl-sm bg-[linear-gradient(155deg,#0b4434,#062a20)] border border-[#d89756]/40 text-[#fbf4e8]'
+                          }`}
                         >
-                          <img
-                            src={cleanImg}
-                            alt="Shared in chat"
-                            className="max-h-56 w-full object-cover"
-                            loading="lazy"
-                          />
-                        </button>
-                      )}
-
-                      {linkedShortId && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenShort(linkedShortId)}
-                          className="w-full text-left rounded-xl p-1.5 bg-black/30 border border-[#d89756]/50 flex items-center gap-2 hover:border-[#eeb97a] transition"
-                        >
-                          <div className="relative w-11 h-14 rounded-lg overflow-hidden bg-[#1a0a10] border border-[#d89756]/40 shrink-0 flex items-center justify-center">
-                            {cleanShortThumb ? (
-                              <img
-                                src={cleanShortThumb}
-                                alt={msg.shortCaption || 'Short'}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <Film className="w-4 h-4 momi-gold" />
-                            )}
-                            <span className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                              <Play className="w-3.5 h-3.5 text-[#eeb97a] fill-[#eeb97a]" />
-                            </span>
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[9px] font-bold uppercase tracking-wider text-emerald-300">
-                              Shared Short
-                            </p>
-                            <p className="text-[11px] font-semibold text-[#fbf4e8] line-clamp-2">
-                              {msg.shortCaption || 'Tap to watch this Short'}
-                            </p>
-                          </div>
-                        </button>
-                      )}
-
-                      {msg.text && (
-                        <p className="text-[12px] leading-snug whitespace-pre-wrap break-words">
-                          {msg.text}
-                        </p>
-                      )}
-
-                      <div
-                        className={`flex items-center gap-1 text-[9px] font-mono-tabular ${
-                          isMine ? 'justify-end text-[#e7cda9]/80' : 'justify-start text-[#c7ddd4]/75'
-                        }`}
-                      >
-                        <span>{formatMessageTime(msg.createdAt)}</span>
-                        {isMine &&
-                          (msg.seenAt ? (
-                            <span
-                              title={`Seen ${formatMessageTime(msg.seenAt)}`}
-                              className="inline-flex items-center gap-0.5 text-emerald-300"
+                          {/* Quoted Reply Snippet */}
+                          {msg.replyToText && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                if (msg.replyToId) scrollToMessage(msg.replyToId);
+                              }}
+                              className="w-full text-left rounded-lg bg-black/30 border-l-2 border-[#eab97c] px-2 py-1 space-y-0.5 hover:bg-black/45 transition"
                             >
-                              <CheckCheck className="w-3 h-3 stroke-[2.5]" />
-                            </span>
-                          ) : (
-                            <span title="Sent" className="inline-flex items-center opacity-75">
-                              <Check className="w-3 h-3 stroke-[2.3]" />
+                              <p className="text-[9.5px] font-bold text-[#f4cf8e] truncate">
+                                {msg.replyToSender || 'Reply'}
+                              </p>
+                              <p className="text-[10px] text-[#e7d7be]/85 line-clamp-1">
+                                {msg.replyToText}
+                              </p>
+                            </button>
+                          )}
+
+                          {cleanImg && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                setLightboxImage(cleanImg);
+                              }}
+                              className="block rounded-xl overflow-hidden border border-[#d89756]/40 active:scale-[0.98] transition"
+                            >
+                              <img
+                                src={cleanImg}
+                                alt="Shared in chat"
+                                className="max-h-56 w-full object-cover"
+                                loading="lazy"
+                              />
+                            </button>
+                          )}
+
+                          {cleanAudio && (
+                            <div onClick={e => e.stopPropagation()}>
+                              <VoiceNoteBubble
+                                src={cleanAudio}
+                                initialDuration={msg.audioDuration}
+                                isMine={isMine}
+                              />
+                            </div>
+                          )}
+
+                          {linkedShortId && (
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onOpenShort(linkedShortId);
+                              }}
+                              className="w-full text-left rounded-xl p-1.5 bg-black/30 border border-[#d89756]/50 flex items-center gap-2 hover:border-[#eeb97a] transition"
+                            >
+                              <div className="relative w-11 h-14 rounded-lg overflow-hidden bg-[#1a0a10] border border-[#d89756]/40 shrink-0 flex items-center justify-center">
+                                {cleanShortThumb ? (
+                                  <img
+                                    src={cleanShortThumb}
+                                    alt={msg.shortCaption || 'Short'}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Film className="w-4 h-4 momi-gold" />
+                                )}
+                                <span className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                                  <Play className="w-3.5 h-3.5 text-[#eeb97a] fill-[#eeb97a]" />
+                                </span>
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[9px] font-bold uppercase tracking-wider text-emerald-300">
+                                  Shared Short
+                                </p>
+                                <p className="text-[11px] font-semibold text-[#fbf4e8] line-clamp-2">
+                                  {msg.shortCaption || 'Tap to watch this Short'}
+                                </p>
+                              </div>
+                            </button>
+                          )}
+
+                          {msg.text && (
+                            <p className="text-[12px] leading-snug whitespace-pre-wrap break-words">
+                              {msg.text}
+                            </p>
+                          )}
+
+                          <div
+                            className={`flex items-center gap-1 text-[9px] font-mono-tabular ${
+                              isMine
+                                ? 'justify-end text-[#e7cda9]/80'
+                                : 'justify-start text-[#c7ddd4]/75'
+                            }`}
+                          >
+                            {isStarred && (
+                              <Star className="w-2.5 h-2.5 fill-[#f4cf8e] text-[#f4cf8e]" />
+                            )}
+                            <span>{formatMessageTime(msg.createdAt)}</span>
+                            {isMine &&
+                              (msg.seenAt ? (
+                                <span
+                                  title={`Seen ${formatMessageTime(msg.seenAt)}`}
+                                  className="inline-flex items-center text-emerald-300"
+                                >
+                                  <CheckCheck className="w-3 h-3 stroke-[2.5]" />
+                                </span>
+                              ) : (
+                                <span title="Sent" className="inline-flex items-center opacity-75">
+                                  <Check className="w-3 h-3 stroke-[2.3]" />
+                                </span>
+                              ))}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setActionMessage(msg)}
+                          aria-label="Message actions"
+                          className="w-6 h-6 rounded-full bg-black/30 text-[#e7d7be]/70 hover:text-[#f4cf8e] flex items-center justify-center shrink-0 mb-1"
+                        >
+                          <MoreVertical className="w-3 h-3" />
+                        </button>
+                      </div>
+
+                      {/* Reactions Pill Strip */}
+                      {msgReactions.length > 0 && (
+                        <div
+                          className={`-mt-1.5 z-10 flex items-center gap-0.5 rounded-full bg-[#1a0a10]/95 border border-[#d89756]/55 px-1.5 py-0.5 shadow ${
+                            isMine ? 'mr-7' : 'ml-7'
+                          }`}
+                        >
+                          {Array.from(new Set(msgReactions.map(([, e]) => e))).map(emoji => (
+                            <span key={emoji} className="text-[11px] leading-none">
+                              {emoji}
                             </span>
                           ))}
-                      </div>
+                          {msgReactions.length > 1 && (
+                            <span className="text-[9px] font-mono-tabular text-[#f4cf8e] pl-0.5">
+                              {msgReactions.length}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
+                  </React.Fragment>
                 );
               })
             )}
@@ -835,10 +1595,37 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           </div>
         </div>
 
-        {/* Compact Embossed Composer */}
+        {/* Quoted Reply Bar */}
+        {replyingTo && (
+          <div className="shrink-0 bg-[#260711] border-t border-[#d89756]/35 px-3 py-1.5">
+            <div className="max-w-lg mx-auto flex items-center justify-between gap-2 rounded-lg bg-black/30 border-l-2 border-[#eab97c] px-2.5 py-1">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold text-[#f4cf8e] truncate">
+                  Replying to{' '}
+                  {replyingTo.senderId === currentUser.id
+                    ? 'yourself'
+                    : activePeer.name}
+                </p>
+                <p className="text-[10px] momi-muted truncate">
+                  {getMessagePreviewText(replyingTo)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplyingTo(null)}
+                aria-label="Cancel reply"
+                className="mc-btn-raised w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+              >
+                <X className="w-3 h-3 momi-gold" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Compact Embossed WhatsApp-Style Composer */}
         <form
           onSubmit={e => void handleSendText(e)}
-          className="shrink-0 bg-[linear-gradient(180deg,#062a20_0%,#041d16_100%)] border-t border-[#d89756]/40 px-2 py-2"
+          className="shrink-0 bg-[linear-gradient(180deg,#062a20_0%,#041d16_100%)] border-t border-[#d89756]/45 px-2 py-2"
         >
           <input
             ref={fileInputRef}
@@ -847,63 +1634,259 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
             onChange={e => void handlePickImage(e)}
             className="hidden"
           />
-          <div className="max-w-lg mx-auto flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isUploadingImage || isSending}
-              aria-label="Send photo"
-              className="mc-btn-raised min-w-[32px] h-[32px] rounded-full flex items-center justify-center shrink-0 disabled:opacity-50"
-            >
-              {isUploadingImage ? (
-                <Loader2 className="w-3.5 h-3.5 momi-gold animate-spin" />
+
+          {isRecording ? (
+            <div className="max-w-lg mx-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCancelVoiceRecord}
+                aria-label="Cancel voice note"
+                className="mc-btn-raised min-w-[34px] h-[34px] rounded-full flex items-center justify-center shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-rose-300" />
+              </button>
+              <div className="flex-1 h-[34px] rounded-full px-3 bg-[#360814]/90 border border-[#d89756]/55 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-200">
+                  <span className="w-2 h-2 rounded-full bg-rose-400 animate-pulse" />
+                  <span>Recording voice...</span>
+                </span>
+                <span className="font-mono-tabular text-[11px] font-bold text-[#f4cf8e]">
+                  {formatDurationClock(recordSeconds)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleFinishVoiceRecord}
+                aria-label="Send voice note"
+                className="mc-btn-copper min-h-[34px] px-3.5 rounded-full text-[11px] font-bold flex items-center gap-1 shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Send</span>
+              </button>
+            </div>
+          ) : (
+            <div className="max-w-lg mx-auto flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIsBeautyCamOpen(true)}
+                disabled={isUploadingImage || isUploadingVoice || isSending}
+                aria-label="Open Beauty Cam"
+                className="mc-btn-raised min-w-[32px] h-[32px] rounded-full flex items-center justify-center shrink-0 disabled:opacity-50"
+              >
+                <Camera className="w-3.5 h-3.5 momi-gold" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploadingImage || isUploadingVoice || isSending}
+                aria-label="Send photo"
+                className="mc-btn-raised min-w-[32px] h-[32px] rounded-full flex items-center justify-center shrink-0 disabled:opacity-50"
+              >
+                {isUploadingImage ? (
+                  <Loader2 className="w-3.5 h-3.5 momi-gold animate-spin" />
+                ) : (
+                  <ImagePlus className="w-3.5 h-3.5 momi-gold" />
+                )}
+              </button>
+
+              <input
+                type="text"
+                value={composerText}
+                onChange={e => {
+                  setComposerText(e.target.value);
+                  if (e.target.value.trim()) emitTyping(true);
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSendText();
+                  }
+                }}
+                placeholder="Write a message..."
+                className="flex-1 min-w-0 h-[34px] rounded-full px-3 text-xs momi-input border border-[#d89756]/45"
+              />
+
+              {hasDraft ? (
+                <button
+                  type="submit"
+                  disabled={isSending}
+                  aria-label="Send message"
+                  className="mc-btn-copper min-h-[32px] px-3 rounded-full text-[11px] font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"
+                >
+                  {isSending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3 h-3" />
+                  )}
+                  <span>Send</span>
+                </button>
               ) : (
-                <ImagePlus className="w-3.5 h-3.5 momi-gold" />
+                <button
+                  type="button"
+                  onClick={() => void handleStartVoiceRecord()}
+                  disabled={isUploadingVoice || isSending}
+                  aria-label="Record voice note"
+                  className="mc-btn-copper min-w-[34px] h-[34px] rounded-full flex items-center justify-center shrink-0 disabled:opacity-50"
+                >
+                  {isUploadingVoice ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Mic className="w-4 h-4" />
+                  )}
+                </button>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleOpenShortPicker()}
-              disabled={isSending}
-              aria-label="Attach Short link"
-              className="mc-btn-raised min-w-[32px] h-[32px] rounded-full flex items-center justify-center shrink-0 disabled:opacity-50"
-            >
-              <Film className="w-3.5 h-3.5 momi-gold" />
-            </button>
-
-            <input
-              type="text"
-              value={composerText}
-              onChange={e => {
-                setComposerText(e.target.value);
-                if (e.target.value.trim()) emitTyping(true);
-              }}
-              onKeyDown={e => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleSendText();
-                }
-              }}
-              placeholder="Write a message..."
-              className="flex-1 min-w-0 h-[34px] rounded-full px-3 text-xs momi-input border border-[#d89756]/45"
-            />
-
-            <button
-              type="submit"
-              disabled={!composerText.trim() || isSending}
-              aria-label="Send message"
-              className="mc-btn-copper min-h-[32px] px-3 rounded-full text-[11px] font-bold flex items-center gap-1 shrink-0 disabled:opacity-50"
-            >
-              {isSending ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Send className="w-3 h-3" />
-              )}
-              <span>Send</span>
-            </button>
-          </div>
+            </div>
+          )}
         </form>
+
+        {/* Message Actions & Quick Reaction Sheet */}
+        {actionMessage && (
+          <div
+            onClick={() => setActionMessage(null)}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+          >
+            <div
+              onClick={e => e.stopPropagation()}
+              className="w-full max-w-sm momi-modal rounded-2xl border border-[#d89756]/60 p-3 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-1 bg-black/30 rounded-full px-2 py-1 border border-[#d89756]/35">
+                {QUICK_REACTIONS.map(emoji => {
+                  const isMineEmoji = reactionsMap[actionMessage.id]?.[currentUser.id] === emoji;
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => handleReactMessage(actionMessage, emoji)}
+                      className={`w-9 h-9 rounded-full text-lg flex items-center justify-center transition active:scale-90 ${
+                        isMineEmoji ? 'bg-[#d89756]/30 ring-1 ring-[#eab97c]' : 'hover:bg-white/10'
+                      }`}
+                    >
+                      {emoji}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyingTo(actionMessage);
+                    setActionMessage(null);
+                  }}
+                  className="mc-btn-raised min-h-[34px] px-3 rounded-xl text-[11px] font-bold flex items-center gap-1.5"
+                >
+                  <Reply className="w-3.5 h-3.5 momi-gold" />
+                  <span>Reply</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForwardingMessage(actionMessage);
+                    setActionMessage(null);
+                  }}
+                  className="mc-btn-raised min-h-[34px] px-3 rounded-xl text-[11px] font-bold flex items-center gap-1.5"
+                >
+                  <Forward className="w-3.5 h-3.5 momi-gold" />
+                  <span>Forward</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleToggleStar(actionMessage)}
+                  className="mc-btn-raised min-h-[34px] px-3 rounded-xl text-[11px] font-bold flex items-center gap-1.5"
+                >
+                  <Star
+                    className={`w-3.5 h-3.5 momi-gold ${
+                      starredSet.has(actionMessage.id) ? 'fill-[#f4cf8e]' : ''
+                    }`}
+                  />
+                  <span>{starredSet.has(actionMessage.id) ? 'Unstar' : 'Star'}</span>
+                </button>
+
+                {actionMessage.text && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(actionMessage.text)}
+                    className="mc-btn-raised min-h-[34px] px-3 rounded-xl text-[11px] font-bold flex items-center gap-1.5"
+                  >
+                    <Copy className="w-3.5 h-3.5 momi-gold" />
+                    <span>Copy</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleDeleteForMe(actionMessage)}
+                  className="mc-btn-raised min-h-[34px] px-3 rounded-xl text-[11px] font-bold flex items-center gap-1.5 text-rose-200"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-rose-300" />
+                  <span>Delete for me</span>
+                </button>
+
+                {actionMessage.senderId === currentUser.id && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteForEveryone(actionMessage)}
+                    className="mc-btn-copper min-h-[34px] px-3 rounded-xl text-[11px] font-bold flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete for all</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Forward To Member Modal */}
+        {forwardingMessage && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+            <div className="w-full max-w-sm momi-modal rounded-2xl border border-[#d89756]/60 overflow-hidden max-h-[70dvh] flex flex-col">
+              <div className="px-3.5 py-2.5 bg-[linear-gradient(180deg,#470819,#280610)] border-b border-[#d89756]/35 flex items-center justify-between">
+                <span className="text-xs font-bold momi-gold flex items-center gap-1.5">
+                  <Forward className="w-3.5 h-3.5" />
+                  <span>Forward to...</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setForwardingMessage(null)}
+                  className="mc-btn-raised w-7 h-7 rounded-full flex items-center justify-center"
+                >
+                  <X className="w-3.5 h-3.5 momi-gold" />
+                </button>
+              </div>
+              <div className="p-2.5 overflow-y-auto space-y-1.5">
+                {members.length === 0 ? (
+                  <p className="text-center text-xs momi-muted py-6">No members found.</p>
+                ) : (
+                  members.map(member => (
+                    <button
+                      key={member.userId}
+                      type="button"
+                      onClick={() => void handleForwardToMember(member)}
+                      className="w-full text-left px-2.5 py-2 rounded-xl momi-card border border-[#d89756]/35 hover:border-[#eeb97a]/70 flex items-center gap-2.5"
+                    >
+                      <StudioAvatar
+                        src={member.avatar}
+                        name={member.name}
+                        className="w-9 h-9 rounded-full border border-[#d89756]/65"
+                        textClassName="text-xs"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold momi-text truncate">{member.name}</p>
+                        <p className="text-[10px] momi-muted truncate">@{member.username}</p>
+                      </div>
+                      <Send className="w-3.5 h-3.5 momi-gold shrink-0" />
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Share a Short Picker Modal */}
         {isShortPickerOpen && (
@@ -969,6 +1952,15 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           </div>
         )}
 
+        {/* Beauty Cam inside Chat */}
+        <BeautyCamModal
+          isOpen={isBeautyCamOpen}
+          onClose={() => setIsBeautyCamOpen(false)}
+          onUsePhoto={(file, label) => {
+            void handleSendBeautyPhoto(file, label);
+          }}
+        />
+
         {/* Image Lightbox */}
         {lightboxImage && (
           <div
@@ -991,9 +1983,8 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           </div>
         )}
 
-        {/* Compact Toast */}
         {toastMsg && (
-          <div className="fixed bottom-32 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-full bg-[#2a0712]/95 border border-[#d89756]/70 text-[11px] font-semibold text-[#f7e7c4] shadow-xl whitespace-nowrap">
+          <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-full bg-[#2a0712]/95 border border-[#d89756]/70 text-[11px] font-semibold text-[#f7e7c4] shadow-xl whitespace-nowrap">
             {toastMsg}
           </div>
         )}
@@ -1001,7 +1992,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     );
   }
 
-  // Inbox / Chat List + Follow List view
+  // Inbox / Chat List + Unread / Online / Follow List (WhatsApp style)
   const renderMemberRow = (member: MessengerMember) => {
     const isOnline = onlineUserIds.has(member.userId);
     return (
@@ -1049,32 +2040,67 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   };
 
   return (
-    <div className="min-h-[100dvh] momi-shell pb-24 flex flex-col">
+    <div
+      className={`min-h-[100dvh] momi-shell flex flex-col ${
+        isStandalone ? 'pb-6' : 'pb-24'
+      }`}
+    >
       {/* Compact Maroon + Copper Header */}
       <header className="sticky top-0 z-20 bg-[linear-gradient(180deg,#470819_0%,#2b0611_100%)] border-b border-[#d89756]/40 backdrop-blur-xl shadow-md">
         <div className="max-w-lg mx-auto px-3 py-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <MomiLogo size={26} />
+              {renderBrandMark(28)}
               <div className="min-w-0">
                 <h1 className="font-display text-sm font-bold momi-gold leading-tight truncate">
                   Momi Messenger
                 </h1>
                 <p className="text-[10px] text-emerald-300/90 leading-none flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-                  <span>{onlineMembersCount} online</span>
+                  <span>
+                    {onlineMembersCount} online
+                    {isStandalone ? ' · Standalone' : ''}
+                  </span>
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setListTab(prev => (prev === 'follow' ? 'chats' : 'follow'))}
-              className="mc-btn-copper min-h-[30px] px-3 rounded-full text-[10px] font-bold flex items-center gap-1 shrink-0"
-            >
-              <UserPlus className="w-3 h-3" />
-              <span>{listTab === 'follow' ? 'Chats' : 'New'}</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowStarredModal(true)}
+                aria-label="Starred messages"
+                className="mc-btn-raised w-7 h-7 rounded-full flex items-center justify-center relative"
+              >
+                <Star className="w-3.5 h-3.5 momi-gold" />
+              </button>
+              {renderInstallButton()}
+              <AppSwitcherButton
+                currentApp="messenger"
+                compact
+                onOpenCore={onOpenMainApp}
+              />
+              {isStandalone && onOpenMainApp && (
+                <button
+                  type="button"
+                  onClick={onOpenMainApp}
+                  aria-label="Open main MomiCore app"
+                  className="mc-btn-raised w-7 h-7 rounded-full flex items-center justify-center"
+                >
+                  <Home className="w-3.5 h-3.5 momi-gold" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  setCreateRoomType(listTab === 'channels' ? 'channel' : 'group')
+                }
+                className="mc-btn-copper min-h-[28px] px-2.5 rounded-full text-[10px] font-bold flex items-center gap-1"
+              >
+                <UserPlus className="w-3 h-3" />
+                <span>New</span>
+              </button>
+            </div>
           </div>
 
           {/* Search */}
@@ -1084,41 +2110,63 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
               type="search"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search Studios, Audience or messages..."
+              placeholder="Search chats, groups, channels..."
               className="w-full h-[32px] rounded-full pl-8 pr-3 text-xs momi-input border border-[#d89756]/40"
             />
           </div>
 
-          {/* Compact Embossed Tabs */}
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setListTab('chats')}
-              className={`min-h-[30px] rounded-full text-[11px] font-bold flex items-center justify-center gap-1.5 ${
-                listTab === 'chats' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
-              }`}
-            >
-              <MessageCircle className="w-3 h-3" />
-              <span>Chats</span>
-              {totalUnreadCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-mono-tabular leading-none">
-                  {totalUnreadCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setListTab('follow')}
-              className={`min-h-[30px] rounded-full text-[11px] font-bold flex items-center justify-center gap-1.5 ${
-                listTab === 'follow' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
-              }`}
-            >
-              <Users className="w-3 h-3" />
-              <span>Follow List</span>
-            </button>
+          {/* WhatsApp-style Filter Chips */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'unread', label: 'Unread', count: totalUnreadCount },
+                { id: 'online', label: 'Online', count: onlineMembersCount },
+                {
+                  id: 'groups',
+                  label: 'Groups',
+                  count: rooms.filter(r => r.type === 'group').length,
+                },
+                {
+                  id: 'channels',
+                  label: 'Channels',
+                  count: rooms.filter(r => r.type === 'channel').length,
+                },
+                { id: 'follow', label: 'Follow List' },
+              ] as Array<{ id: InboxFilterTab; label: string; count?: number }>
+            ).map(chip => {
+              const active = listTab === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setListTab(chip.id)}
+                  className={`min-h-[28px] px-3 rounded-full text-[10.5px] font-bold flex items-center gap-1 shrink-0 ${
+                    active ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+                  }`}
+                >
+                  {chip.id === 'groups' && <Users className="w-3 h-3" />}
+                  {chip.id === 'channels' && <Megaphone className="w-3 h-3" />}
+                  {chip.id === 'follow' && <UserPlus className="w-3 h-3" />}
+                  <span>{chip.label}</span>
+                  {chip.count !== undefined && chip.count > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-mono-tabular leading-none">
+                      {chip.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       </header>
+
+      {!isOnlineNet && (
+        <div className="bg-amber-950/90 border-b border-amber-500/40 px-3 py-1 text-[10px] font-semibold text-amber-200 flex items-center justify-center gap-1.5">
+          <WifiOff className="w-3 h-3" />
+          <span>Offline mode — showing synced chats.</span>
+        </div>
+      )}
 
       <main className="flex-1 max-w-lg w-full mx-auto px-3 py-3 space-y-2">
         {loadError && (
@@ -1134,18 +2182,46 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           </div>
         )}
 
-        {isLoading && members.length === 0 && messages.length === 0 ? (
+        {listTab === 'groups' || listTab === 'channels' ? (
+          <RoomsListView
+            mode={listTab === 'channels' ? 'channel' : 'group'}
+            currentUser={currentUser}
+            members={members}
+            rooms={rooms}
+            loading={roomsLoading}
+            error={roomsError}
+            searchQuery={searchQuery}
+            onRetry={() => void refreshRooms()}
+            onOpenRoom={room => setActiveRoom(room)}
+            onOpenCreate={t => setCreateRoomType(t)}
+            onJoinChannel={async room => {
+              try {
+                const updated = await joinBroadcastChannel(room.id);
+                setRooms(prev => prev.map(r => (r.id === updated.id ? updated : r)));
+                showToast(`Joined ${updated.name}`);
+              } catch (err: any) {
+                showToast(err?.message || 'Could not join channel.');
+              }
+            }}
+          />
+        ) : isLoading && members.length === 0 && messages.length === 0 ? (
           <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs momi-muted">
             <Loader2 className="w-5 h-5 animate-spin momi-gold" />
             <span>Loading conversations...</span>
           </div>
-        ) : listTab === 'chats' ? (
+        ) : listTab !== 'follow' ? (
           filteredThreads.length === 0 ? (
             <div className="momi-card rounded-2xl p-6 text-center space-y-2.5 border border-[#d89756]/40 mt-2">
               <div className="w-11 h-11 mx-auto rounded-2xl bg-[#063326] border border-[#d89756]/50 flex items-center justify-center">
                 <MessageCircle className="w-5 h-5 momi-gold" />
               </div>
-              <p className="text-xs font-bold momi-text">No chats yet</p>
+              <p className="text-xs font-bold momi-text">
+                {listTab === 'unread'
+                  ? 'No unread messages'
+                  : listTab === 'online'
+                  ? 'No active chats online right now'
+                  : 'No chats yet'}
+              </p>
               <p className="text-[11px] momi-muted">
                 Open your Follow List to start a 1-to-1 chat with any Studio or Audience
                 member.
@@ -1190,11 +2266,13 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1 min-w-0">
                         <p className="text-xs font-bold momi-text truncate">{peer.name}</p>
-                        {peer.isVerified && (
-                          <VerifiedBadge isVerified={true} mode="icon" />
-                        )}
+                        {peer.isVerified && <VerifiedBadge isVerified={true} mode="icon" />}
                       </div>
-                      <span className="text-[9px] font-mono-tabular momi-muted shrink-0">
+                      <span
+                        className={`text-[9px] font-mono-tabular shrink-0 ${
+                          unreadCount > 0 ? 'text-emerald-300 font-bold' : 'momi-muted'
+                        }`}
+                      >
                         {formatThreadTime(lastMessage.createdAt)}
                       </span>
                     </div>
@@ -1255,6 +2333,123 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           </div>
         )}
       </main>
+
+      {/* Starred Messages Modal */}
+      {showStarredModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+          <div className="w-full max-w-md momi-modal rounded-2xl border border-[#d89756]/60 overflow-hidden max-h-[75dvh] flex flex-col">
+            <div className="px-3.5 py-2.5 bg-[linear-gradient(180deg,#470819,#280610)] border-b border-[#d89756]/35 flex items-center justify-between">
+              <span className="text-xs font-bold momi-gold flex items-center gap-1.5">
+                <Star className="w-3.5 h-3.5 fill-[#f4cf8e]" />
+                <span>Starred Messages ({starredMessages.length})</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowStarredModal(false)}
+                className="mc-btn-raised w-7 h-7 rounded-full flex items-center justify-center"
+              >
+                <X className="w-3.5 h-3.5 momi-gold" />
+              </button>
+            </div>
+            <div className="p-2.5 overflow-y-auto space-y-2">
+              {starredMessages.length === 0 ? (
+                <p className="text-center text-xs momi-muted py-8">
+                  No starred messages yet. Tap any message in a chat to star it.
+                </p>
+              ) : (
+                starredMessages.map(msg => {
+                  const peerId = msg.senderId === currentUser.id ? msg.receiverId : msg.senderId;
+                  const peerName = membersById.get(peerId)?.name || msg.senderName || 'Member';
+                  return (
+                    <button
+                      key={msg.id}
+                      type="button"
+                      onClick={() => {
+                        setShowStarredModal(false);
+                        setActivePeerId(peerId);
+                        window.setTimeout(() => scrollToMessage(msg.id), 250);
+                      }}
+                      className="w-full text-left p-2.5 rounded-xl momi-card border border-[#d89756]/35 hover:border-[#eeb97a]/70 space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
+                        <span className="font-bold momi-gold truncate">
+                          {msg.senderId === currentUser.id ? `You → ${peerName}` : peerName}
+                        </span>
+                        <span className="font-mono-tabular momi-muted shrink-0">
+                          {formatThreadTime(msg.createdAt)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] momi-text line-clamp-2">
+                        {getMessagePreviewText(msg)}
+                      </p>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* iOS / Manual Standalone Install Guide */}
+      {showInstallGuide && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm momi-modal rounded-2xl p-5 space-y-3 border border-[#d89756]/60 text-left">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-sm font-bold momi-gold">
+                Install Momi Messenger
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowInstallGuide(false)}
+                aria-label="Close install guide"
+                className="mc-btn-raised w-7 h-7 rounded-full flex items-center justify-center"
+              >
+                <X className="w-3.5 h-3.5 momi-gold" />
+              </button>
+            </div>
+            <p className="text-xs momi-text leading-relaxed whitespace-pre-line">
+              {isIOS
+                ? '1. Tap the Share button in Safari.\n2. Scroll down and tap "Add to Home Screen".\n3. Open Momi Chat as its own standalone app!'
+                : isInAppBrowser
+                ? 'Open this /messenger/ link in Chrome or Safari, then tap the browser menu → "Install app" / "Add to Home screen".'
+                : 'Open your browser menu (⋮) and tap "Install app" or "Add to Home screen" to install Momi Chat separately alongside MomiCore.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowInstallGuide(false)}
+              className="w-full mc-btn-copper min-h-[34px] rounded-full text-xs font-bold"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Create Group Chat / Broadcast Channel Modal */}
+      {createRoomType && (
+        <CreateRoomModal
+          initialType={createRoomType}
+          currentUser={currentUser}
+          members={members}
+          onClose={() => setCreateRoomType(null)}
+          onCreated={room => {
+            setCreateRoomType(null);
+            setRooms(prev => [room, ...prev.filter(r => r.id !== room.id)]);
+            setListTab(room.type === 'channel' ? 'channels' : 'groups');
+            setActiveRoom(room);
+            showToast(
+              room.type === 'channel' ? 'Broadcast channel created!' : 'Group chat created!'
+            );
+          }}
+        />
+      )}
+
+      {toastMsg && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-full bg-[#2a0712]/95 border border-[#d89756]/70 text-[11px] font-semibold text-[#f7e7c4] shadow-xl whitespace-nowrap">
+          {toastMsg}
+        </div>
+      )}
     </div>
   );
 };

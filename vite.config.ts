@@ -69,6 +69,8 @@ export default defineConfig(({ mode }) => {
             '**/sw.js',
             '**/lite/sw.js',
             '**/lite.html',
+            '**/messenger/sw.js',
+            '**/messenger.html',
             '**/workbox-*.js',
             '**/media/**',
           ],
@@ -84,6 +86,11 @@ export default defineConfig(({ mode }) => {
             /^\/lite-pwa-/,
             /^\/lite-apple-touch-icon/,
             /^\/lite-favicon/,
+            /^\/messenger(?:\/|$)/,
+            /^\/messenger-manifest\.webmanifest$/,
+            /^\/messenger-pwa-/,
+            /^\/messenger-apple-touch-icon/,
+            /^\/messenger-favicon/,
             /\/version\.json/,
           ],
           runtimeCaching: [
@@ -253,6 +260,14 @@ export default defineConfig(({ mode }) => {
                 .replace(/<script[^>]+src="\/registerSW\.js"[^>]*><\/script>\s*/gi, '');
               fs.writeFileSync(distLiteHtmlPath, cleanedLite, 'utf-8');
             }
+            const distMessengerHtmlPath = path.resolve(distDir, 'messenger.html');
+            if (fs.existsSync(distMessengerHtmlPath)) {
+              const rawMessenger = fs.readFileSync(distMessengerHtmlPath, 'utf-8');
+              const cleanedMessenger = rawMessenger
+                .replace(/<link[^>]+href="\/manifest\.webmanifest"[^>]*>\s*/gi, '')
+                .replace(/<script[^>]+src="\/registerSW\.js"[^>]*><\/script>\s*/gi, '');
+              fs.writeFileSync(distMessengerHtmlPath, cleanedMessenger, 'utf-8');
+            }
             fs.writeFileSync(
               path.resolve(distDir, 'version.json'),
               JSON.stringify(
@@ -275,6 +290,7 @@ export default defineConfig(({ mode }) => {
         input: {
           main: path.resolve(rootDir, 'index.html'),
           lite: path.resolve(rootDir, 'lite.html'),
+          messenger: path.resolve(rootDir, 'messenger.html'),
         },
         output: {
           manualChunks(id) {

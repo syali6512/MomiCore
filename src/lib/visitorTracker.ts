@@ -190,6 +190,10 @@ class RealtimeVisitorClient {
             window.dispatchEvent(new CustomEvent('momicore-landing-data-updated'));
           } else if (msg?.type === 'analytics:update' && typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('momicore-analytics-updated'));
+          } else if (msg?.type === 'messenger:rooms:update' && typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('momi-messenger-rooms-update', { detail: msg.roomId || null })
+            );
           }
         } catch {
           // Ignore invalid socket frames

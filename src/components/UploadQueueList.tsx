@@ -38,6 +38,8 @@ export interface UploadQueueItem {
   customThumbPreviewUrl: string;
   caption: string;
   filterBadge?: string;
+  filterId?: string;
+  filterIntensity?: number;
   status: QueueItemStatus;
   progress: number;
   bytesUploaded?: number;

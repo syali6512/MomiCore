@@ -5,7 +5,6 @@ import crypto from 'node:crypto';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import { GoogleGenAI } from '@google/genai';
 import 'dotenv/config';
 
 interface DayVisitorRecord {
@@ -312,7 +311,7 @@ async function startServer(): Promise<void> {
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
     res.setHeader('X-XSS-Protection', '0');
     next();
   });
@@ -402,6 +401,18 @@ async function startServer(): Promise<void> {
 
   const broadcastAnalyticsUpdate = (): void => {
     const message = JSON.stringify({ type: 'analytics:update' });
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(message);
+      }
+    }
+  };
+
+  const broadcastMessengerRoomsUpdate = (roomId?: string): void => {
+    const message = JSON.stringify({
+      type: 'messenger:rooms:update',
+      roomId: roomId || null,
+    });
     for (const client of wss.clients) {
       if (client.readyState === WebSocket.OPEN) {
         client.send(message);
@@ -2582,6 +2593,428 @@ async function startServer(): Promise<void> {
     res.json({ profile, shorts, longVideos });
   });
 
+  // ---------------- MESSENGER GROUP CHATS & CREATOR BROADCAST CHANNELS ----------------
+  interface MessengerRoomMessageRecord {
+    id: string;
+    roomId: string;
+    senderId: string;
+    senderName: string;
+    senderUsername: string;
+    senderAvatar: string;
+    text: string;
+    imageUrl?: string;
+    audioUrl?: string;
+    audioDuration?: number;
+    shortId?: string;
+    shortUrl?: string;
+    shortCaption?: string;
+    shortThumbUrl?: string;
+    reactions: Record<string, string>; // userId -> emoji
+    createdAt: string;
+  }
+
+  interface MessengerRoomRecord {
+    id: string;
+    type: 'group' | 'channel';
+    name: string;
+    description: string;
+    avatar: string;
+    creatorId: string;
+    creatorName: string;
+    creatorUsername: string;
+    memberIds: string[];
+    adminIds: string[];
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  interface MessengerRoomsStore {
+    rooms: MessengerRoomRecord[];
+    messages: MessengerRoomMessageRecord[];
+  }
+
+  const MESSENGER_ROOMS_STORE_PATH = path.join(DATA_DIR, 'messenger_rooms.json');
+  const ALLOWED_ROOM_EMOJIS = new Set(['❤️', '👍', '😂', '😮', '🙏', '🔥']);
+
+  function readMessengerRoomsStore(): MessengerRoomsStore {
+    try {
+      if (fs.existsSync(MESSENGER_ROOMS_STORE_PATH)) {
+        const raw = fs.readFileSync(MESSENGER_ROOMS_STORE_PATH, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<MessengerRoomsStore>;
+        return {
+          rooms: Array.isArray(parsed.rooms) ? parsed.rooms : [],
+          messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+        };
+      }
+    } catch {
+      // Return empty store if unreadable
+    }
+    return { rooms: [], messages: [] };
+  }
+
+  function writeMessengerRoomsStore(store: MessengerRoomsStore): void {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpPath = `${MESSENGER_ROOMS_STORE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), { mode: 0o600 });
+    fs.renameSync(tmpPath, MESSENGER_ROOMS_STORE_PATH);
+  }
+
+  function sanitizeRoomId(raw: unknown): string {
+    return String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  }
+
+  function summarizeRoomForUser(
+    room: MessengerRoomRecord,
+    userId: string,
+    allMessages: MessengerRoomMessageRecord[]
+  ) {
+    const roomMsgs = allMessages.filter(m => m.roomId === room.id);
+    const lastMessage = roomMsgs.length > 0 ? roomMsgs[roomMsgs.length - 1] : null;
+    return {
+      ...room,
+      memberCount: room.memberIds.length,
+      messageCount: roomMsgs.length,
+      isMember: room.memberIds.includes(userId),
+      isAdmin: room.creatorId === userId || room.adminIds.includes(userId),
+      lastMessage,
+    };
+  }
+
+  app.get('/api/messenger/rooms', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const store = readMessengerRoomsStore();
+    const visible = store.rooms
+      .filter(
+        r =>
+          r.type === 'channel' ||
+          r.creatorId === authUser.id ||
+          r.memberIds.includes(authUser.id)
+      )
+      .map(r => summarizeRoomForUser(r, authUser.id, store.messages))
+      .sort((a, b) => {
+        const tA = new Date(a.lastMessage?.createdAt || a.updatedAt || a.createdAt).getTime();
+        const tB = new Date(b.lastMessage?.createdAt || b.updatedAt || b.createdAt).getTime();
+        return tB - tA;
+      });
+    res.json({ rooms: visible });
+  });
+
+  app.post('/api/messenger/rooms', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const type: 'group' | 'channel' = req.body?.type === 'channel' ? 'channel' : 'group';
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 60) : '';
+    const description =
+      typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 220) : '';
+    const avatar = sanitizeSafeMediaUrl(req.body?.avatar, '');
+    const creatorName =
+      typeof req.body?.creatorName === 'string' && req.body.creatorName.trim()
+        ? req.body.creatorName.trim().slice(0, 60)
+        : authUser.email?.split('@')[0] || 'Creator';
+    const creatorUsername =
+      typeof req.body?.creatorUsername === 'string' && req.body.creatorUsername.trim()
+        ? req.body.creatorUsername.trim().replace(/^@+/, '').slice(0, 40)
+        : 'creator';
+
+    if (name.length < 2) {
+      res.status(400).json({ error: 'Please enter a name (at least 2 characters).' });
+      return;
+    }
+
+    const rawMembers = Array.isArray(req.body?.memberIds) ? req.body.memberIds : [];
+    const memberSet = new Set<string>([authUser.id]);
+    for (const mid of rawMembers) {
+      const clean = String(mid || '').trim().slice(0, 80);
+      if (clean && /^[a-zA-Z0-9_-]+$/.test(clean)) {
+        memberSet.add(clean);
+      }
+      if (memberSet.size >= 100) break;
+    }
+
+    const nowIso = new Date().toISOString();
+    const room: MessengerRoomRecord = {
+      id: `${type === 'channel' ? 'ch' : 'grp'}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      type,
+      name,
+      description,
+      avatar,
+      creatorId: authUser.id,
+      creatorName,
+      creatorUsername,
+      memberIds: Array.from(memberSet),
+      adminIds: [authUser.id],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const store = readMessengerRoomsStore();
+    store.rooms.push(room);
+    writeMessengerRoomsStore(store);
+    broadcastMessengerRoomsUpdate(room.id);
+
+    res.status(201).json({
+      room: summarizeRoomForUser(room, authUser.id, store.messages),
+    });
+  });
+
+  app.get('/api/messenger/rooms/:roomId/messages', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const roomId = sanitizeRoomId(req.params.roomId);
+    const store = readMessengerRoomsStore();
+    const room = store.rooms.find(r => r.id === roomId);
+    if (!room) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    if (room.type === 'group' && !room.memberIds.includes(authUser.id) && room.creatorId !== authUser.id) {
+      res.status(403).json({ error: 'You are not a member of this group chat.' });
+      return;
+    }
+    const messages = store.messages.filter(m => m.roomId === roomId).slice(-250);
+    res.json({
+      room: summarizeRoomForUser(room, authUser.id, store.messages),
+      messages,
+    });
+  });
+
+  app.post('/api/messenger/rooms/:roomId/messages', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const roomId = sanitizeRoomId(req.params.roomId);
+    const store = readMessengerRoomsStore();
+    const room = store.rooms.find(r => r.id === roomId);
+    if (!room) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+
+    const isAdmin = room.creatorId === authUser.id || room.adminIds.includes(authUser.id);
+    if (room.type === 'channel' && !isAdmin) {
+      res.status(403).json({ error: 'Only the channel creator can broadcast messages here.' });
+      return;
+    }
+    if (room.type === 'group' && !room.memberIds.includes(authUser.id) && !isAdmin) {
+      res.status(403).json({ error: 'Join this group to send messages.' });
+      return;
+    }
+
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 2000) : '';
+    const imageUrl = sanitizeSafeMediaUrl(req.body?.imageUrl, '') || undefined;
+    const audioUrl = sanitizeSafeMediaUrl(req.body?.audioUrl, '') || undefined;
+    const audioDuration =
+      typeof req.body?.audioDuration === 'number' && Number.isFinite(req.body.audioDuration)
+        ? Math.max(0, Math.min(600, Math.round(req.body.audioDuration)))
+        : undefined;
+    const shortId =
+      typeof req.body?.shortId === 'string' ? req.body.shortId.trim().slice(0, 80) || undefined : undefined;
+    const shortUrl = sanitizeSafeHttpUrl(req.body?.shortUrl) || undefined;
+    const shortCaption =
+      typeof req.body?.shortCaption === 'string'
+        ? req.body.shortCaption.trim().slice(0, 200) || undefined
+        : undefined;
+    const shortThumbUrl = sanitizeSafeMediaUrl(req.body?.shortThumbUrl, '') || undefined;
+
+    if (!text && !imageUrl && !audioUrl && !shortUrl && !shortId) {
+      res.status(400).json({ error: 'Type a message, attach a photo, record voice, or share a Short.' });
+      return;
+    }
+
+    const senderName =
+      typeof req.body?.senderName === 'string' && req.body.senderName.trim()
+        ? req.body.senderName.trim().slice(0, 60)
+        : authUser.email?.split('@')[0] || 'Member';
+    const senderUsername =
+      typeof req.body?.senderUsername === 'string' && req.body.senderUsername.trim()
+        ? req.body.senderUsername.trim().replace(/^@+/, '').slice(0, 40)
+        : 'member';
+    const senderAvatar = sanitizeSafeMediaUrl(req.body?.senderAvatar, '');
+
+    const msg: MessengerRoomMessageRecord = {
+      id: `rm_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      roomId,
+      senderId: authUser.id,
+      senderName,
+      senderUsername,
+      senderAvatar,
+      text,
+      imageUrl,
+      audioUrl,
+      audioDuration,
+      shortId,
+      shortUrl,
+      shortCaption,
+      shortThumbUrl,
+      reactions: {},
+      createdAt: new Date().toISOString(),
+    };
+
+    store.messages.push(msg);
+    if (store.messages.length > 5000) {
+      store.messages = store.messages.slice(-5000);
+    }
+    room.updatedAt = msg.createdAt;
+    writeMessengerRoomsStore(store);
+    broadcastMessengerRoomsUpdate(roomId);
+
+    res.status(201).json({ message: msg });
+  });
+
+  app.post('/api/messenger/rooms/:roomId/messages/:msgId/react', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const roomId = sanitizeRoomId(req.params.roomId);
+    const msgId = sanitizeRoomId(req.params.msgId);
+    const emoji = typeof req.body?.emoji === 'string' ? req.body.emoji.trim() : '';
+
+    if (emoji && !ALLOWED_ROOM_EMOJIS.has(emoji)) {
+      res.status(400).json({ error: 'Unsupported reaction emoji.' });
+      return;
+    }
+
+    const store = readMessengerRoomsStore();
+    const room = store.rooms.find(r => r.id === roomId);
+    if (!room) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    if (room.type === 'group' && !room.memberIds.includes(authUser.id) && room.creatorId !== authUser.id) {
+      res.status(403).json({ error: 'You are not a member of this group.' });
+      return;
+    }
+
+    const msg = store.messages.find(m => m.id === msgId && m.roomId === roomId);
+    if (!msg) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+
+    if (!msg.reactions || typeof msg.reactions !== 'object') msg.reactions = {};
+    if (!emoji || msg.reactions[authUser.id] === emoji) {
+      delete msg.reactions[authUser.id];
+    } else {
+      msg.reactions[authUser.id] = emoji;
+    }
+
+    writeMessengerRoomsStore(store);
+    broadcastMessengerRoomsUpdate(roomId);
+    res.json({ reactions: msg.reactions });
+  });
+
+  app.delete('/api/messenger/rooms/:roomId/messages/:msgId', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const roomId = sanitizeRoomId(req.params.roomId);
+    const msgId = sanitizeRoomId(req.params.msgId);
+    const store = readMessengerRoomsStore();
+    const room = store.rooms.find(r => r.id === roomId);
+    if (!room) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    const idx = store.messages.findIndex(m => m.id === msgId && m.roomId === roomId);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Message not found.' });
+      return;
+    }
+    const msg = store.messages[idx];
+    const isAdmin = room.creatorId === authUser.id || room.adminIds.includes(authUser.id);
+    if (msg.senderId !== authUser.id && !isAdmin) {
+      res.status(403).json({ error: 'You can only delete your own messages.' });
+      return;
+    }
+    store.messages.splice(idx, 1);
+    writeMessengerRoomsStore(store);
+    broadcastMessengerRoomsUpdate(roomId);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/messenger/rooms/:roomId/join', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const roomId = sanitizeRoomId(req.params.roomId);
+    const store = readMessengerRoomsStore();
+    const room = store.rooms.find(r => r.id === roomId);
+    if (!room) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    if (room.type === 'group' && !room.memberIds.includes(authUser.id)) {
+      res.status(403).json({ error: 'Groups are invite-only. Ask a group admin to add you.' });
+      return;
+    }
+    if (!room.memberIds.includes(authUser.id)) {
+      room.memberIds.push(authUser.id);
+      room.updatedAt = new Date().toISOString();
+      writeMessengerRoomsStore(store);
+      broadcastMessengerRoomsUpdate(roomId);
+    }
+    res.json({ room: summarizeRoomForUser(room, authUser.id, store.messages) });
+  });
+
+  app.post('/api/messenger/rooms/:roomId/leave', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const roomId = sanitizeRoomId(req.params.roomId);
+    const store = readMessengerRoomsStore();
+    const room = store.rooms.find(r => r.id === roomId);
+    if (!room) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    if (room.creatorId === authUser.id) {
+      res.status(400).json({ error: 'Creators must delete the room instead of leaving it.' });
+      return;
+    }
+    room.memberIds = room.memberIds.filter(id => id !== authUser.id);
+    room.adminIds = room.adminIds.filter(id => id !== authUser.id);
+    room.updatedAt = new Date().toISOString();
+    writeMessengerRoomsStore(store);
+    broadcastMessengerRoomsUpdate(roomId);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/messenger/rooms/:roomId/members', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const roomId = sanitizeRoomId(req.params.roomId);
+    const store = readMessengerRoomsStore();
+    const room = store.rooms.find(r => r.id === roomId);
+    if (!room) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    const isAdmin = room.creatorId === authUser.id || room.adminIds.includes(authUser.id);
+    if (!isAdmin) {
+      res.status(403).json({ error: 'Only group admins can add members.' });
+      return;
+    }
+    const rawIds = Array.isArray(req.body?.memberIds) ? req.body.memberIds : [];
+    const set = new Set(room.memberIds);
+    for (const id of rawIds) {
+      const clean = String(id || '').trim().slice(0, 80);
+      if (clean && /^[a-zA-Z0-9_-]+$/.test(clean)) set.add(clean);
+      if (set.size >= 100) break;
+    }
+    room.memberIds = Array.from(set);
+    room.updatedAt = new Date().toISOString();
+    writeMessengerRoomsStore(store);
+    broadcastMessengerRoomsUpdate(roomId);
+    res.json({ room: summarizeRoomForUser(room, authUser.id, store.messages) });
+  });
+
+  app.delete('/api/messenger/rooms/:roomId', requireAuthenticatedUser, (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const roomId = sanitizeRoomId(req.params.roomId);
+    const store = readMessengerRoomsStore();
+    const idx = store.rooms.findIndex(r => r.id === roomId);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    if (store.rooms[idx].creatorId !== authUser.id) {
+      res.status(403).json({ error: 'Only the creator can delete this room.' });
+      return;
+    }
+    store.rooms.splice(idx, 1);
+    store.messages = store.messages.filter(m => m.roomId !== roomId);
+    writeMessengerRoomsStore(store);
+    broadcastMessengerRoomsUpdate(roomId);
+    res.json({ ok: true });
+  });
+
   // Binary Media Upload for Authenticated Users (supports large mobile phone videos without base64 bloat)
   app.post(
     '/api/shorts/upload-media',
@@ -3924,161 +4357,16 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // ---------------- OWNER-ONLY TEXT-TO-VIDEO (GEMINI OMNI FLASH) ----------------
-  const textToVideoLimiter = createRateLimiter(60_000, 6);
-  let mediaBetaClient: GoogleGenAI | null = null;
-  let mediaBetaKeyUsed = '';
-
-  const getMediaBetaClient = (apiKey: string): GoogleGenAI => {
-    if (!mediaBetaClient || mediaBetaKeyUsed !== apiKey) {
-      mediaBetaKeyUsed = apiKey;
-      mediaBetaClient = new GoogleGenAI({
-        apiKey,
-        apiVersion: 'v1beta',
-        httpOptions: {
-          timeout: 300_000,
-          headers: { 'User-Agent': 'aistudio-build' },
-        },
-      });
-    }
-    return mediaBetaClient;
-  };
-
-  app.post(
-    '/api/ai/text-to-video',
-    requireOwner,
-    textToVideoLimiter,
-    async (req: Request, res: Response) => {
-      const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-      if (!apiKey) {
-        res.status(503).json({
-          error:
-            'GEMINI_API_KEY is not configured on the server. Please add it in Settings > Secrets and restart.',
-        });
-        return;
-      }
-
-      const prompt =
-        typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 1000) : '';
-      if (prompt.length < 3) {
-        res.status(400).json({ error: 'Please describe the video you want to generate.' });
-        return;
-      }
-
-      const aspectRatio: '9:16' | '16:9' =
-        req.body?.aspectRatio === '16:9' ? '16:9' : '9:16';
-      const rawDuration = Number(req.body?.durationSeconds);
-      const durationSeconds = Number.isFinite(rawDuration)
-        ? Math.min(15, Math.max(3, Math.round(rawDuration)))
-        : 8;
-      const allowedResolutions = new Set(['360p', '720p', '1080p']);
-      const requestedRes =
-        typeof req.body?.resolution === 'string' ? req.body.resolution.trim().toLowerCase() : '720p';
-      const resolution = (
-        allowedResolutions.has(requestedRes) ? requestedRes : '720p'
-      ) as '360p' | '720p' | '1080p';
-
-      try {
-        const mediaBetaAi = getMediaBetaClient(apiKey);
-        const interaction = await mediaBetaAi.interactions.create(
-          {
-            model: 'gemini-omni-1.2-flash',
-            input: prompt,
-            background: false,
-            store: false,
-            stream: false,
-            response_format: {
-              type: 'video',
-              aspect_ratio: aspectRatio,
-              duration: `${durationSeconds}s`,
-              resolution,
-            },
-          },
-          { timeout: 300_000 }
-        );
-
-        const videoPart = interaction.output_video;
-        let videoBuffer: Buffer;
-        let mimeType = videoPart?.mime_type || 'video/mp4';
-
-        if (videoPart?.data) {
-          videoBuffer = Buffer.from(videoPart.data, 'base64');
-        } else if (videoPart?.uri) {
-          const parsedUri = new URL(videoPart.uri);
-          if (
-            parsedUri.protocol !== 'https:' ||
-            parsedUri.hostname !== 'generativelanguage.googleapis.com'
-          ) {
-            res.status(502).json({
-              error: `Unexpected video output host: ${parsedUri.origin}`,
-            });
-            return;
-          }
-          const upstream = await fetch(parsedUri, {
-            headers: { 'x-goog-api-key': apiKey },
-          });
-          if (!upstream.ok) {
-            res.status(502).json({
-              error: `Video download failed from generator (HTTP ${upstream.status}).`,
-            });
-            return;
-          }
-          const ct = upstream.headers.get('content-type');
-          if (ct && ct.startsWith('video/')) {
-            mimeType = ct.split(';')[0].trim();
-          }
-          videoBuffer = Buffer.from(await upstream.arrayBuffer());
-        } else {
-          res.status(502).json({
-            error: `No video output returned (status: ${interaction.status ?? 'unknown'}).`,
-          });
-          return;
-        }
-
-        res.setHeader('Content-Type', mimeType);
-        res.setHeader('Content-Length', String(videoBuffer.length));
-        res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('X-Video-Duration', String(durationSeconds));
-        res.setHeader('X-Video-Aspect', aspectRatio);
-        res.status(200).send(videoBuffer);
-      } catch (err: any) {
-        const statusCode = Number(err?.status || err?.statusCode || 0);
-        const rawMsg = String(err?.message || 'Video generation failed.');
-        if (
-          statusCode === 403 ||
-          /PERMISSION_DENIED|API_KEY_INVALID|invalid api key/i.test(rawMsg)
-        ) {
-          res.status(403).json({
-            error:
-              'Your API key was rejected or lacks permission for video generation. Please verify GEMINI_API_KEY in Settings > Secrets.',
-          });
-          return;
-        }
-        if (statusCode === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(rawMsg)) {
-          res.status(429).json({
-            error:
-              'Video generation quota exceeded for this API key. Check billing/quota or select a billing-enabled key in Settings > Secrets.',
-          });
-          return;
-        }
-        if (statusCode === 404 || /NOT_FOUND/i.test(rawMsg)) {
-          res.status(404).json({
-            error:
-              'The gemini-omni-1.2-flash model was not found for this API key. Make sure your key has access to Gemini video generation.',
-          });
-          return;
-        }
-        res.status(statusCode >= 400 && statusCode < 600 ? statusCode : 500).json({
-          error: rawMsg.slice(0, 320),
-        });
-      }
-    }
-  );
-
   const isProd = process.env.NODE_ENV === 'production';
   const isLiteHtmlRequest = (reqPath: string): boolean => {
     if (reqPath === '/lite' || reqPath === '/lite/') return true;
     if (!reqPath.startsWith('/lite/')) return false;
+    const lastSeg = path.basename(reqPath);
+    return !lastSeg.includes('.');
+  };
+  const isMessengerHtmlRequest = (reqPath: string): boolean => {
+    if (reqPath === '/messenger' || reqPath === '/messenger/') return true;
+    if (!reqPath.startsWith('/messenger/')) return false;
     const lastSeg = path.basename(reqPath);
     return !lastSeg.includes('.');
   };
@@ -4107,10 +4395,25 @@ async function startServer(): Promise<void> {
       }
     });
 
+    app.get(/^\/messenger(?:\/.*)?$/, async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        if (!isMessengerHtmlRequest(req.path || '')) {
+          next();
+          return;
+        }
+        const rawHtml = fs.readFileSync(path.resolve(process.cwd(), 'messenger.html'), 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     const distLiteHtml = path.join(distDir, 'lite.html');
+    const distMessengerHtml = path.join(distDir, 'messenger.html');
     const distIndexHtml = path.join(distDir, 'index.html');
 
     // Handle /lite and /lite/* HTML routes BEFORE express.static so dist/lite/ directory never triggers a redirect
@@ -4121,6 +4424,19 @@ async function startServer(): Promise<void> {
       }
       if (fs.existsSync(distLiteHtml)) {
         res.status(200).sendFile(distLiteHtml);
+        return;
+      }
+      res.status(200).sendFile(distIndexHtml);
+    });
+
+    // Handle /messenger and /messenger/* HTML routes BEFORE express.static so dist/messenger/ directory never triggers a redirect
+    app.get(/^\/messenger(?:\/.*)?$/, (req: Request, res: Response, next: NextFunction) => {
+      if (!isMessengerHtmlRequest(req.path || '')) {
+        next();
+        return;
+      }
+      if (fs.existsSync(distMessengerHtml)) {
+        res.status(200).sendFile(distMessengerHtml);
         return;
       }
       res.status(200).sendFile(distIndexHtml);

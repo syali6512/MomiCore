@@ -29,6 +29,7 @@ import { resolveCreatorIdentity } from '../utils/creatorIdentity';
 import { buildShareUrl, shareExactLink } from '../utils/shareLink';
 import { VerifiedBadge } from './VerifiedBadge';
 import { MomiLogo } from './MomiLogo';
+import { AppSwitcherButton } from './AppSwitcherButton';
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { VideoThumbnailPicker } from './VideoThumbnailPicker';
 import {
@@ -38,8 +39,21 @@ import {
   revokeQueueItemUrls,
 } from './UploadQueueList';
 import { ShortsRecorderModal } from './shorts/ShortsRecorderModal';
+import { BeautyCamModal } from './shorts/BeautyCamModal';
+import { UploadFilterPanel } from './shorts/UploadFilterPanel';
+import {
+  appendFilterToMediaUrl,
+  buildCssFilterString,
+  getFilterById,
+  getFilterOverlayProps,
+  parseFilterFromMediaUrl,
+} from './shorts/videoFilters';
+import { bakeFilterIntoImageFile } from './shorts/beautyCamEngine';
+import { publishStudioPhoto } from '../utils/publishStudioPhoto';
+import { splitCaptionWithHashtags } from '../utils/hashtags';
 import {
   ArrowLeft,
+  Bell,
   Bookmark,
   Heart,
   MessageCircle,
@@ -112,9 +126,12 @@ export interface ShortsLongVideoItem {
 interface ShortsViewProps {
   currentUser: User | null;
   initialShortId?: string | null;
+  unreadNotificationsCount?: number;
   onClearInitialShortId?: () => void;
   onRequireAuth: () => void;
   onBackToLanding: () => void;
+  onSearchTag?: (tag: string) => void;
+  onOpenNotifications?: () => void;
   onUpdateUser?: (user: User) => void;
   openUploadNonce?: number;
   openProfileNonce?: number;
@@ -186,9 +203,12 @@ async function uploadBinaryToShortsServer(
 export const ShortsView: React.FC<ShortsViewProps> = ({
   currentUser,
   initialShortId = null,
+  unreadNotificationsCount = 0,
   onClearInitialShortId,
   onRequireAuth,
   onBackToLanding,
+  onSearchTag,
+  onOpenNotifications,
   onUpdateUser,
   openUploadNonce = 0,
   openProfileNonce = 0,
@@ -246,10 +266,15 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const [commentDraft, setCommentDraft] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
+  const [feedMode, setFeedMode] = useState<'foryou' | 'following' | 'trending'>('foryou');
 
-  // Upload & Recorder state
+  // Upload, Recorder & Beauty Cam state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isRecorderOpen, setIsRecorderOpen] = useState(false);
+  const [isBeautyCamOpen, setIsBeautyCamOpen] = useState(false);
+  const [beautyTargetQueueId, setBeautyTargetQueueId] = useState<string | null>(null);
+  const [beautyInitialFile, setBeautyInitialFile] = useState<File | null>(null);
+  const [isComparingUploadFilter, setIsComparingUploadFilter] = useState(false);
   const [recordedFilterBadge, setRecordedFilterBadge] = useState('');
   const [pendingUploadAfterLogin, setPendingUploadAfterLogin] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -571,13 +596,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
       if (!vid) return;
       vid.muted = isMuted;
       const isManuallyPaused = Boolean(pausedIds[item.id]);
-      if (idx === activeIndex && !isManuallyPaused && !isUploadOpen && !isRecorderOpen && !activeProfile) {
+      if (idx === activeIndex && !isManuallyPaused && !isUploadOpen && !isRecorderOpen && !isBeautyCamOpen && !activeProfile) {
         vid.play().catch(() => {});
       } else {
         vid.pause();
       }
     });
-  }, [activeIndex, shorts, isMuted, pausedIds, isUploadOpen, isRecorderOpen, activeProfile]);
+  }, [activeIndex, shorts, isMuted, pausedIds, isUploadOpen, isRecorderOpen, isBeautyCamOpen, activeProfile]);
 
   const scrollToSlide = useCallback(
     (targetIndex: number) => {
@@ -593,7 +618,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   // Desktop ArrowUp/ArrowDown keyboard navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isUploadOpen || isRecorderOpen || activeProfile || isEditProfileOpen || playingLongVideo) return;
+      if (isUploadOpen || isRecorderOpen || isBeautyCamOpen || activeProfile || isEditProfileOpen || playingLongVideo) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'ArrowDown') {
@@ -606,7 +631,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, isUploadOpen, isRecorderOpen, activeProfile, isEditProfileOpen, playingLongVideo, scrollToSlide]);
+  }, [activeIndex, isUploadOpen, isRecorderOpen, isBeautyCamOpen, activeProfile, isEditProfileOpen, playingLongVideo, scrollToSlide]);
 
   useEffect(() => {
     return () => {
@@ -833,6 +858,67 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     setIsRecorderOpen(true);
   };
 
+  const handleOpenBeautyCam = (queueItem?: UploadQueueItem) => {
+    if (queueItem) {
+      setBeautyTargetQueueId(queueItem.id);
+      setBeautyInitialFile(queueItem.file);
+    } else {
+      setBeautyTargetQueueId(null);
+      setBeautyInitialFile(null);
+    }
+    setIsUploadOpen(false);
+    setIsBeautyCamOpen(true);
+  };
+
+  const handleUseBeautyPhoto = async (file: File, label: string) => {
+    setIsBeautyCamOpen(false);
+    setUploadError('');
+    setUploadDoneLabel(null);
+    setQueueSummaryLabel(null);
+    const targetId = beautyTargetQueueId;
+    setBeautyTargetQueueId(null);
+    setBeautyInitialFile(null);
+    setIsUploadOpen(true);
+
+    if (targetId) {
+      const existing = uploadQueueRef.current.find(i => i.id === targetId);
+      if (existing) revokeQueueItemUrls(existing);
+      const replacement = createQueueItem(file, label);
+      setUploadQueue(prev => prev.map(i => (i.id === targetId ? replacement : i)));
+      await inspectQueuedItemsSequentially([replacement]);
+      return;
+    }
+
+    const created = createQueueItem(file, label);
+    setUploadQueue(prev => [...prev, created]);
+    await inspectQueuedItemsSequentially([created]);
+  };
+
+  const handlePublishBeautyPhoto = async (file: File, label: string): Promise<boolean> => {
+    if (!currentUser) {
+      setIsBeautyCamOpen(false);
+      setBeautyTargetQueueId(null);
+      setBeautyInitialFile(null);
+      const created = createQueueItem(file, label);
+      setUploadQueue(prev => [...prev, created]);
+      void inspectQueuedItemsSequentially([created]);
+      setPendingUploadAfterLogin(true);
+      showToast('success', 'Sign in to publish your photo to Studio.');
+      onRequireAuth();
+      return false;
+    }
+
+    await publishStudioPhoto(file, currentUser, label);
+    await loadShortsFeed();
+    showToast('success', 'Published to Studio Posts!');
+    window.setTimeout(() => {
+      setIsBeautyCamOpen(false);
+      setBeautyTargetQueueId(null);
+      setBeautyInitialFile(null);
+    }, 750);
+    return true;
+  };
+
   const handleUseRecordedVideo = async (file: File, filterName: string) => {
     setIsRecorderOpen(false);
     setUploadError('');
@@ -1016,9 +1102,22 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                 updateQueueItem(current.id, patch);
               },
             });
-            publicUrl = resumable.publicUrl;
+            publicUrl = appendFilterToMediaUrl(
+              resumable.publicUrl,
+              current.filterId,
+              current.filterIntensity ?? 100
+            );
           } else {
-            const fileExt = current.file.name.split('.').pop() || 'jpg';
+            let imageToUpload = current.file;
+            if (current.filterId && current.filterId !== 'original') {
+              updateQueueItem(current.id, { progress: 20, statusNote: 'Applying color grade...' });
+              imageToUpload = await bakeFilterIntoImageFile(
+                current.file,
+                current.filterId,
+                current.filterIntensity ?? 100
+              );
+            }
+            const fileExt = imageToUpload.name.split('.').pop() || 'jpg';
             const fileName = `creator_${sessionUser.id}_${Date.now()}_${Math.random()
               .toString(36)
               .slice(2, 8)}.${fileExt}`;
@@ -1027,10 +1126,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             updateQueueItem(current.id, { progress: 40 });
             const { error: storageErr } = await supabase.storage
               .from('shorts')
-              .upload(filePath, current.file, {
+              .upload(filePath, imageToUpload, {
                 cacheControl: '3600',
                 upsert: true,
-                contentType: current.file.type || 'image/jpeg',
+                contentType: imageToUpload.type || 'image/jpeg',
               });
 
             if (storageErr) {
@@ -1593,22 +1692,50 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     setCommentList(prev => [...prev, saved]);
   };
 
-  const visibleShorts = searchFilter.trim()
-    ? shorts.filter(s => {
-        const q = searchFilter.trim().toLowerCase();
-        return (
+  const visibleShorts = (() => {
+    let base = shorts;
+    if (feedMode === 'following') {
+      base = base.filter(s => {
+        const cid = s.author?.userId || s.author?.id || '';
+        return cid && Boolean(followedCreators[cid]);
+      });
+    }
+    if (searchFilter.trim()) {
+      const q = searchFilter.trim().toLowerCase();
+      base = base.filter(
+        s =>
           s.caption.toLowerCase().includes(q) ||
           s.category.toLowerCase().includes(q) ||
           s.author?.name?.toLowerCase().includes(q) ||
           s.author?.username?.toLowerCase().includes(q)
-        );
-      })
-    : shorts;
+      );
+    }
+    if (feedMode === 'trending') {
+      const now = Date.now();
+      return [...base].sort((a, b) => {
+        const ageA = a.createdAt ? Math.max(1, (now - new Date(a.createdAt).getTime()) / 3_600_000) : 72;
+        const ageB = b.createdAt ? Math.max(1, (now - new Date(b.createdAt).getTime()) / 3_600_000) : 72;
+        const scoreA = (a.likesCount + 2) / Math.pow(ageA + 2, 0.35);
+        const scoreB = (b.likesCount + 2) / Math.pow(ageB + 2, 0.35);
+        return scoreB - scoreA;
+      });
+    }
+    return base;
+  })();
+
+  const handleHashtagTap = (tag: string) => {
+    if (onSearchTag) {
+      onSearchTag(tag);
+      return;
+    }
+    setSearchFilter(tag);
+    setIsSearchOpen(true);
+  };
 
   return (
     <div className="relative h-[calc(100dvh-4rem)] w-full bg-[#060408] text-white overflow-hidden select-none">
-      {/* Top Bar Matching Page 3 (MC Logo + Shorts | MomiCore + Search & Create Video) */}
-      <div className="fixed top-0 left-0 right-0 z-30 pointer-events-none px-3 sm:px-6 pt-3 pb-6 bg-gradient-to-b from-[#2f0613]/85 via-black/40 to-transparent">
+      {/* Top Bar Matching Page 3 (MC Logo + Shorts + Feed Tabs + Record/Search/Bell/Apps) */}
+      <div className="fixed top-0 left-0 right-0 z-30 pointer-events-none px-3 sm:px-6 pt-3 pb-6 bg-gradient-to-b from-[#2f0613]/90 via-black/45 to-transparent">
         <div className="max-w-[430px] mx-auto flex items-center justify-between gap-2">
           <div className="pointer-events-auto flex items-center gap-2 min-w-0">
             <button
@@ -1620,8 +1747,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               <MomiLogo size={30} />
               <div className="flex items-center gap-1.5 whitespace-nowrap">
                 <span className="font-display text-base font-bold text-[#f9eed4]">Shorts</span>
-                <span className="text-white/35">|</span>
-                <span className="text-xs font-medium text-[#d2c1ab]">MomiCore</span>
+                <span className="text-white/35 hidden sm:inline">|</span>
+                <span className="text-xs font-medium text-[#d2c1ab] hidden sm:inline">MomiCore</span>
               </div>
             </button>
           </div>
@@ -1634,7 +1761,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
               className="mc-btn-raised h-9 px-2.5 rounded-full flex items-center gap-1 text-[11px] font-bold text-[#f4cf8e]"
             >
               <Camera className="w-3.5 h-3.5 text-[#eab97c]" />
-              <span>Record</span>
+              <span className="hidden min-[380px]:inline">Record</span>
             </button>
 
             <button
@@ -1645,18 +1772,80 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             >
               <Search className="w-4 h-4 text-[#eeb97a]" />
             </button>
+
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                aria-label="Notifications"
+                className="mc-btn-raised w-9 h-9 rounded-full flex items-center justify-center relative"
+              >
+                <Bell className="w-4 h-4 text-[#eeb97a]" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-emerald-600 border border-[#eeb97a]/70 text-white text-[9px] font-mono-tabular font-bold flex items-center justify-center leading-none">
+                    {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <AppSwitcherButton
+              currentApp="core"
+              unreadNotificationsCount={unreadNotificationsCount}
+              onOpenNotifications={onOpenNotifications}
+            />
           </div>
         </div>
 
+        {/* Compact Feed Mode Switcher */}
+        <div className="pointer-events-auto max-w-[430px] mx-auto mt-2 flex items-center justify-center gap-1.5">
+          {(
+            [
+              { id: 'foryou', label: 'For You' },
+              { id: 'following', label: 'Following' },
+              { id: 'trending', label: 'Trending' },
+            ] as const
+          ).map(mode => {
+            const active = feedMode === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => {
+                  setFeedMode(mode.id);
+                  setActiveIndex(0);
+                }}
+                className={`min-h-[26px] px-3 rounded-full text-[10.5px] font-bold transition ${
+                  active
+                    ? 'mc-btn-copper shadow-md'
+                    : 'bg-black/45 border border-white/15 text-[#f4e4cb]/85 hover:bg-black/65'
+                }`}
+              >
+                {mode.label}
+              </button>
+            );
+          })}
+        </div>
+
         {isSearchOpen && (
-          <div className="pointer-events-auto max-w-[430px] mx-auto mt-2">
+          <div className="pointer-events-auto max-w-[430px] mx-auto mt-2 relative">
             <input
               type="search"
               value={searchFilter}
               onChange={e => setSearchFilter(e.target.value)}
-              placeholder="Filter vertical 9:16 Shorts..."
-              className="w-full min-h-[36px] rounded-full bg-black/75 border border-[#d89756]/55 px-4 text-xs text-white placeholder:text-[#d2c1ab]/75 focus:outline-none focus:border-[#eeb97a]"
+              placeholder="Filter #hashtags or 9:16 Shorts..."
+              className="w-full min-h-[36px] rounded-full bg-black/80 border border-[#d89756]/55 pl-4 pr-9 text-xs text-white placeholder:text-[#d2c1ab]/75 focus:outline-none focus:border-[#eeb97a]"
             />
+            {searchFilter && (
+              <button
+                type="button"
+                onClick={() => setSearchFilter('')}
+                aria-label="Clear filter"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-white/10 flex items-center justify-center text-[#eeb97a]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1794,7 +1983,15 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                   onClick={e => handleMediaTap(e, item)}
                   className="relative w-full max-w-[430px] h-full bg-black overflow-hidden md:border-x md:border-[#d89756]/30 cursor-pointer"
                 >
-                  {item.mediaType === 'video' ? (
+                  {item.mediaType === 'video' ? (() => {
+                    const appliedShortFilter = parseFilterFromMediaUrl(mediaSrc);
+                    const shortFilterOverlays = appliedShortFilter
+                      ? getFilterOverlayProps(
+                          appliedShortFilter.preset,
+                          appliedShortFilter.intensity
+                        )
+                      : {};
+                    return (
                     <>
                       <video
                         ref={el => {
@@ -1824,10 +2021,27 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                           setBufferingShortIds(prev => ({ ...prev, [item.id]: false }));
                           setErrorShortIds(prev => ({ ...prev, [item.id]: true }));
                         }}
+                        style={
+                          appliedShortFilter
+                            ? { filter: appliedShortFilter.cssFilter }
+                            : undefined
+                        }
                         className={`w-full h-full bg-black ${
                           landscapeShortIds[item.id] ? 'object-contain' : 'object-cover'
                         }`}
                       />
+                      {shortFilterOverlays.tintStyle && (
+                        <div
+                          className="pointer-events-none absolute inset-0"
+                          style={shortFilterOverlays.tintStyle}
+                        />
+                      )}
+                      {shortFilterOverlays.vignetteStyle && (
+                        <div
+                          className="pointer-events-none absolute inset-0"
+                          style={shortFilterOverlays.vignetteStyle}
+                        />
+                      )}
                       {bufferingShortIds[item.id] && !errorShortIds[item.id] && (
                         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
                           <Loader2 className="w-9 h-9 text-[#eeb97a] animate-spin" />
@@ -1879,7 +2093,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         </div>
                       )}
                     </>
-                  ) : (
+                    );
+                  })() : (
                     <img
                       src={mediaSrc || thumbSrc}
                       alt={item.caption}
@@ -1967,7 +2182,23 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
 
                       {item.caption && (
                         <p className="text-sm text-white/95 leading-snug line-clamp-2 drop-shadow">
-                          {item.caption}
+                          {splitCaptionWithHashtags(item.caption).map((part, idx) =>
+                            part.type === 'tag' ? (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  handleHashtagTap(part.value);
+                                }}
+                                className="text-[#f4cf8e] font-bold hover:underline inline p-0 m-0 bg-transparent border-0"
+                              >
+                                {part.value}
+                              </button>
+                            ) : (
+                              <React.Fragment key={idx}>{part.value}</React.Fragment>
+                            )
+                          )}
                         </p>
                       )}
 
@@ -2284,24 +2515,55 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                               <Loader2 className="w-8 h-8 animate-spin" />
                               <span className="text-xs font-semibold">Auto-detecting media...</span>
                             </div>
-                          ) : singleQueueItem.previewUrl && singleQueueItem.mediaType ? (
-                            singleQueueItem.mediaType === 'video' ? (
-                              <video
-                                ref={uploadVideoRef}
-                                src={singleQueueItem.previewUrl}
-                                muted
-                                playsInline
-                                controls
-                                className="w-full h-full object-contain bg-black"
-                              />
-                            ) : (
-                              <img
-                                src={singleQueueItem.previewUrl}
-                                alt="Preview"
-                                className="w-full h-full object-contain bg-black"
-                              />
-                            )
-                          ) : (
+                          ) : singleQueueItem.previewUrl && singleQueueItem.mediaType ? (() => {
+                            const previewFilterId = singleQueueItem.filterId || 'original';
+                            const previewIntensity = singleQueueItem.filterIntensity ?? 100;
+                            const previewPreset = getFilterById(previewFilterId);
+                            const previewCss = isComparingUploadFilter
+                              ? 'none'
+                              : buildCssFilterString(previewPreset, previewIntensity);
+                            const previewOverlays = isComparingUploadFilter
+                              ? {}
+                              : getFilterOverlayProps(previewPreset, previewIntensity);
+                            return (
+                              <>
+                                {singleQueueItem.mediaType === 'video' ? (
+                                  <video
+                                    ref={uploadVideoRef}
+                                    src={singleQueueItem.previewUrl}
+                                    muted
+                                    playsInline
+                                    controls
+                                    style={
+                                      previewCss !== 'none' ? { filter: previewCss } : undefined
+                                    }
+                                    className="w-full h-full object-contain bg-black"
+                                  />
+                                ) : (
+                                  <img
+                                    src={singleQueueItem.previewUrl}
+                                    alt="Preview"
+                                    style={
+                                      previewCss !== 'none' ? { filter: previewCss } : undefined
+                                    }
+                                    className="w-full h-full object-contain bg-black"
+                                  />
+                                )}
+                                {previewOverlays.tintStyle && (
+                                  <div
+                                    className="pointer-events-none absolute inset-0"
+                                    style={previewOverlays.tintStyle}
+                                  />
+                                )}
+                                {previewOverlays.vignetteStyle && (
+                                  <div
+                                    className="pointer-events-none absolute inset-0"
+                                    style={previewOverlays.vignetteStyle}
+                                  />
+                                )}
+                              </>
+                            );
+                          })() : (
                             <div className="p-4 text-center text-xs text-rose-200">
                               {singleQueueItem.error || 'Unable to preview file.'}
                             </div>
@@ -2312,12 +2574,43 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                           <div className="rounded-xl px-3.5 py-2 border border-emerald-400/40 bg-emerald-950/45 flex items-center justify-between text-xs font-semibold text-emerald-100">
                             <span className="flex items-center gap-1.5">
                               <Sparkles className="w-3.5 h-3.5 text-[#eab97c]" />
-                              <span>Live Filter Applied</span>
+                              <span>Enhancement Applied</span>
                             </span>
                             <span className="font-bold text-[#f4cf8e]">
                               {singleQueueItem.filterBadge}
                             </span>
                           </div>
+                        )}
+
+                        {singleQueueItem.mediaType && !queueRunning && (
+                          <UploadFilterPanel
+                            mediaType={singleQueueItem.mediaType}
+                            selectedFilterId={singleQueueItem.filterId || 'original'}
+                            intensity={singleQueueItem.filterIntensity ?? 100}
+                            isComparingOriginal={isComparingUploadFilter}
+                            onSelectFilter={nextFilterId => {
+                              const preset = getFilterById(nextFilterId);
+                              updateQueueItem(singleQueueItem.id, {
+                                filterId: nextFilterId,
+                                filterIntensity:
+                                  singleQueueItem.filterIntensity ?? 100,
+                                filterBadge:
+                                  nextFilterId !== 'original' ? preset.name : undefined,
+                              });
+                            }}
+                            onChangeIntensity={nextVal =>
+                              updateQueueItem(singleQueueItem.id, {
+                                filterIntensity: nextVal,
+                              })
+                            }
+                            onCompareStart={() => setIsComparingUploadFilter(true)}
+                            onCompareEnd={() => setIsComparingUploadFilter(false)}
+                            onOpenBeautyCam={
+                              singleQueueItem.mediaType === 'image'
+                                ? () => handleOpenBeautyCam(singleQueueItem)
+                                : undefined
+                            }
+                          />
                         )}
 
                         {singleAutoDest && (
@@ -2415,7 +2708,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                     )}
 
                     {!queueRunning && (
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-3 gap-1.5">
                         <label className="block cursor-pointer w-full">
                           <input
                             type="file"
@@ -2424,10 +2717,10 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                             onChange={handleFileChange}
                             className="hidden"
                           />
-                          <div className="w-full min-h-[46px] rounded-xl bg-black/45 hover:bg-black/60 border border-[#d99b52]/40 px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-[#f5ebd6] shadow transition">
-                            <UploadCloud className="w-4 h-4 text-[#d99b52] shrink-0" />
+                          <div className="w-full min-h-[42px] rounded-xl mc-btn-raised px-2 py-2 flex items-center justify-center gap-1 text-[11px] font-bold text-[#f5ebd6]">
+                            <UploadCloud className="w-3.5 h-3.5 text-[#d99b52] shrink-0" />
                             <span className="truncate">
-                              {totalQueueCount > 0 ? 'Add More' : 'Pick Files'}
+                              {totalQueueCount > 0 ? 'More' : 'Files'}
                             </span>
                           </div>
                         </label>
@@ -2435,10 +2728,23 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                         <button
                           type="button"
                           onClick={handleOpenRecorder}
-                          className="w-full min-h-[46px] rounded-xl bg-[#4b091a]/80 hover:bg-[#5e0d22] border border-[#eab97c]/55 px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-[#f4cf8e] shadow transition"
+                          className="w-full min-h-[42px] rounded-xl mc-btn-raised px-2 py-2 flex items-center justify-center gap-1 text-[11px] font-bold text-[#f4cf8e]"
                         >
-                          <Sparkles className="w-4 h-4 text-[#eab97c] shrink-0" />
+                          <Film className="w-3.5 h-3.5 text-[#eab97c] shrink-0" />
                           <span className="truncate">Record</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenBeautyCam(
+                              singleQueueItem?.mediaType === 'image' ? singleQueueItem : undefined
+                            )
+                          }
+                          className="w-full min-h-[42px] rounded-xl mc-btn-copper px-2 py-2 flex items-center justify-center gap-1 text-[11px] font-bold"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Beauty Cam</span>
                         </button>
                       </div>
                     )}
@@ -2861,6 +3167,21 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         onUseRecordedVideo={(file, filterName) => {
           void handleUseRecordedVideo(file, filterName);
         }}
+      />
+
+      {/* BEAUTY CAM FOR IMAGES (LIVE CAMERA & GALLERY PHOTO EDITOR) */}
+      <BeautyCamModal
+        isOpen={isBeautyCamOpen}
+        initialFile={beautyInitialFile}
+        onClose={() => {
+          setIsBeautyCamOpen(false);
+          setBeautyTargetQueueId(null);
+          setBeautyInitialFile(null);
+        }}
+        onUsePhoto={(file, label) => {
+          void handleUseBeautyPhoto(file, label);
+        }}
+        onPublishToStudio={handlePublishBeautyPhoto}
       />
     </div>
   );

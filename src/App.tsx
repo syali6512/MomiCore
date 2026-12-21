@@ -19,6 +19,7 @@ import { January13Page } from './components/January13Page';
 import { OwnerDashboardView } from './components/OwnerDashboardView';
 import { AdminSlidesPage } from './components/AdminSlidesPage';
 import { PrivateAnimeView } from './components/PrivateAnimeView';
+import { NotificationsView } from './components/NotificationsView';
 import { MusicView } from './components/music/MusicView';
 import { BottomMusicPlayer } from './components/music/BottomMusicPlayer';
 import type { AudiusTrack } from './services/audiusApi';
@@ -43,15 +44,13 @@ const MomiCoreLiteView = lazy(() =>
 const MomiMessengerView = lazy(() =>
   import('./components/MomiMessengerView').then(m => ({ default: m.MomiMessengerView }))
 );
-const TextToVideoModal = lazy(() =>
-  import('./components/TextToVideoModal').then(m => ({ default: m.TextToVideoModal }))
-);
 
 export type AppRoute =
   | '/'
   | '/explore'
   | '/shorts'
   | '/chat'
+  | '/messenger'
   | '/studio'
   | '/profile'
   | '/lite'
@@ -65,6 +64,7 @@ export type AppRoute =
   | '/january-13'
   | '/anime'
   | '/music'
+  | '/notifications'
   | '/admin'
   | '/admin/slides';
 
@@ -131,7 +131,7 @@ export default function App() {
   const [initialVibeId, setInitialVibeId] = useState<string | null>(null);
   const [chatPeerId, setChatPeerId] = useState<string | null>(null);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
-  const [isTextToVideoOpen, setIsTextToVideoOpen] = useState(false);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
   const [hasSupabaseAuthSession, setHasSupabaseAuthSession] = useState(false);
 
   // Persistent Audius Music Player state (stays alive across route changes)
@@ -159,8 +159,11 @@ export default function App() {
     : 'shorts';
   const isAnimeRoute = pathname === '/anime' || pathname.startsWith('/anime/');
   const isMusicRoute = pathname === '/music' || pathname.startsWith('/music/');
+  const isNotificationsRoute =
+    pathname === '/notifications' || pathname.startsWith('/notifications/');
   const isShortsRoute = pathname === '/shorts' || pathname.startsWith('/shorts/');
   const isChatRoute = pathname === '/chat' || pathname.startsWith('/chat/');
+  const isMessengerRoute = pathname === '/messenger' || pathname.startsWith('/messenger/');
   const isExploreRoute = pathname === '/explore' || pathname.startsWith('/explore/');
   const isStudioRoute = pathname === '/studio' || pathname.startsWith('/studio/');
   const isProfileRoute = pathname === '/profile' || pathname.startsWith('/profile/');
@@ -212,6 +215,12 @@ export default function App() {
       if (appleTitleEl) appleTitleEl.content = 'Momi Lite';
       if (appleIconEl) appleIconEl.href = '/lite-apple-touch-icon.png';
       if (iconEl) iconEl.href = '/lite-favicon.png';
+    } else if (isMessengerRoute) {
+      document.title = 'Momi Messenger — Fast 1-to-1 Chat';
+      if (manifestEl) manifestEl.href = '/messenger-manifest.webmanifest';
+      if (appleTitleEl) appleTitleEl.content = 'Momi Chat';
+      if (appleIconEl) appleIconEl.href = '/messenger-apple-touch-icon.png';
+      if (iconEl) iconEl.href = '/messenger-favicon.png';
     } else {
       document.title = 'MomiCore — Studios, Shorts & Original Media';
       if (manifestEl) manifestEl.href = '/manifest.webmanifest';
@@ -219,7 +228,7 @@ export default function App() {
       if (appleIconEl) appleIconEl.href = '/apple-touch-icon.png';
       if (iconEl) iconEl.href = '/favicon.ico';
     }
-  }, [isLiteRoute]);
+  }, [isLiteRoute, isMessengerRoute]);
 
   const applyUrlDeepLinks = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -253,7 +262,11 @@ export default function App() {
       setInitialVibeId(vibeParam);
     }
     const toParam = params.get('to')?.trim();
-    if (toParam && window.location.pathname.startsWith('/chat')) {
+    if (
+      toParam &&
+      (window.location.pathname.startsWith('/chat') ||
+        window.location.pathname.startsWith('/messenger'))
+    ) {
       setChatPeerId(toParam);
     }
     const studioParam = (params.get('studio') || params.get('u'))?.trim();
@@ -410,6 +423,36 @@ export default function App() {
     };
   }, [currentUser?.id]);
 
+  // Unified Notifications unread badge count sync
+  useEffect(() => {
+    if (!currentUser?.id || !isSupabaseConfigured) {
+      setUnreadNotificationsCount(0);
+      return;
+    }
+    let cancelled = false;
+    const refreshNotifs = async () => {
+      try {
+        const { fetchUnifiedNotifications } = await import('./services/notificationsService');
+        const list = await fetchUnifiedNotifications(currentUser);
+        if (cancelled) return;
+        setUnreadNotificationsCount(list.filter(n => n.unread).length);
+      } catch {
+        // Ignore silent badge refresh errors
+      }
+    };
+    void refreshNotifs();
+    const onRead = () => setUnreadNotificationsCount(0);
+    window.addEventListener('momi-notifications-read', onRead);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshNotifs();
+    }, 60000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('momi-notifications-read', onRead);
+      window.clearInterval(interval);
+    };
+  }, [currentUser]);
+
   const handleSelectTheme = useCallback((mode: MomiThemeMode) => {
     setThemeMode(saveThemeOption(mode));
   }, []);
@@ -508,6 +551,7 @@ export default function App() {
 
   const showBottomNav =
     !isLiteRoute &&
+    !isMessengerRoute &&
     !isAuthRoute &&
     !isJanuary13Route &&
     !isAdminRoute &&
@@ -515,7 +559,13 @@ export default function App() {
     !(isOwner && ownerMode !== 'none');
 
   const suppressInstallBanner =
-    isLiteRoute || isAuthRoute || isAdminRoute || isAdminSlidesRoute || isShortsRoute || isChatRoute;
+    isLiteRoute ||
+    isMessengerRoute ||
+    isAuthRoute ||
+    isAdminRoute ||
+    isAdminSlidesRoute ||
+    isShortsRoute ||
+    isChatRoute;
 
   return (
     <div className="min-h-[100dvh] flex flex-col momi-shell antialiased">
@@ -597,18 +647,24 @@ export default function App() {
         <ShortsView
           currentUser={currentUser}
           initialShortId={initialShortId}
+          unreadNotificationsCount={unreadNotificationsCount}
           onClearInitialShortId={() => setInitialShortId(null)}
           onRequireAuth={() => openUploadAuth('shorts')}
           onBackToLanding={() => {
             setShortsProfileOpen(false);
             navigateTo('/');
           }}
+          onSearchTag={tag => {
+            setExploreQuery(tag);
+            navigateTo('/explore');
+          }}
+          onOpenNotifications={() => navigateTo('/notifications')}
           onUpdateUser={updated => setCurrentUser(updated)}
           openUploadNonce={openUploadNonce}
           closeProfileNonce={closeProfileNonce}
           onProfileVisibilityChange={setShortsProfileOpen}
         />
-      ) : isChatRoute ? (
+      ) : isChatRoute || isMessengerRoute ? (
         <Suspense
           fallback={
             <div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">
@@ -619,11 +675,30 @@ export default function App() {
           <MomiMessengerView
             currentUser={currentUser}
             initialPeerUserId={chatPeerId}
+            isStandalone={isMessengerRoute}
             onClearInitialPeer={() => setChatPeerId(null)}
-            onRequireAuth={() => openUploadAuth('shorts')}
+            onRequireAuth={() => openUploadAuth(isMessengerRoute ? 'home' : 'shorts')}
             onOpenShort={shortId => {
+              if (isMessengerRoute && typeof window !== 'undefined') {
+                window.location.assign(`/shorts?short=${encodeURIComponent(shortId)}`);
+                return;
+              }
               setInitialShortId(shortId);
               navigateTo('/shorts');
+            }}
+            onOpenStandaloneApp={() => {
+              if (typeof window !== 'undefined') {
+                window.location.assign('/messenger/');
+              } else {
+                navigateTo('/messenger');
+              }
+            }}
+            onOpenMainApp={() => {
+              if (typeof window !== 'undefined') {
+                window.location.assign('/shorts');
+              } else {
+                navigateTo('/shorts');
+              }
             }}
             onUnreadChange={setUnreadChatCount}
           />
@@ -633,6 +708,7 @@ export default function App() {
           currentUser={currentUser}
           initialQuery={exploreQuery}
           themeMode={themeMode}
+          unreadNotificationsCount={unreadNotificationsCount}
           onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
           onOpenShorts={shortId => {
@@ -643,7 +719,38 @@ export default function App() {
           onOpenAnime={isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
           onOpenMusic={() => navigateTo('/music')}
           onOpenJanuary13={() => navigateTo('/january-13')}
+          onOpenNotifications={() => navigateTo('/notifications')}
           onOpenAuth={() => openUploadAuth('shorts')}
+        />
+      ) : isNotificationsRoute ? (
+        <NotificationsView
+          currentUser={currentUser}
+          onBack={() => navigateTo('/shorts')}
+          onRequireAuth={() => openUploadAuth('shorts')}
+          onOpenShort={shortId => {
+            setInitialShortId(shortId);
+            navigateTo('/shorts');
+          }}
+          onOpenStudio={studioIdOrHandle => {
+            handleOpenStudioPage(
+              {
+                id: studioIdOrHandle,
+                username: studioIdOrHandle.replace(/^@+/, ''),
+                name: studioIdOrHandle.replace(/^@+/, ''),
+                avatar: '',
+              },
+              '/explore'
+            );
+          }}
+          onOpenChat={peerUserId => {
+            setChatPeerId(peerUserId);
+            navigateTo('/chat');
+          }}
+          onOpenProfile={() => {
+            setViewedStudioTarget(null);
+            navigateTo('/profile');
+          }}
+          onUnreadCountChange={setUnreadNotificationsCount}
         />
       ) : isMusicRoute ? (
         <MusicView
@@ -727,11 +834,12 @@ export default function App() {
             if (typeof window !== 'undefined') window.location.assign('/lite/');
             else navigateTo('/lite');
           }}
-          onOpenTextToVideo={isOwner ? () => setIsTextToVideoOpen(true) : undefined}
           onMessageStudio={peerUserId => {
             setChatPeerId(peerUserId);
             navigateTo('/chat');
           }}
+          onOpenNotifications={() => navigateTo('/notifications')}
+          unreadNotificationsCount={unreadNotificationsCount}
           onBack={
             isStudioRoute
               ? () => {
@@ -825,7 +933,6 @@ export default function App() {
                 }
               : undefined
           }
-          onOpenTextToVideo={isOwner ? () => setIsTextToVideoOpen(true) : undefined}
           onOpenLegacyStudio={() => setOwnerMode('legacy_studio')}
           onLogout={async () => {
             await handleLogout();
@@ -875,7 +982,7 @@ export default function App() {
       )}
 
       {/* Persistent Bottom Music Player (stays visible across all pages while playing) */}
-      {!isLiteRoute && (
+      {!isLiteRoute && !isMessengerRoute && (
         <BottomMusicPlayer
           track={currentMusicTrack}
           isPlaying={isMusicPlaying}
@@ -941,6 +1048,7 @@ export default function App() {
       <GuestModeModal
         isAuthenticated={Boolean(currentUser)}
         suppressed={
+          isMessengerRoute ||
           isAuthRoute ||
           isAdminRoute ||
           isAdminSlidesRoute ||
@@ -998,23 +1106,6 @@ export default function App() {
         aboveBottomNav={showBottomNav}
         aboveMusicPlayer={Boolean(currentMusicTrack)}
       />
-
-      {/* Owner-Only Text-to-Video Generator Modal */}
-      {isOwner && isTextToVideoOpen && (
-        <Suspense fallback={null}>
-          <TextToVideoModal
-            isOpen={isTextToVideoOpen}
-            currentUser={currentUser}
-            onClose={() => setIsTextToVideoOpen(false)}
-            onPublished={shortId => {
-              setIsTextToVideoOpen(false);
-              setInitialShortId(shortId);
-              setOwnerMode('none');
-              navigateTo('/shorts');
-            }}
-          />
-        </Suspense>
-      )}
 
       {/* Mobile PWA Install Prompt */}
       <PWAInstallPrompt

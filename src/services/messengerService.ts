@@ -24,6 +24,11 @@ export interface ChatMessage {
   senderName: string;
   senderAvatar: string;
   imageUrl?: string;
+  audioUrl?: string;
+  audioDuration?: number;
+  replyToId?: string;
+  replyToText?: string;
+  replyToSender?: string;
   shortId?: string;
   shortUrl?: string;
   shortCaption?: string;
@@ -53,21 +58,34 @@ const META_SUFFIX = ']]';
 
 interface EmbeddedMeta {
   img?: string;
+  aud?: string;
+  adur?: number;
+  rid?: string;
+  rtxt?: string;
+  rsnd?: string;
   sid?: string;
   surl?: string;
   scap?: string;
   sthumb?: string;
 }
 
-function encodeFallbackText(text: string, meta: EmbeddedMeta): string {
+function encodeMetaText(text: string, meta: EmbeddedMeta): string {
   const clean = text.trim();
-  if (!meta.img && !meta.sid && !meta.surl) return clean;
+  const hasMeta =
+    meta.img || meta.aud || meta.rid || meta.sid || meta.surl;
+  if (!hasMeta) return clean;
   return `${META_PREFIX}${JSON.stringify(meta)}${META_SUFFIX}${clean ? `\n${clean}` : ''}`;
 }
 
 function decodeFallbackRow(row: any): ChatMessage {
   let rawText = String(row?.text || '');
   let imageUrl = row?.image_url ? String(row.image_url) : undefined;
+  let audioUrl = row?.audio_url ? String(row.audio_url) : undefined;
+  let audioDuration =
+    typeof row?.audio_duration === 'number' ? row.audio_duration : undefined;
+  let replyToId = row?.reply_to_id ? String(row.reply_to_id) : undefined;
+  let replyToText = row?.reply_to_text ? String(row.reply_to_text) : undefined;
+  let replyToSender = row?.reply_to_sender ? String(row.reply_to_sender) : undefined;
   let shortId = row?.short_id ? String(row.short_id) : undefined;
   let shortUrl = row?.short_url ? String(row.short_url) : undefined;
   let shortCaption = row?.short_caption ? String(row.short_caption) : undefined;
@@ -81,6 +99,13 @@ function decodeFallbackRow(row: any): ChatMessage {
       try {
         const parsed = JSON.parse(jsonStr) as EmbeddedMeta;
         if (!imageUrl && parsed.img) imageUrl = sanitizeMediaSrc(parsed.img, '');
+        if (!audioUrl && parsed.aud) audioUrl = sanitizeMediaSrc(parsed.aud, '');
+        if (audioDuration === undefined && typeof parsed.adur === 'number') {
+          audioDuration = parsed.adur;
+        }
+        if (!replyToId && parsed.rid) replyToId = String(parsed.rid);
+        if (!replyToText && parsed.rtxt) replyToText = String(parsed.rtxt);
+        if (!replyToSender && parsed.rsnd) replyToSender = String(parsed.rsnd);
         if (!shortId && parsed.sid) shortId = String(parsed.sid);
         if (!shortUrl && parsed.surl) shortUrl = String(parsed.surl);
         if (!shortCaption && parsed.scap) shortCaption = String(parsed.scap);
@@ -99,6 +124,11 @@ function decodeFallbackRow(row: any): ChatMessage {
     senderName: String(row?.sender_name || 'Member'),
     senderAvatar: sanitizeMediaSrc(row?.sender_avatar, ''),
     imageUrl: imageUrl ? sanitizeMediaSrc(imageUrl, '') || undefined : undefined,
+    audioUrl: audioUrl ? sanitizeMediaSrc(audioUrl, '') || undefined : undefined,
+    audioDuration,
+    replyToId,
+    replyToText,
+    replyToSender,
     shortId,
     shortUrl,
     shortCaption,
@@ -115,6 +145,7 @@ export function getConversationChannelName(userA: string, userB: string): string
 
 export function getMessagePreviewText(msg: ChatMessage): string {
   if (msg.text.trim()) return msg.text.trim();
+  if (msg.audioUrl) return 'Voice note';
   if (msg.imageUrl) return 'Photo';
   if (msg.shortUrl || msg.shortId) return 'Shared a Short';
   return 'Message';
@@ -276,19 +307,70 @@ export async function uploadMessengerImage(file: File, userId: string): Promise<
   return data.publicUrl;
 }
 
+export async function uploadMessengerVoice(blob: Blob, userId: string): Promise<string> {
+  if (blob.size <= 0) {
+    throw new Error('Voice note is empty.');
+  }
+  if (blob.size > 10 * 1024 * 1024) {
+    throw new Error('Voice note must be under 10MB.');
+  }
+  const mime = (blob.type || 'audio/webm').toLowerCase();
+  const ext = mime.includes('mp4') || mime.includes('m4a')
+    ? 'm4a'
+    : mime.includes('ogg')
+    ? 'ogg'
+    : mime.includes('wav')
+    ? 'wav'
+    : 'webm';
+  const filePath = `messenger/voice_${userId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  const { error } = await supabase.storage.from('shorts').upload(filePath, blob, {
+    cacheControl: '3600',
+    upsert: true,
+    contentType: blob.type || 'audio/webm',
+  });
+  if (error) {
+    throw new Error(error.message || 'Could not upload voice note.');
+  }
+  const { data } = supabase.storage.from('shorts').getPublicUrl(filePath);
+  if (!data?.publicUrl) {
+    throw new Error('Could not retrieve voice note URL.');
+  }
+  return data.publicUrl;
+}
+
+export async function deleteMessengerMessage(
+  messageId: string,
+  currentUserId: string
+): Promise<void> {
+  if (!isSupabaseConfigured || !messageId || !currentUserId) return;
+  const { error } = await supabase
+    .from('messages')
+    .delete()
+    .eq('id', messageId)
+    .eq('sender_id', currentUserId);
+  if (error) {
+    throw new Error(error.message || 'Could not delete message.');
+  }
+}
+
 export async function sendMessengerMessage(params: {
   sender: User;
   receiverId: string;
   text: string;
   imageUrl?: string;
+  audioUrl?: string;
+  audioDuration?: number;
+  replyToId?: string;
+  replyToText?: string;
+  replyToSender?: string;
   shortId?: string;
   shortUrl?: string;
   shortCaption?: string;
   shortThumbUrl?: string;
 }): Promise<ChatMessage> {
   const cleanText = params.text.trim();
-  if (!cleanText && !params.imageUrl && !params.shortUrl && !params.shortId) {
-    throw new Error('Type a message, attach an image, or pick a Short.');
+  if (!cleanText && !params.imageUrl && !params.audioUrl && !params.shortUrl && !params.shortId) {
+    throw new Error('Type a message, record a voice note, attach an image, or pick a Short.');
   }
 
   const basePayload = {
@@ -299,9 +381,18 @@ export async function sendMessengerMessage(params: {
     created_at: new Date().toISOString(),
   };
 
+  // Encode optional voice/reply metadata safely inside text so no DB migration is required
+  const textWithExtraMeta = encodeMetaText(cleanText, {
+    aud: params.audioUrl,
+    adur: params.audioDuration,
+    rid: params.replyToId,
+    rtxt: params.replyToText ? params.replyToText.slice(0, 120) : undefined,
+    rsnd: params.replyToSender ? params.replyToSender.slice(0, 48) : undefined,
+  });
+
   const extendedPayload = {
     ...basePayload,
-    text: cleanText,
+    text: textWithExtraMeta,
     image_url: params.imageUrl || null,
     short_id: params.shortId || null,
     short_url: params.shortUrl || null,
@@ -317,8 +408,13 @@ export async function sendMessengerMessage(params: {
 
   // Graceful fallback if the optional extended columns haven't been migrated yet in Supabase
   if (error && /column|schema cache/i.test(error.message || '')) {
-    const encodedText = encodeFallbackText(cleanText, {
+    const encodedText = encodeMetaText(cleanText, {
       img: params.imageUrl,
+      aud: params.audioUrl,
+      adur: params.audioDuration,
+      rid: params.replyToId,
+      rtxt: params.replyToText ? params.replyToText.slice(0, 120) : undefined,
+      rsnd: params.replyToSender ? params.replyToSender.slice(0, 48) : undefined,
       sid: params.shortId,
       surl: params.shortUrl,
       scap: params.shortCaption,

@@ -1,3 +1,5 @@
+import type React from 'react';
+
 export type VideoFilterCategory = 'all' | 'cinema' | 'mood' | 'mono' | 'color';
 
 export interface VideoFilterPreset {
@@ -348,3 +350,73 @@ export function pickSupportedRecorderMimeType(): { mimeType: string; ext: string
   }
   return { mimeType: '', ext: 'webm' };
 }
+
+export interface AppliedVideoFilter {
+  preset: VideoFilterPreset;
+  intensity: number;
+  cssFilter: string;
+}
+
+const FILTER_HASH_RE = /mc_filter=([a-z0-9-]+)(?:&i=(\d{1,3}))?/i;
+
+/**
+ * Encodes a chosen cinematic filter preset and intensity into a URL hash fragment.
+ * HTTP servers ignore URL hash fragments so Supabase Storage serves the video unchanged,
+ * while MomiCore players read it back to apply the exact color grade live.
+ */
+export function appendFilterToMediaUrl(
+  url: string,
+  filterId?: string,
+  intensity = 100
+): string {
+  const cleanUrl = (url || '').split('#')[0];
+  if (!cleanUrl || !filterId || filterId === 'original') return cleanUrl;
+  const clamped = Math.max(0, Math.min(100, Math.round(intensity)));
+  if (clamped <= 0) return cleanUrl;
+  return `${cleanUrl}#mc_filter=${encodeURIComponent(filterId)}&i=${clamped}`;
+}
+
+export function parseFilterFromMediaUrl(url?: string | null): AppliedVideoFilter | null {
+  if (!url || typeof url !== 'string') return null;
+  const hashIdx = url.indexOf('#');
+  if (hashIdx < 0) return null;
+  const match = FILTER_HASH_RE.exec(url.slice(hashIdx + 1));
+  if (!match) return null;
+  const preset = VIDEO_FILTER_PRESETS.find(p => p.id === match[1]);
+  if (!preset || preset.id === 'original') return null;
+  const intensity = match[2] ? Math.max(0, Math.min(100, Number(match[2]))) : 100;
+  if (intensity <= 0) return null;
+  return {
+    preset,
+    intensity,
+    cssFilter: buildCssFilterString(preset, intensity),
+  };
+}
+
+export function getFilterOverlayProps(
+  preset: VideoFilterPreset,
+  intensity: number
+): {
+  tintStyle?: React.CSSProperties;
+  vignetteStyle?: React.CSSProperties;
+} {
+  const t = Math.max(0, Math.min(1, intensity / 100));
+  if (preset.id === 'original' || t <= 0.01) return {};
+  return {
+    tintStyle: preset.tint
+      ? {
+          backgroundColor: preset.tint.color,
+          mixBlendMode: preset.tint.blendMode as React.CSSProperties['mixBlendMode'],
+          opacity: preset.tint.opacity * t,
+        }
+      : undefined,
+    vignetteStyle: preset.vignetteOpacity
+      ? {
+          background: `radial-gradient(circle at center, transparent 44%, rgba(0,0,0,${(
+            preset.vignetteOpacity * t
+          ).toFixed(3)}) 100%)`,
+        }
+      : undefined,
+  };
+}
+

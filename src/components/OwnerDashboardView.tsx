@@ -101,7 +101,6 @@ interface OwnerDashboardViewProps {
   onPreviewVisitorPage: () => void;
   onOpenAdminSlides?: () => void;
   onOpenPrivateAnime?: () => void;
-  onOpenTextToVideo?: () => void;
   onOpenLegacyStudio?: () => void;
   onLogout: () => void;
 }
@@ -125,7 +124,6 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   onPreviewVisitorPage,
   onOpenAdminSlides,
   onOpenPrivateAnime,
-  onOpenTextToVideo,
   onOpenLegacyStudio,
   onLogout,
 }) => {
@@ -1392,17 +1390,6 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Anime</span>
-              </button>
-            )}
-
-            {onOpenTextToVideo && (
-              <button
-                type="button"
-                onClick={onOpenTextToVideo}
-                className="mc-btn-copper min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5"
-              >
-                <Video className="w-3.5 h-3.5" />
-                <span>Text to Video</span>
               </button>
             )}
 

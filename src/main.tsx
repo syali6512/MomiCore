@@ -6,6 +6,9 @@ import './index.css';
 const isLitePath =
   typeof window !== 'undefined' &&
   (window.location.pathname === '/lite' || window.location.pathname.startsWith('/lite/'));
+const isMessengerPath =
+  typeof window !== 'undefined' &&
+  (window.location.pathname === '/messenger' || window.location.pathname.startsWith('/messenger/'));
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   if (isLitePath) {
@@ -15,13 +18,20 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         .register('/lite/sw.js', { scope: '/lite/' })
         .catch(() => {});
     });
+  } else if (isMessengerPath) {
+    // Register Momi Messenger's dedicated service worker strictly scoped to /messenger/
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('/messenger/sw.js', { scope: '/messenger/' })
+        .catch(() => {});
+    });
   } else if (import.meta.env.DEV) {
-    // Unregister stale root dev service workers only (never remove /lite/sw.js)
+    // Unregister stale root dev service workers only (never remove /lite/ or /messenger/ SWs)
     navigator.serviceWorker
       .getRegistrations()
       .then(registrations => {
         for (const reg of registrations) {
-          if (!reg.scope.includes('/lite/')) {
+          if (!reg.scope.includes('/lite/') && !reg.scope.includes('/messenger/')) {
             reg.unregister().catch(() => {});
           }
         }

@@ -9,6 +9,7 @@ import {
 } from '../services/socialPersistence';
 import { MomiLogo } from './MomiLogo';
 import { ThemeMenuButton } from './ThemeMenuButton';
+import { AppSwitcherButton } from './AppSwitcherButton';
 import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
@@ -16,11 +17,19 @@ import { classifyPostRowKind } from '../utils/mediaInspect';
 import { resolveCreatorIdentity } from '../utils/creatorIdentity';
 import { AdaptiveVideoPlayer } from './AdaptiveVideoPlayer';
 import { buildShareUrl, shareExactLink } from '../utils/shareLink';
+import {
+  buildTrendingHashtags,
+  extractHashtags,
+  splitCaptionWithHashtags,
+} from '../utils/hashtags';
 import type { StudioTargetInfo } from './StudioProfileView';
 import {
+  Bell,
   Calendar,
   Compass,
   Film,
+  Flame,
+  Hash,
   Heart,
   MonitorPlay,
   Music,
@@ -28,6 +37,7 @@ import {
   Search,
   Share2,
   Sparkles,
+  TrendingUp,
   Users,
   X,
 } from 'lucide-react';
@@ -62,6 +72,7 @@ interface ExploreMediaItem {
   caption: string;
   durationSeconds: number;
   likesCount: number;
+  createdAtMs: number;
   isLiked?: boolean;
 }
 
@@ -69,6 +80,7 @@ interface ExploreStudiosViewProps {
   currentUser: User | null;
   initialQuery?: string;
   themeMode: MomiThemeMode;
+  unreadNotificationsCount?: number;
   onSelectTheme?: (mode: MomiThemeMode) => void;
   onCycleTheme: () => void;
   onOpenShorts: (shortId?: string) => void;
@@ -76,6 +88,7 @@ interface ExploreStudiosViewProps {
   onOpenAnime?: () => void;
   onOpenMusic: () => void;
   onOpenJanuary13: () => void;
+  onOpenNotifications?: () => void;
   onOpenAuth: () => void;
 }
 
@@ -104,6 +117,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
   currentUser,
   initialQuery = '',
   themeMode,
+  unreadNotificationsCount = 0,
   onSelectTheme,
   onCycleTheme,
   onOpenShorts,
@@ -111,10 +125,12 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
   onOpenAnime,
   onOpenMusic,
   onOpenJanuary13,
+  onOpenNotifications,
   onOpenAuth,
 }) => {
   const [query, setQuery] = useState(initialQuery);
   const [activeCategory, setActiveCategory] = useState('All');
+  const [sortMode, setSortMode] = useState<'trending' | 'newest' | 'liked'>('trending');
   const [discoveryTab, setDiscoveryTab] = useState<'all' | 'shorts' | 'videos' | 'studios'>('all');
   const [studios, setStudios] = useState<ExploreStudioItem[]>(FEATURED_STUDIOS);
   const [shortsDiscovery, setShortsDiscovery] = useState<ExploreMediaItem[]>(CURATED_DISCOVERY_SHORTS);
@@ -258,6 +274,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
             caption: String(row.caption || ''),
             durationSeconds: dur,
             likesCount: Number(row.likes_count || 0),
+            createdAtMs: row.created_at ? new Date(row.created_at).getTime() || 0 : 0,
             isLiked: likedSet.has(String(row.id)),
           };
 
@@ -396,23 +413,128 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
     }
   };
 
-  const q = query.trim().toLowerCase();
+  const allMedia = [...shortsDiscovery, ...videosDiscovery];
+  const trendingHashtags = buildTrendingHashtags(allMedia);
+
+  const likesByStudioId = new Map<string, number>();
+  const tagsByStudioId = new Map<string, string[]>();
+  for (const item of allMedia) {
+    likesByStudioId.set(item.studioId, (likesByStudioId.get(item.studioId) || 0) + item.likesCount);
+    const existingTags = tagsByStudioId.get(item.studioId) || [];
+    for (const t of extractHashtags(item.caption)) {
+      if (!existingTags.includes(t.toLowerCase())) existingTags.push(t.toLowerCase());
+    }
+    tagsByStudioId.set(item.studioId, existingTags);
+  }
+
+  const getStudioAudienceTotal = (studio: ExploreStudioItem) => {
+    const isFollowing = Boolean(followed[studio.id]);
+    const dbFollows = followCounts[studio.id] || 0;
+    return studio.baseAudienceCount + dbFollows + (isFollowing && dbFollows === 0 ? 1 : 0);
+  };
+
+  const getStudioTrendingScore = (studio: ExploreStudioItem) =>
+    (likesByStudioId.get(studio.id) || 0) +
+    getStudioAudienceTotal(studio) * 3 +
+    studio.videoUploadsCount * 5;
+
+  const qTokens = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+
   const matchesCatAndQuery = (category: string, fields: string[]) => {
     const matchesCat =
       activeCategory === 'All' || category.toLowerCase().includes(activeCategory.toLowerCase());
-    const matchesQuery = !q || fields.some(f => f.toLowerCase().includes(q));
-    return matchesCat && matchesQuery;
+    if (!matchesCat) return false;
+    if (qTokens.length === 0) return true;
+    const haystack = fields.join(' ').toLowerCase();
+    return qTokens.every(tok => haystack.includes(tok));
   };
 
-  const filteredStudios = studios.filter(s =>
-    matchesCatAndQuery(s.category, [s.name, s.username, s.category, s.bio])
+  const sortMedia = (list: ExploreMediaItem[]) => {
+    const copy = [...list];
+    if (sortMode === 'liked') {
+      return copy.sort((a, b) => b.likesCount - a.likesCount || b.createdAtMs - a.createdAtMs);
+    }
+    if (sortMode === 'newest') {
+      return copy.sort((a, b) => b.createdAtMs - a.createdAtMs);
+    }
+    // trending: balance likes and recency
+    const now = Date.now();
+    const score = (m: ExploreMediaItem) => {
+      const ageHours = m.createdAtMs ? Math.max(1, (now - m.createdAtMs) / 3_600_000) : 72;
+      return (m.likesCount + 2) / Math.pow(ageHours + 2, 0.35);
+    };
+    return copy.sort((a, b) => score(b) - score(a));
+  };
+
+  const filteredStudios = [...studios]
+    .filter(s =>
+      matchesCatAndQuery(s.category, [
+        s.name,
+        s.username,
+        `@${s.username}`,
+        s.category,
+        s.bio,
+        ...(tagsByStudioId.get(s.id) || []),
+      ])
+    )
+    .sort((a, b) => getStudioTrendingScore(b) - getStudioTrendingScore(a));
+
+  const trendingStudios = [...studios]
+    .sort((a, b) => getStudioTrendingScore(b) - getStudioTrendingScore(a))
+    .slice(0, 8);
+
+  const filteredShorts = sortMedia(
+    shortsDiscovery.filter(s =>
+      matchesCatAndQuery(s.category, [s.caption, s.studioName, s.username, `@${s.username}`, s.category])
+    )
   );
-  const filteredShorts = shortsDiscovery.filter(s =>
-    matchesCatAndQuery(s.category, [s.caption, s.studioName, s.username, s.category])
+  const filteredVideos = sortMedia(
+    videosDiscovery.filter(v =>
+      matchesCatAndQuery(v.category, [v.caption, v.studioName, v.username, `@${v.username}`, v.category])
+    )
   );
-  const filteredVideos = videosDiscovery.filter(v =>
-    matchesCatAndQuery(v.category, [v.caption, v.studioName, v.username, v.category])
-  );
+
+  const toggleHashtagFilter = (tag: string) => {
+    const clean = tag.startsWith('#') ? tag : `#${tag}`;
+    setQuery(prev => (prev.trim().toLowerCase() === clean.toLowerCase() ? '' : clean));
+  };
+
+  const renderClickableCaption = (text: string, fallback: string, className: string) => {
+    const source = text || fallback;
+    const parts = splitCaptionWithHashtags(source);
+    return (
+      <p className={className}>
+        {parts.map((p, idx) =>
+          p.type === 'tag' ? (
+            <span
+              key={idx}
+              role="button"
+              tabIndex={0}
+              onClick={e => {
+                e.stopPropagation();
+                toggleHashtagFilter(p.value);
+              }}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.stopPropagation();
+                  toggleHashtagFilter(p.value);
+                }
+              }}
+              className="text-[#f4cf8e] font-bold hover:underline cursor-pointer"
+            >
+              {p.value}
+            </span>
+          ) : (
+            <React.Fragment key={idx}>{p.value}</React.Fragment>
+          )
+        )}
+      </p>
+    );
+  };
 
   const openStudioPage = (studio: {
     id: string;
@@ -477,14 +599,36 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
               </button>
             )}
 
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                aria-label="Notifications"
+                className="mc-btn-raised h-9 w-9 rounded-full flex items-center justify-center relative shrink-0"
+              >
+                <Bell className="w-4 h-4 momi-gold" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-emerald-600 border border-[#eeb97a]/70 text-white text-[9px] font-mono-tabular font-bold flex items-center justify-center leading-none">
+                    {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenJanuary13}
               className="mc-btn-copper h-9 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
             >
               <Calendar className="w-3.5 h-3.5" />
-              <span>Jan 13</span>
+              <span className="hidden sm:inline">Jan 13</span>
             </button>
+
+            <AppSwitcherButton
+              currentApp="core"
+              unreadNotificationsCount={unreadNotificationsCount}
+              onOpenNotifications={onOpenNotifications}
+            />
 
             <ThemeMenuButton
               themeMode={themeMode}
@@ -496,16 +640,26 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
       </header>
 
       <main className="max-w-lg mx-auto px-3 sm:px-4 pt-3.5 space-y-4">
-        {/* Search Input */}
+        {/* Search Input with Clear Button */}
         <div className="relative">
           <Search className="absolute left-3.5 top-3 w-4 h-4 momi-gold pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="Search Shorts, Videos, Studios..."
-            className="w-full min-h-[42px] rounded-full momi-input pl-10 pr-4 text-xs"
+            placeholder="Search #hashtags, Shorts, Videos, @Studios..."
+            className="w-full min-h-[42px] rounded-full momi-input pl-10 pr-10 text-xs"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-[#eeb97a]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Discovery Format Switcher (Keeps 9:16 Shorts and 16:9 Videos strictly separate) */}
@@ -529,21 +683,146 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
           ))}
         </div>
 
-        {/* Category Filter Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-          {STUDIO_CATEGORIES.map(cat => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setActiveCategory(cat)}
-              className={`min-h-[32px] px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 ${
-                activeCategory === cat ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
+        {/* Sort + Category Filter Row */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {(
+              [
+                { id: 'trending', label: 'Trending', icon: Flame },
+                { id: 'newest', label: 'Newest', icon: TrendingUp },
+                { id: 'liked', label: 'Most Liked', icon: Heart },
+              ] as const
+            ).map(item => {
+              const Icon = item.icon;
+              const active = sortMode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSortMode(item.id)}
+                  className={`min-h-[28px] px-2.5 rounded-full text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                    active ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+                  }`}
+                >
+                  <Icon className="w-3 h-3" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+            <span className="h-4 w-px bg-[#d89756]/30 shrink-0 mx-0.5" />
+            {STUDIO_CATEGORIES.map(cat => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setActiveCategory(cat)}
+                className={`min-h-[28px] px-2.5 rounded-full text-[10.5px] font-bold whitespace-nowrap shrink-0 ${
+                  activeCategory === cat ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          {/* Trending Hashtags Strip (extracted from real posts) */}
+          {trendingHashtags.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider momi-gold flex items-center gap-1 shrink-0 pr-0.5">
+                <Hash className="w-3 h-3" />
+                <span>Tags</span>
+              </span>
+              {trendingHashtags.map(ht => {
+                const isSelected = query.trim().toLowerCase() === ht.tag;
+                return (
+                  <button
+                    key={ht.tag}
+                    type="button"
+                    onClick={() => toggleHashtagFilter(ht.display)}
+                    className={`min-h-[26px] px-2.5 rounded-full text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 border transition ${
+                      isSelected
+                        ? 'mc-btn-copper border-[#eeb97a]'
+                        : 'bg-[#063326]/75 border-[#d89756]/40 text-[#f4cf8e] hover:border-[#eeb97a]'
+                    }`}
+                  >
+                    <span>{ht.display}</span>
+                    <span className="text-[9px] font-mono-tabular opacity-75">{ht.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
+
+        {/* Trending Studios Quick Strip (when browsing All without active query) */}
+        {discoveryTab === 'all' && qTokens.length === 0 && activeCategory === 'All' && trendingStudios.length > 0 && (
+          <section aria-label="Trending Studios" className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm font-bold momi-text flex items-center gap-1.5">
+                <TrendingUp className="w-4 h-4 momi-gold" />
+                <span>Trending Studios</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDiscoveryTab('studios')}
+                className="text-xs font-semibold momi-gold hover:underline"
+              >
+                All ({studios.length})
+              </button>
+            </div>
+            <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
+              {trendingStudios.map((studio, rank) => {
+                const isFollowing = Boolean(followed[studio.id]);
+                const audienceTotal = getStudioAudienceTotal(studio);
+                const videoProgress = Math.min(5, studio.videoUploadsCount);
+                return (
+                  <div
+                    key={studio.id}
+                    className="w-[150px] shrink-0 momi-card rounded-2xl p-2.5 border border-[#d89756]/40 flex flex-col justify-between gap-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openStudioPage(studio)}
+                      className="text-left space-y-1.5 w-full"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <StudioAvatar
+                          src={studio.avatar}
+                          name={studio.name}
+                          className="w-10 h-10 rounded-full border-2 border-[#d89756]"
+                          textClassName="text-xs"
+                        />
+                        <span className="text-[9.5px] font-mono-tabular font-bold px-1.5 py-0.5 rounded-full bg-[#470819]/90 border border-[#d89756]/50 text-[#f4cf8e]">
+                          #{rank + 1}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1">
+                          <p className="text-xs font-bold momi-text truncate">{studio.name}</p>
+                          <VerifiedBadge isVerified={studio.isVerified} mode="icon" />
+                        </div>
+                        <p className="text-[10px] momi-gold font-mono-tabular truncate">
+                          {formatCompactCount(audienceTotal)} Audience
+                        </p>
+                      </div>
+                      <p className="text-[9.5px] momi-muted truncate">
+                        {studio.isVerified ? 'Verified Studio' : `${videoProgress}/5 Videos to Verified`}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleFollow(studio)}
+                      className={`w-full min-h-[26px] rounded-full text-[10px] font-bold ${
+                        isFollowing ? 'mc-btn-raised momi-gold' : 'mc-btn-copper'
+                      }`}
+                    >
+                      {isFollowing ? 'Following' : 'Follow'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* 1. Trending Shorts (9:16 Vertical Only) */}
         {(discoveryTab === 'all' || discoveryTab === 'shorts') && (
@@ -598,9 +877,11 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                         </span>
                         <VerifiedBadge isVerified={short.isVerified} mode="icon" />
                       </div>
-                      <p className="text-xs font-semibold text-white line-clamp-2 leading-snug">
-                        {short.caption || 'MomiCore 9:16 Short'}
-                      </p>
+                      {renderClickableCaption(
+                        short.caption,
+                        'MomiCore 9:16 Short',
+                        'text-xs font-semibold text-white line-clamp-2 leading-snug'
+                      )}
                       <span className="text-[10px] font-mono-tabular font-bold text-white/90 flex items-center gap-1">
                         <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
                         <span>{formatCompactCount(short.likesCount)}</span>
@@ -685,9 +966,11 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                           textClassName="text-xs"
                         />
                         <div className="min-w-0">
-                          <p className="text-xs font-bold momi-text truncate group-hover:underline">
-                            {vid.caption || `${vid.studioName} Feature`}
-                          </p>
+                          {renderClickableCaption(
+                            vid.caption,
+                            `${vid.studioName} Feature`,
+                            'text-xs font-bold momi-text truncate group-hover:underline'
+                          )}
                           <div className="flex items-center gap-1 text-[11px] momi-gold">
                             <span className="truncate">@{vid.username}</span>
                             <VerifiedBadge isVerified={vid.isVerified} mode="icon" />
@@ -823,6 +1106,21 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                           <p className="text-xs momi-muted line-clamp-2 leading-relaxed">
                             {studio.bio}
                           </p>
+                          {!studio.isVerified && (
+                            <div className="pt-1 flex items-center gap-2">
+                              <div className="flex-1 h-1.5 rounded-full bg-black/50 overflow-hidden border border-[#d89756]/30">
+                                <div
+                                  className="h-full bg-[linear-gradient(90deg,#10b981,#eab97c)]"
+                                  style={{
+                                    width: `${Math.min(100, (studio.videoUploadsCount / 5) * 100)}%`,
+                                  }}
+                                />
+                              </div>
+                              <span className="text-[9.5px] font-mono-tabular text-[#f4cf8e] shrink-0">
+                                {Math.min(5, studio.videoUploadsCount)}/5 Verified
+                              </span>
+                            </div>
+                          )}
                         </button>
                       </div>
                     </article>

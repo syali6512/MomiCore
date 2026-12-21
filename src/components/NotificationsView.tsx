@@ -1,40 +1,42 @@
-import React, { useMemo, useState } from 'react';
-import { Note, LongVideo, User } from '../types';
-import { BUILTIN_ROYALTY_FREE_MEDIA } from '../lib/royaltyFreeCatalog';
-import { VerifiedBadge } from './VerifiedBadge';
-import { ArrowLeft, Bell, Search, Film, Music2, Sparkles, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { User } from '../types';
+import {
+  UnifiedNotification,
+  fetchUnifiedNotifications,
+  markNotificationsAllRead,
+} from '../services/notificationsService';
+import { AppSwitcherButton } from './AppSwitcherButton';
+import { StudioAvatar } from './StudioMedia';
+import {
+  ArrowLeft,
+  Award,
+  Bell,
+  CheckCheck,
+  Heart,
+  Loader2,
+  MessageCircle,
+  RefreshCw,
+  UserPlus,
+} from 'lucide-react';
 
 interface NotificationsViewProps {
   currentUser: User | null;
-  notes: Note[];
-  longVideos: LongVideo[];
   onBack: () => void;
-  onSelectNote: (note: Note) => void;
-  onOpenVideos: () => void;
-  onOpenLibrary: (channel: 'video' | 'audio') => void;
+  onRequireAuth: () => void;
+  onOpenShort: (shortId: string) => void;
+  onOpenStudio: (studioIdOrHandle: string) => void;
+  onOpenChat: (peerUserId: string) => void;
+  onOpenProfile: () => void;
+  onUnreadCountChange?: (count: number) => void;
 }
 
-type NotificationFilter = 'all' | 'uploads' | 'mentions';
+type FilterTab = 'all' | 'like' | 'follow' | 'chat';
 
-interface ActivityRow {
-  id: string;
-  section: 'Important' | 'Today';
-  kind: 'uploads' | 'mentions';
-  title: string;
-  subtitle: string;
-  timeLabel: string;
-  avatar: string;
-  isVerified?: boolean;
-  thumbnail?: string;
-  unread?: boolean;
-  onOpen: () => void;
-}
-
-function formatRelative(iso?: string): string {
-  if (!iso) return 'Just now';
+function formatRelative(iso: string): string {
   const diff = Math.max(0, Date.now() - new Date(iso).getTime());
   const mins = Math.floor(diff / 60000);
-  if (mins < 60) return `${Math.max(1, mins)}m ago`;
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;
   const days = Math.floor(hrs / 24);
@@ -43,245 +45,290 @@ function formatRelative(iso?: string): string {
 
 export const NotificationsView: React.FC<NotificationsViewProps> = ({
   currentUser,
-  notes,
-  longVideos,
   onBack,
-  onSelectNote,
-  onOpenVideos,
-  onOpenLibrary,
+  onRequireAuth,
+  onOpenShort,
+  onOpenStudio,
+  onOpenChat,
+  onOpenProfile,
+  onUnreadCountChange,
 }) => {
-  const [filter, setFilter] = useState<NotificationFilter>('all');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<FilterTab>('all');
+  const [items, setItems] = useState<UnifiedNotification[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const rows = useMemo<ActivityRow[]>(() => {
-    const list: ActivityRow[] = [];
+  const load = useCallback(async () => {
+    if (!currentUser) {
+      setItems([]);
+      onUnreadCountChange?.(0);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const list = await fetchUnifiedNotifications(currentUser);
+      setItems(list);
+      onUnreadCountChange?.(list.filter(i => i.unread).length);
+    } catch (err: any) {
+      setError(err?.message || 'Could not load notifications.');
+    } finally {
+      setLoading(false);
+    }
+  }, [currentUser, onUnreadCountChange]);
 
-    // Recent Creator Videos
-    longVideos.slice(0, 6).forEach((vid, idx) => {
-      list.push({
-        id: `notif_vid_${vid.id}`,
-        section: idx < 2 ? 'Important' : 'Today',
-        kind: 'uploads',
-        title: `${vid.channelName || vid.author.name} uploaded: ${vid.title}`,
-        subtitle: formatRelative(vid.createdAt),
-        timeLabel: formatRelative(vid.createdAt),
-        avatar: vid.author.avatar || '/assets/aistudio/momiroot_custom_logo.jpg',
-        isVerified: vid.author.isVerified,
-        thumbnail: vid.thumbnailUrl,
-        unread: idx < 3,
-        onOpen: onOpenVideos,
-      });
-    });
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-    // Recent Creator Kit Releases (Green Screen, Intros, Outros)
-    BUILTIN_ROYALTY_FREE_MEDIA.slice(6, 9).forEach((item, idx) => {
-      list.push({
-        id: `notif_kit_${item.id}`,
-        section: idx === 0 ? 'Important' : 'Today',
-        kind: 'uploads',
-        title: `No-Copyright Studio added: ${item.title}`,
-        subtitle: `${item.category} · Free to use`,
-        timeLabel: 'New',
-        avatar: '/assets/aistudio/momiroot_custom_logo.jpg',
-        isVerified: true,
-        thumbnail: item.thumbnailUrl,
-        unread: idx === 0,
-        onOpen: () => onOpenLibrary(item.mediaType),
-      });
-    });
+  const handleMarkAllRead = () => {
+    if (!currentUser) return;
+    markNotificationsAllRead(currentUser.id);
+    setItems(prev => prev.map(item => ({ ...item, unread: false })));
+    onUnreadCountChange?.(0);
+  };
 
-    // Recent Notes / Mentions
-    notes.slice(0, 8).forEach((note, idx) => {
-      const mentionsMe =
-        currentUser &&
-        (note.content.toLowerCase().includes(`@${currentUser.username.toLowerCase()}`) ||
-          note.userId === currentUser.id);
-      list.push({
-        id: `notif_note_${note.id}`,
-        section: mentionsMe && idx < 2 ? 'Important' : 'Today',
-        kind: 'mentions',
-        title: `${note.author.name}: ${note.title}`,
-        subtitle: formatRelative(note.createdAt),
-        timeLabel: formatRelative(note.createdAt),
-        avatar: note.author.avatar,
-        isVerified: note.author.isVerified,
-        thumbnail: note.images?.[0],
-        unread: idx < 2,
-        onOpen: () => onSelectNote(note),
-      });
-    });
+  const handleOpenItem = (item: UnifiedNotification) => {
+    if (item.targetType === 'short' && item.targetId) {
+      onOpenShort(item.targetId);
+    } else if (item.targetType === 'chat' && item.targetId) {
+      onOpenChat(item.targetId);
+    } else if (item.targetType === 'studio' && item.targetId) {
+      onOpenStudio(item.targetId);
+    } else {
+      onOpenProfile();
+    }
+  };
 
-    return list;
-  }, [longVideos, notes, currentUser, onOpenVideos, onOpenLibrary, onSelectNote]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rows.filter(r => {
-      if (filter !== 'all' && r.kind !== filter) return false;
-      if (q && !r.title.toLowerCase().includes(q) && !r.subtitle.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
-    });
-  }, [rows, filter, query]);
-
-  const importantRows = filtered.filter(r => r.section === 'Important');
-  const todayRows = filtered.filter(r => r.section === 'Today');
-
-  const renderRow = (row: ActivityRow) => (
-    <button
-      key={row.id}
-      type="button"
-      onClick={row.onOpen}
-      className="w-full px-3 sm:px-4 py-3 flex items-center gap-3 text-left hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors"
-    >
-      <div className="relative shrink-0">
-        <img
-          src={row.avatar}
-          alt=""
-          className="w-10 h-10 rounded-full object-cover bg-black border momi-border"
-          referrerPolicy="no-referrer"
-        />
-        {row.unread && (
-          <span className="w-2 h-2 rounded-full bg-[var(--momi-gold)] absolute -left-1.5 top-1/2 -translate-y-1/2" />
-        )}
-      </div>
-
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="text-[13px] font-medium momi-text line-clamp-2 leading-snug">
-          {row.title}
-        </p>
-        <div className="flex items-center gap-1.5 text-[11px] momi-muted">
-          <span>{row.subtitle}</span>
-          {row.isVerified && <VerifiedBadge isVerified mode="icon" />}
-        </div>
-      </div>
-
-      {row.thumbnail ? (
-        <img
-          src={row.thumbnail}
-          alt=""
-          className="w-20 h-12 rounded-lg object-cover bg-black shrink-0 border momi-border"
-          referrerPolicy="no-referrer"
-        />
-      ) : (
-        <div className="w-20 h-12 rounded-lg momi-surface-elevated flex items-center justify-center shrink-0 border momi-border">
-          {row.kind === 'uploads' ? (
-            <Film className="w-4 h-4 momi-gold opacity-75" />
-          ) : (
-            <Sparkles className="w-4 h-4 momi-gold opacity-75" />
-          )}
-        </div>
-      )}
-    </button>
+  const counts = useMemo(
+    () => ({
+      all: items.filter(i => i.unread).length,
+      like: items.filter(i => i.kind === 'like').length,
+      follow: items.filter(i => i.kind === 'follow').length,
+      chat: items.filter(i => i.kind === 'chat').length,
+    }),
+    [items]
   );
 
+  const filtered = useMemo(() => {
+    if (filter === 'all') return items;
+    return items.filter(item => item.kind === filter);
+  }, [items, filter]);
+
+  const renderKindIcon = (kind: UnifiedNotification['kind']) => {
+    if (kind === 'like') {
+      return (
+        <span className="w-5 h-5 rounded-full bg-rose-600 border border-[#1d070e] flex items-center justify-center">
+          <Heart className="w-2.5 h-2.5 text-white fill-white" />
+        </span>
+      );
+    }
+    if (kind === 'follow') {
+      return (
+        <span className="w-5 h-5 rounded-full bg-emerald-600 border border-[#1d070e] flex items-center justify-center">
+          <UserPlus className="w-2.5 h-2.5 text-white" />
+        </span>
+      );
+    }
+    if (kind === 'chat') {
+      return (
+        <span className="w-5 h-5 rounded-full bg-[#d89756] border border-[#1d070e] flex items-center justify-center">
+          <MessageCircle className="w-2.5 h-2.5 text-[#1d070e]" />
+        </span>
+      );
+    }
+    return (
+      <span className="w-5 h-5 rounded-full bg-[#470819] border border-[#eeb97a] flex items-center justify-center">
+        <Award className="w-2.5 h-2.5 text-[#f4cf8e]" />
+      </span>
+    );
+  };
+
   return (
-    <div className="w-full max-w-3xl mx-auto pb-24 pt-2 sm:pt-4 px-1 sm:px-4 space-y-3 overflow-x-clip">
-      {/* Sub-header */}
-      <div className="flex items-center justify-between gap-2 px-2 sm:px-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to Home"
-            className="min-h-[40px] min-w-[40px] rounded-xl momi-btn-secondary flex items-center justify-center shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <h2 className="font-display text-lg font-bold momi-text truncate">Notifications</h2>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setSearchOpen(v => !v)}
-          aria-label="Search notifications"
-          className="min-h-[40px] min-w-[40px] rounded-xl momi-btn-secondary flex items-center justify-center shrink-0"
-        >
-          {searchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
-        </button>
-      </div>
-
-      {searchOpen && (
-        <div className="px-2 sm:px-0">
-          <input
-            type="text"
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="Filter activity..."
-            className="w-full momi-input rounded-xl px-4 py-2.5 text-xs"
-            autoFocus
-          />
-        </div>
-      )}
-
-      {/* Filter Strip */}
-      <div className="flex items-center gap-2 px-2 sm:px-0 overflow-x-auto pb-1">
-        {(
-          [
-            { id: 'all', label: 'All' },
-            { id: 'uploads', label: 'Channel Uploads' },
-            { id: 'mentions', label: 'Posts & Mentions' },
-          ] as const
-        ).map(tab => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setFilter(tab.id)}
-            className={`min-h-[36px] px-4 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-              filter === tab.id ? 'momi-btn-primary' : 'momi-btn-secondary'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Activity Feed */}
-      {filtered.length === 0 ? (
-        <div className="mx-2 sm:mx-0 momi-card rounded-2xl p-10 text-center space-y-2">
-          <Bell className="w-8 h-8 momi-gold mx-auto opacity-75" />
-          <p className="text-sm font-semibold momi-text">You&apos;re all caught up</p>
-          <p className="text-xs momi-muted">
-            New channel uploads, creator kit additions, and community posts appear here.
-          </p>
-          <div className="pt-2 flex items-center justify-center gap-2">
+    <div className="min-h-[100dvh] w-full momi-shell pb-24">
+      <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b px-3 sm:px-4 py-2.5">
+        <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              onClick={() => onOpenLibrary('video')}
-              className="min-h-[38px] px-3.5 py-1.5 momi-btn-secondary text-xs font-semibold rounded-xl inline-flex items-center gap-1.5"
+              onClick={onBack}
+              aria-label="Back"
+              className="mc-btn-raised w-8 h-8 rounded-full flex items-center justify-center shrink-0"
             >
-              <Music2 className="w-3.5 h-3.5 momi-gold" />
-              <span>Browse Studio Kit</span>
+              <ArrowLeft className="w-4 h-4 momi-gold" />
             </button>
+            <div className="min-w-0 leading-tight">
+              <h1 className="font-display text-base font-bold momi-gold flex items-center gap-1.5">
+                <Bell className="w-4 h-4" />
+                <span>Notifications</span>
+              </h1>
+              <p className="text-[10px] momi-muted truncate">
+                Likes, follows, chats &amp; Studio milestones
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {currentUser && counts.all > 0 && (
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                className="mc-btn-copper min-h-[30px] px-2.5 rounded-full text-[10px] font-bold flex items-center gap-1 whitespace-nowrap"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Read All</span>
+              </button>
+            )}
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => void load()}
+                aria-label="Refresh notifications"
+                className="mc-btn-raised w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 momi-gold ${loading ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+            <AppSwitcherButton currentApp="core" compact />
           </div>
         </div>
-      ) : (
-        <div className="space-y-4">
-          {importantRows.length > 0 && (
-            <section className="space-y-1">
-              <h3 className="px-3 sm:px-1 text-xs font-bold uppercase tracking-wider momi-muted">
-                Important
-              </h3>
-              <div className="momi-card rounded-2xl divide-y momi-border overflow-hidden">
-                {importantRows.map(renderRow)}
-              </div>
-            </section>
-          )}
+      </header>
 
-          {todayRows.length > 0 && (
-            <section className="space-y-1">
-              <h3 className="px-3 sm:px-1 text-xs font-bold uppercase tracking-wider momi-muted">
-                Recent
-              </h3>
-              <div className="momi-card rounded-2xl divide-y momi-border overflow-hidden">
-                {todayRows.map(renderRow)}
+      <main className="max-w-lg mx-auto px-3 sm:px-4 pt-3.5 space-y-3">
+        {!currentUser ? (
+          <div className="momi-card rounded-2xl p-6 text-center space-y-3 border border-[#d89756]/45 mt-6">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-[#063326] border border-[#d89756]/55 flex items-center justify-center">
+              <Bell className="w-5 h-5 momi-gold" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="font-display text-base font-bold momi-gold">
+                Unified Notifications Hub
+              </h2>
+              <p className="text-xs momi-muted leading-relaxed">
+                Sign in to see real-time likes, new Studio followers, unread Momi Messenger chats,
+                and your Pioneer 5-video verification progress in one place.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onRequireAuth}
+              className="mc-btn-copper min-h-[36px] px-5 rounded-full text-xs font-bold"
+            >
+              Sign In
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Filter Tabs */}
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All', count: counts.all },
+                  { id: 'like', label: 'Likes', count: counts.like },
+                  { id: 'follow', label: 'Follows', count: counts.follow },
+                  { id: 'chat', label: 'Chats', count: counts.chat },
+                ] as const
+              ).map(tab => {
+                const active = filter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilter(tab.id)}
+                    className={`min-h-[32px] rounded-full text-[11px] font-bold px-2 flex items-center justify-center gap-1 whitespace-nowrap ${
+                      active ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count > 0 && (
+                      <span className="text-[9px] font-mono-tabular opacity-85">{tab.count}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {error && (
+              <div className="rounded-xl p-2.5 bg-[#3c0817]/90 border border-[#d89756]/55 text-xs text-[#f7e7c4] flex items-center justify-between gap-2">
+                <span>{error}</span>
+                <button
+                  type="button"
+                  onClick={() => void load()}
+                  className="mc-btn-raised min-h-[26px] px-2.5 rounded-full text-[10px] font-bold"
+                >
+                  Retry
+                </button>
               </div>
-            </section>
-          )}
-        </div>
-      )}
+            )}
+
+            {loading && items.length === 0 ? (
+              <div className="py-14 flex flex-col items-center justify-center gap-2 text-xs momi-muted">
+                <Loader2 className="w-5 h-5 animate-spin momi-gold" />
+                <span>Loading activity...</span>
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="momi-card rounded-2xl p-8 text-center space-y-2 border border-[#d89756]/40">
+                <Bell className="w-7 h-7 momi-gold mx-auto opacity-80" />
+                <p className="text-sm font-bold momi-text">All caught up</p>
+                <p className="text-xs momi-muted">
+                  New likes, Studio follows, and Messenger alerts will show up here.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {filtered.map(item => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleOpenItem(item)}
+                    className={`w-full text-left px-3 py-2.5 rounded-2xl border flex items-center gap-3 transition active:scale-[0.99] ${
+                      item.unread
+                        ? 'bg-[linear-gradient(135deg,rgba(71,8,25,0.65),rgba(6,51,38,0.65))] border-[#eeb97a]/70'
+                        : 'momi-card border-[#d89756]/30 hover:border-[#eeb97a]/60'
+                    }`}
+                  >
+                    <div className="relative shrink-0">
+                      <StudioAvatar
+                        src={item.avatar}
+                        name={item.title}
+                        className="w-10 h-10 rounded-full border border-[#d89756]/70"
+                        textClassName="text-xs"
+                      />
+                      <span className="absolute -bottom-0.5 -right-0.5">
+                        {renderKindIcon(item.kind)}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="text-xs font-bold momi-text line-clamp-2 leading-snug">
+                        {item.title}
+                      </p>
+                      <div className="flex items-center gap-1.5 text-[10.5px] momi-muted">
+                        <span className="truncate">{item.subtitle}</span>
+                        <span>·</span>
+                        <span className="shrink-0 font-mono-tabular">
+                          {formatRelative(item.createdAt)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {item.thumbnail && (
+                      <img
+                        src={item.thumbnail}
+                        alt=""
+                        className="w-11 h-14 rounded-lg object-cover border border-[#d89756]/40 bg-black shrink-0"
+                      />
+                    )}
+                    {item.unread && !item.thumbnail && (
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_8px_rgba(52,211,153,0.9)]" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </main>
     </div>
   );
 };

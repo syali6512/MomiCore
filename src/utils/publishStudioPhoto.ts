@@ -33,7 +33,7 @@ export async function publishStudioPhoto(
   const fileName = `creator_${sessionUser.id}_${Date.now()}_${Math.random()
     .toString(36)
     .slice(2, 8)}.${safeExt}`;
-  const filePath = `uploads/${fileName}`;
+  const filePath = `${sessionUser.id}/uploads/${fileName}`;
 
   const { error: storageErr } = await supabase.storage
     .from('shorts')

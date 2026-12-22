@@ -291,7 +291,7 @@ export async function uploadMessengerImage(file: File, userId: string): Promise<
     throw new Error('Image must be under 12MB.');
   }
   const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-  const filePath = `messenger/chat_${userId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  const filePath = `${userId}/messenger/chat_${userId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
   const { error } = await supabase.storage.from('shorts').upload(filePath, file, {
     cacheControl: '3600',
     upsert: true,
@@ -322,7 +322,7 @@ export async function uploadMessengerVoice(blob: Blob, userId: string): Promise<
     : mime.includes('wav')
     ? 'wav'
     : 'webm';
-  const filePath = `messenger/voice_${userId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  const filePath = `${userId}/messenger/voice_${userId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
   const { error } = await supabase.storage.from('shorts').upload(filePath, blob, {
     cacheControl: '3600',
     upsert: true,

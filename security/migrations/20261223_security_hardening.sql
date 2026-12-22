@@ -16,9 +16,7 @@ declare
   base_username text;
   final_username text;
   display_name text;
-  is_platform_owner boolean;
 begin
-  is_platform_owner := lower(coalesce(new.email, '')) = 'syali6512@gmail.com';
 
   base_username := coalesce(
     nullif(trim(new.raw_user_meta_data->>'username'), ''),
@@ -40,31 +38,22 @@ begin
     final_username,
     display_name,
     coalesce(nullif(new.raw_user_meta_data->>'avatar', ''), ''),
-    is_platform_owner,
-    is_platform_owner,
-    (new.email_confirmed_at is not null or is_platform_owner),
-    case when is_platform_owner then 999999999 else 1000 end
+    false,
+    false,
+    (new.email_confirmed_at is not null),
+    1000
   )
   on conflict (id) do update set
     email = coalesce(excluded.email, profiles.email),
-    is_admin = case when is_platform_owner then true else profiles.is_admin end,
-    is_verified = case when is_platform_owner then true else profiles.is_verified end,
-    is_confirmed = case when new.email_confirmed_at is not null or is_platform_owner then true else profiles.is_confirmed end,
-    coins = case when is_platform_owner and profiles.coins < 999999999 then 999999999 else profiles.coins end;
+    is_confirmed = case when new.email_confirmed_at is not null then true else profiles.is_confirmed end;
 
   return new;
 end;
 $$;
 
--- Remove username-substring based privilege escalation. Only the exact owner email
--- may be automatically promoted; review any existing admins manually.
-update public.profiles p
-set is_admin = false, is_verified = false
-where p.username ilike '%syali6512%'
-  and not exists (
-    select 1 from auth.users u
-    where u.id = p.id and lower(u.email) = 'syali6512@gmail.com'
-  );
+-- No signup identity receives administrator privileges automatically. Verify the
+-- platform owner's auth.users UUID in Supabase and grant admin explicitly through
+-- a controlled dashboard-only operation after this migration.
 
 -- 2) Notes must be created under the authenticated caller's own identity.
 drop policy if exists "Users can create own notes" on public.notes;

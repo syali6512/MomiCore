@@ -1816,6 +1816,30 @@ create trigger trg_sync_profile_confirmation_to_auth
   after insert or update of is_confirmed on public.profiles
   for each row execute function public.sync_profile_confirmation_to_auth();
 
+-- Keep the profile confirmation flag synchronized with Supabase Auth after OTP/magic-link verification.
+create or replace function public.sync_auth_confirmation_to_profile()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, auth
+as $
+begin
+  if new.email_confirmed_at is not null and old.email_confirmed_at is null then
+    update public.profiles
+    set is_confirmed = true
+    where id = new.id;
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists trg_sync_auth_confirmation_to_profile on auth.users;
+create trigger trg_sync_auth_confirmation_to_profile
+  after update of email_confirmed_at on auth.users
+  for each row
+  when (new.email_confirmed_at is not null and old.email_confirmed_at is null)
+  execute function public.sync_auth_confirmation_to_profile();
+
 -- RPC called by logged-in Admin/Owner using ONLY SUPABASE_URL + ANON KEY + Admin JWT
 create or replace function public.admin_provision_user_profile(
   p_user_id uuid default null,

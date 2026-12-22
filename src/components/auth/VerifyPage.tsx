@@ -162,7 +162,7 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
       const { data, error } = await supabase.auth.verifyOtp({
         email: cleanEmail,
         token: code,
-        type: mode === 'recovery' ? 'recovery' : 'signup',
+        type: mode === 'recovery' ? 'recovery' : 'email',
       });
 
       if (error || (!data.user && !data.session)) {
@@ -197,46 +197,32 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
         ).slice(0, 40);
         const ownerFlag = isOwnerEmail(cleanEmail);
 
-        await supabase.from('profiles').upsert(
+        const { error: profileError } = await supabase.from('profiles').upsert(
           {
             id: userId,
             email: cleanEmail,
             username: resolvedUsername,
             name: resolvedPersonName,
             avatar: '',
-            banner_url: '',
             bio: '',
-            is_admin: ownerFlag,
-            is_verified: ownerFlag,
             is_confirmed: true,
-            coins: ownerFlag ? 999999999 : 1000,
           },
           { onConflict: 'id' }
         );
+        if (profileError) throw profileError;
 
         const { error: studioErr } = await supabase.from('studios').upsert(
           {
             user_id: userId,
             name: resolvedStudioName,
-            username: resolvedUsername,
-            avatar: '',
+            handle: resolvedUsername,
+            avatar_url: '',
             cover_url: '',
             bio: '',
-            is_verified: ownerFlag,
           },
           { onConflict: 'user_id' }
         );
-        if (studioErr && /column|constraint|conflict/i.test(studioErr.message || '')) {
-          await supabase
-            .from('studios')
-            .insert({
-              user_id: userId,
-              name: resolvedStudioName,
-              handle: resolvedUsername,
-              is_verified: ownerFlag,
-            })
-            .then(() => undefined, () => undefined);
-        }
+        if (studioErr) throw studioErr;
       }
 
       const profile = await supabaseService.getCurrentProfile().catch(() => null);

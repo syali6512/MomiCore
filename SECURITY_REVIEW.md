@@ -66,3 +66,14 @@ Admin rights must be assigned to the verified platform-owner auth UUID through a
 - The repository's base schema still defines a public profile SELECT policy and a `members` view selecting all profile columns. Write-side privilege escalation is now guarded in the schema/migration; private-field read exposure remains unresolved. Profile privacy remains a launch blocker.
 - Inspect the active upload paths listed above against every storage bucket and live policy; this source review cannot confirm the deployed bucket configuration or legacy object ownership.
 - Inspect the live database for additional permissive policies not represented in `supabase_schema.sql`. PostgreSQL permissive policies combine with OR; leaving an older broad policy in place can negate a new restrictive policy.
+
+
+## Profile privacy remediation — implementation added, validation pending
+
+The security branch now defines a least-privilege `public.public_profiles` projection containing only public identity/display fields (UUID, username, display name, avatar, bio, badge, banner, verification state, public counters and creation date). Banned profiles are excluded. The legacy `public.members` compatibility view is also limited to that projection.
+
+The migration revokes direct table access to `profiles` from anon/authenticated, restores authenticated table privileges subject to RLS, removes all existing SELECT policies on `profiles` (including unknown permissive policies), and replaces them with owner-or-admin row access. Anonymous and authenticated discovery reads are granted through the two safe views only.
+
+The current client discovery reads in Home, Explore, Studio Profile and Messenger were redirected to `public_profiles`. The self-profile and admin paths continue to use `profiles`, subject to owner/admin RLS. The compatibility `members` fallback now returns only public fields.
+
+**Not yet validated:** the SQL migration has not been executed against staging; view ownership/privileges and PostgREST behavior must be tested on the actual Supabase version; every remaining repository query and all connected app entry points still need a complete audit; CI for this commit is running. Check for dependent objects before applying the view replacement. Do not deploy to production until staging proves that anonymous users cannot query private columns, ordinary users can read only their own private row, admins retain required access, and public creator discovery/messaging still work.

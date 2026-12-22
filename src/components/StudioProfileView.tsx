@@ -458,7 +458,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
 
       if (avatarFile && isSupabaseConfigured) {
         const ext = avatarFile.name.split('.').pop() || 'jpg';
-        const filePath = `uploads/avatar_${currentUser.id}_${Date.now()}.${ext}`;
+        const filePath = `${currentUser.id}/uploads/avatar_${currentUser.id}_${Date.now()}.${ext}`;
         const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, avatarFile, {
           upsert: true,
           contentType: avatarFile.type || 'image/jpeg',
@@ -470,7 +470,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
 
       if (coverFile && isSupabaseConfigured) {
         const ext = coverFile.name.split('.').pop() || 'jpg';
-        const filePath = `uploads/cover_${currentUser.id}_${Date.now()}.${ext}`;
+        const filePath = `${currentUser.id}/uploads/cover_${currentUser.id}_${Date.now()}.${ext}`;
         const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, coverFile, {
           upsert: true,
           contentType: coverFile.type || 'image/jpeg',

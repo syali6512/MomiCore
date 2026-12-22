@@ -342,4 +342,34 @@ create trigger trg_sync_auth_confirmation_to_profile
   when (new.email_confirmed_at is not null and old.email_confirmed_at is null)
   execute function public.sync_auth_confirmation_to_profile();
 
+
+-- 12) Remove public access to private profile columns while preserving discovery.
+create or replace view public.public_profiles
+with (security_barrier = true)
+as
+select
+  id, username, name, avatar, bio, badge_title, banner_url,
+  is_verified, followers_count, following_count, likes_count, created_at
+from public.profiles
+where is_banned = false;
+
+create or replace view public.members
+with (security_barrier = true)
+as
+select
+  id, username, name, avatar, bio, badge_title, banner_url,
+  is_verified, followers_count, following_count, likes_count, created_at
+from public.public_profiles;
+
+revoke all on public.profiles from anon, authenticated;
+grant select, insert, update, delete on public.profiles to authenticated;
+grant select on public.public_profiles, public.members to anon, authenticated;
+
+drop policy if exists "Public read profiles" on public.profiles;
+drop policy if exists "Users can view own profile or admin can view all" on public.profiles;
+drop policy if exists "Profile owner or admin can read private profile" on public.profiles;
+create policy "Profile owner or admin can read private profile"
+  on public.profiles for select
+  using (auth.uid() = id or public.is_admin());
+
 commit;

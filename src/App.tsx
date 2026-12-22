@@ -10,7 +10,7 @@ import {
   saveThemeOption,
 } from './lib/theme';
 import { useRealtimeVisitors } from './lib/visitorTracker';
-import { supabaseService, isOwnerEmail } from './services/supabaseService';
+import { supabaseService } from './services/supabaseService';
 import { MainHomeView } from './components/MainHomeView';
 import { ExploreStudiosView } from './components/ExploreStudiosView';
 import { ShortsView } from './components/ShortsView';
@@ -81,12 +81,7 @@ export type AppRoute =
 
 function checkIsOwner(user: User | null): boolean {
   if (!user || user.isBanned) return false;
-  return Boolean(
-    user.isOwner ||
-      user.isAdmin ||
-      isOwnerEmail(user.email) ||
-      String(user.username || '').trim().toLowerCase() === 'syali6512'
-  );
+  return Boolean(user.isOwner || user.isAdmin);
 }
 
 function getInitialStartupPathname(): string {

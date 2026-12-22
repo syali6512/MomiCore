@@ -205,7 +205,6 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
             avatar: '',
             banner_url: '',
             bio: '',
-            is_confirmed: true,
           },
           { onConflict: 'id' }
         );

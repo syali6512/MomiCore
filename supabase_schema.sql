@@ -107,18 +107,15 @@ begin
     final_username,
     display_name,
     coalesce(nullif(new.raw_user_meta_data->>'avatar', ''), ''),
-    -- syali6512@gmail.com or the very first account is owner / master admin
-    (lower(coalesce(new.email, '')) = 'syali6512@gmail.com' or not exists (select 1 from public.profiles)),
-    (lower(coalesce(new.email, '')) = 'syali6512@gmail.com' or not exists (select 1 from public.profiles)),
-    (new.email_confirmed_at is not null or lower(coalesce(new.email, '')) = 'syali6512@gmail.com'),
-    case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then 999999999 else 1000 end
+    -- New accounts never receive privileged roles from their email or signup order.
+    false,
+    false,
+    (new.email_confirmed_at is not null),
+    1000
   )
   on conflict (id) do update set
     email = coalesce(excluded.email, profiles.email),
-    is_admin = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_admin end,
-    is_verified = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_verified end,
-    is_confirmed = case when new.email_confirmed_at is not null or lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_confirmed end,
-    coins = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' and profiles.coins < 999999999 then 999999999 else profiles.coins end;
+    is_confirmed = coalesce(excluded.is_confirmed, profiles.is_confirmed);
 
   return new;
 end;

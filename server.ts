@@ -444,15 +444,17 @@ async function startServer(): Promise<void> {
   function createRateLimiter(windowMs: number, maxRequests: number) {
     const hits = new Map<string, number[]>();
     return (req: Request, res: Response, next: NextFunction) => {
+      const authUserId = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser?.id;
       const ip = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+      const rateKey = authUserId ? `user:${authUserId}` : `ip:${ip}`;
       const now = Date.now();
-      const recent = (hits.get(ip) || []).filter(ts => now - ts < windowMs);
+      const recent = (hits.get(rateKey) || []).filter(ts => now - ts < windowMs);
       if (recent.length >= maxRequests) {
         res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
         return;
       }
       recent.push(now);
-      hits.set(ip, recent);
+      hits.set(rateKey, recent);
       if (hits.size > 2000) {
         for (const [key, list] of hits.entries()) {
           if (list.every(ts => now - ts >= windowMs)) {
@@ -466,6 +468,7 @@ async function startServer(): Promise<void> {
 
   const publicHeartbeatLimiter = createRateLimiter(60_000, 120);
   const publicFormLimiter = createRateLimiter(60_000, 20);
+  const authenticatedMediaUploadLimiter = createRateLimiter(60_000, 10);
 
   // Server-side Owner authentication via verified Supabase Auth JWT
   const OWNER_USER_ID = (process.env.OWNER_USER_ID || '').trim();
@@ -3048,6 +3051,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/shorts/upload-media',
     requireAuthenticatedUser,
+    authenticatedMediaUploadLimiter,
     express.raw({ type: '*/*', limit: '76mb' }),
     (req: Request, res: Response) => {
       const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();

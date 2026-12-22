@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
 import { User } from '../../types';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { supabaseService } from '../../services/supabaseService';
 import { MomiLogo } from '../MomiLogo';
 import { savePendingAuth } from './AuthLayout';
 import { MomiThemeMode } from '../../lib/theme';
 import { ThemeMenuButton } from '../ThemeMenuButton';
 import {
   buildAuthRedirectUrl,
-  consumeAuthReturnPath,
-  isStandaloneEntryPath,
   peekAuthReturnPath,
   sanitizeInternalReturnPath,
   saveAuthReturnPath,
@@ -35,12 +32,10 @@ interface AuthScreenProps {
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
-  initialTab: _initialTab = 'signup',
   themeMode,
   onSelectTheme,
   onCycleTheme,
   onNavigate,
-  onAuthSuccess,
 }) => {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);

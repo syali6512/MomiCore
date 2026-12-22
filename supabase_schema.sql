@@ -115,7 +115,7 @@ begin
   )
   on conflict (id) do update set
     email = coalesce(excluded.email, profiles.email),
-    is_confirmed = coalesce(excluded.is_confirmed, profiles.is_confirmed);
+    is_confirmed = profiles.is_confirmed or excluded.is_confirmed;
 
   return new;
 end;

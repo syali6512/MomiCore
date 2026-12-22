@@ -122,18 +122,11 @@ function saveLocalProfileAvatar(userId: string, avatarUrl?: string): void {
 
 function mapProfile(row: any, emailOrIndex?: string | number): User {
   const email = typeof emailOrIndex === 'string' ? emailOrIndex : undefined;
-  const isOwner =
-    isOwnerEmail(email) ||
-    isOwnerEmail(row?.email) ||
-    String(row?.username || '').toLowerCase() === 'syali6512';
-
-  const isAdmin = Boolean(row.is_admin) || isOwner;
-  const isVerified = Boolean(row.is_verified || isAdmin);
-
-  let coins = Number(row.coins ?? (isOwner ? 999999999 : 1000));
-  if (isOwner && coins < 999999999) {
-    coins = 999999999;
-  }
+  // Privileged roles and balances come only from the database profile row.
+  const isOwner = false;
+  const isAdmin = Boolean(row.is_admin);
+  const isVerified = Boolean(row.is_verified);
+  const coins = Number(row.coins ?? 1000);
 
   const badgeTitle =
     row.badge_title ||
@@ -281,14 +274,11 @@ export const supabaseService = {
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed && parsed.id) {
-        const isOwner = isOwnerEmail(parsed.email) || String(parsed.username || '').toLowerCase() === 'syali6512';
-        if (isOwner) {
-          parsed.isAdmin = true;
-          parsed.isOwner = true;
-          parsed.isVerified = true;
-          if (Number(parsed.coins || 0) < 999999999) {
-            parsed.coins = 999999999;
-          }
+        // A local cache is never an authority for privileged roles.
+        if (isSupabaseConfigured) {
+          parsed.isAdmin = false;
+          parsed.isOwner = false;
+          parsed.isVerified = false;
         }
         return parsed;
       }
@@ -352,7 +342,7 @@ export const supabaseService = {
     const emailPrefix = (email || 'user').split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_');
     const fallbackUsername = (authUser.user_metadata?.username || emailPrefix).toLowerCase();
     const fallbackName = authUser.user_metadata?.name || emailPrefix;
-    const isOwner = isOwnerEmail(email) || fallbackUsername === 'syali6512';
+    const isOwner = false;
 
     // 1. Try querying `profiles` table
     try {
@@ -398,9 +388,9 @@ export const supabaseService = {
         name: fallbackName,
         avatar: authUser.user_metadata?.avatar || '',
         banner_url: '',
-        is_admin: isOwner,
-        is_verified: isOwner,
-        coins: isOwner ? 999999999 : 1000,
+        is_admin: false,
+        is_verified: false,
+        coins: 1000,
       };
 
       const { data: created } = await supabase
@@ -444,11 +434,11 @@ export const supabaseService = {
       avatar: authUser.user_metadata?.avatar || '',
       bannerUrl: '',
       bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Creator ✨',
-      isAdmin: isOwner || Boolean(authUser.user_metadata?.is_admin),
+      isAdmin: false,
       isOwner,
-      isVerified: isOwner || Boolean(authUser.user_metadata?.is_verified),
+      isVerified: false,
       isBanned: false,
-      coins: isOwner ? 999999999 : 1000,
+      coins: 1000,
       followersCount: isOwner ? 12500 : 0,
       followingCount: 0,
       likesCount: isOwner ? 8500 : 0,
@@ -461,7 +451,7 @@ export const supabaseService = {
   async signUp(email: string, password: string, username: string, name: string): Promise<User> {
     const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
     const cleanEmail = email.trim().toLowerCase();
-    const isOwner = isOwnerEmail(cleanEmail) || cleanUsername === 'syali6512';
+    const isOwner = false;
 
     if (!isSupabaseConfigured) {
       const fallback: User = {
@@ -476,7 +466,7 @@ export const supabaseService = {
         isOwner,
         isVerified: isOwner,
         isBanned: false,
-        coins: isOwner ? 999999999 : 1000,
+        coins: 1000,
         followersCount: isOwner ? 12500 : 0,
         followingCount: 0,
         likesCount: isOwner ? 8500 : 0,
@@ -497,8 +487,8 @@ export const supabaseService = {
             username: cleanUsername,
             name: name.trim() || cleanUsername,
             app_name: 'MomiCore',
-            is_admin: isOwner,
-            is_verified: isOwner,
+            is_admin: false,
+            is_verified: false,
           },
         },
       });
@@ -545,7 +535,7 @@ export const supabaseService = {
         isOwner,
         isVerified: isOwner,
         isBanned: false,
-        coins: isOwner ? 999999999 : 1000,
+        coins: 1000,
         followersCount: isOwner ? 12500 : 0,
         followingCount: 0,
         likesCount: isOwner ? 8500 : 0,
@@ -559,9 +549,9 @@ export const supabaseService = {
             name: name.trim() || cleanUsername,
             avatar: '',
             banner_url: '',
-            is_admin: isOwner,
-            is_verified: isOwner,
-            coins: isOwner ? 999999999 : 1000,
+            is_admin: false,
+            is_verified: false,
+            coins: 1000,
           },
           { onConflict: 'id' }
         );
@@ -693,7 +683,7 @@ export const supabaseService = {
 
   async signIn(email: string, password: string): Promise<User> {
     const cleanEmail = email.trim().toLowerCase();
-    const isOwner = isOwnerEmail(cleanEmail);
+    const isOwner = false;
 
     if (!isSupabaseConfigured) {
       const emailPrefix = cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_');
@@ -709,7 +699,7 @@ export const supabaseService = {
         isOwner,
         isVerified: isOwner,
         isBanned: false,
-        coins: isOwner ? 999999999 : 1000,
+        coins: 1000,
         followersCount: isOwner ? 12500 : 0,
         followingCount: 0,
         likesCount: isOwner ? 8500 : 0,
@@ -739,7 +729,7 @@ export const supabaseService = {
         isOwner,
         isVerified: isOwner,
         isBanned: false,
-        coins: isOwner ? 999999999 : 1000,
+        coins: 1000,
         followersCount: isOwner ? 12500 : 0,
         followingCount: 0,
         likesCount: isOwner ? 8500 : 0,
@@ -761,7 +751,7 @@ export const supabaseService = {
         isOwner,
         isVerified: isOwner,
         isBanned: false,
-        coins: isOwner ? 999999999 : 1000,
+        coins: 1000,
         followersCount: isOwner ? 12500 : 0,
         followingCount: 0,
         likesCount: isOwner ? 8500 : 0,

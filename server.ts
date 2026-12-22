@@ -4047,7 +4047,6 @@ async function startServer(): Promise<void> {
     attempts: number;
   }
 
-  const WA_OTP_SECRET = crypto.randomBytes(32);
   const waOtpStore = new Map<string, WhatsAppOtpRecord>();
   const waRateMap = new Map<string, number[]>();
 
@@ -4064,7 +4063,8 @@ async function startServer(): Promise<void> {
   }
 
   function hashWaOtp(phone: string, code: string): string {
-    return crypto.createHmac('sha256', WA_OTP_SECRET).update(`${phone}:${code}`).digest('hex');
+    const stableSecret = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    return crypto.createHmac('sha256', stableSecret).update(`${phone}:${code}`).digest('hex');
   }
 
   function maskPhone(phone: string): string {
@@ -4096,8 +4096,20 @@ async function startServer(): Promise<void> {
             body: JSON.stringify({
               messaging_product: 'whatsapp',
               to: cleanTo,
-              type: 'text',
-              text: { preview_url: false, body: messageBody },
+              type: 'template',
+              template: {
+                name: (process.env.WHATSAPP_OTP_TEMPLATE_NAME || 'momicore_login_otp').trim(),
+                language: { code: (process.env.WHATSAPP_OTP_TEMPLATE_LANGUAGE || 'en_US').trim() },
+                components: [
+                  { type: 'body', parameters: [{ type: 'text', text: otpCode }] },
+                  {
+                    type: 'button',
+                    sub_type: 'otp',
+                    index: '0',
+                    parameters: [{ type: 'action', action: { otp: otpCode } }],
+                  },
+                ],
+              },
             }),
           }
         );
@@ -4180,6 +4192,11 @@ async function startServer(): Promise<void> {
     if (existing && now - existing.lastSentAt < 60_000) {
       const waitSec = Math.ceil((60_000 - (now - existing.lastSentAt)) / 1000);
       res.status(429).json({ error: `Please wait ${waitSec}s before requesting a new WhatsApp password.` });
+      return;
+    }
+
+    if (!(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()) {
+      res.status(503).json({ error: 'WhatsApp signup needs the Supabase service-role secret configured on the server before codes can be issued.' });
       return;
     }
 

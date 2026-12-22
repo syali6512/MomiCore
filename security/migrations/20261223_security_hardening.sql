@@ -404,4 +404,28 @@ $$;
 grant execute on function public.claim_pioneer_verification(uuid) to authenticated;
 grant execute on function public.claim_pioneer_verification(uuid) to authenticated;
 
+-- Sync OTP/magic-link confirmation into the profile without trusting client updates.
+create or replace function public.sync_auth_confirmation_to_profile()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, auth
+as $
+begin
+  if new.email_confirmed_at is not null and old.email_confirmed_at is null then
+    update public.profiles
+    set is_confirmed = true
+    where id = new.id;
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists trg_sync_auth_confirmation_to_profile on auth.users;
+create trigger trg_sync_auth_confirmation_to_profile
+  after update of email_confirmed_at on auth.users
+  for each row
+  when (new.email_confirmed_at is not null and old.email_confirmed_at is null)
+  execute function public.sync_auth_confirmation_to_profile();
+
 commit;

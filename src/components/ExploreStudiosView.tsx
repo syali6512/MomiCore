@@ -36,6 +36,7 @@ import {
   Play,
   Search,
   Share2,
+  ShoppingBag,
   Sparkles,
   TrendingUp,
   Users,
@@ -86,6 +87,7 @@ interface ExploreStudiosViewProps {
   onOpenShorts: (shortId?: string) => void;
   onOpenStudio: (studio: StudioTargetInfo) => void;
   onOpenAnime?: () => void;
+  onOpenMarket?: () => void;
   onOpenMusic: () => void;
   onOpenJanuary13: () => void;
   onOpenNotifications?: () => void;
@@ -123,6 +125,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
   onOpenShorts,
   onOpenStudio,
   onOpenAnime,
+  onOpenMarket,
   onOpenMusic,
   onOpenJanuary13,
   onOpenNotifications,
@@ -577,6 +580,18 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenMarket && (
+              <button
+                type="button"
+                onClick={onOpenMarket}
+                aria-label="Marketplace"
+                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Market</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenMusic}

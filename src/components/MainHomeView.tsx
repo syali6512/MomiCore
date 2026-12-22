@@ -58,6 +58,7 @@ import {
   MessageCircle,
   MoreHorizontal,
   Music,
+  ShoppingBag,
   Pause,
   Play,
   Plus,
@@ -146,6 +147,7 @@ interface MainHomeViewProps {
   onOpenExplore: (searchQuery?: string) => void;
   onOpenStudio: (studio: StudioTargetInfo) => void;
   onOpenAnime?: () => void;
+  onOpenMarket?: () => void;
   onOpenMusic: () => void;
   currentMusicTrack?: AudiusTrack | null;
   isMusicPlaying?: boolean;
@@ -198,6 +200,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   onOpenExplore,
   onOpenStudio,
   onOpenAnime,
+  onOpenMarket,
   onOpenMusic,
   currentMusicTrack = null,
   isMusicPlaying = false,
@@ -1970,6 +1973,18 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             >
               <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 momi-gold" />
             </button>
+
+            {onOpenMarket && (
+              <button
+                type="button"
+                onClick={onOpenMarket}
+                aria-label="Marketplace"
+                className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Market</span>
+              </button>
+            )}
 
             <button
               type="button"

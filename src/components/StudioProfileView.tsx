@@ -40,6 +40,7 @@ import {
   Play,
   Share2,
   ShieldCheck,
+  ShoppingBag,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -97,6 +98,7 @@ interface StudioProfileViewProps {
   onOpenJanuary13: () => void;
   onOpenOwnerDashboard: () => void;
   onOpenPrivateAnime?: () => void;
+  onOpenMarket?: () => void;
   onOpenMusic?: () => void;
   onOpenLite?: () => void;
   onMessageStudio?: (peerUserId: string) => void;
@@ -183,6 +185,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   onOpenJanuary13,
   onOpenOwnerDashboard,
   onOpenPrivateAnime,
+  onOpenMarket,
   onOpenMusic,
   onOpenLite,
   onMessageStudio,
@@ -892,6 +895,16 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                 >
                   <Smartphone className="w-4 h-4" />
                   <span>Lite App</span>
+                </button>
+              )}
+              {onOpenMarket && (
+                <button
+                  type="button"
+                  onClick={onOpenMarket}
+                  className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  <span>Market</span>
                 </button>
               )}
               {onOpenMusic && (

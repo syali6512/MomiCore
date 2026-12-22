@@ -15,6 +15,7 @@ const ALLOWED_PATH_PREFIXES = [
   '/studio',
   '/profile',
   '/notifications',
+  '/market',
   '/music',
   '/anime',
   '/january-13',

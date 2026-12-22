@@ -1,16 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { Product, User, CartItem } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { ShoppingBag, ShoppingCart, Search, Star, Wallet, CheckCircle2, CreditCard, AlertCircle, Loader2, Trash2, X } from 'lucide-react';
+import { ShoppingBag, ShoppingCart, Search, Star, Wallet, CheckCircle2, CreditCard, AlertCircle, Loader2, Trash2, X, ArrowLeft, LogIn } from 'lucide-react';
 import { AdsterraBanner300x250 } from './AdsterraBanner300x250';
 
 interface MarketViewProps {
   currentUser: User | null;
   onUpdateUser: (user: User) => void;
   onRequireAuth?: () => void;
+  onBack?: () => void;
 }
 
-export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUser, onRequireAuth }) => {
+export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUser, onRequireAuth, onBack }) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -151,32 +152,67 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 space-y-5 sm:space-y-6 overflow-x-clip">
+    <div className="min-h-[100dvh] momi-shell">
+      {onBack && (
+        <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b px-3 sm:px-4 py-2.5">
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onBack}
+              className="mc-btn-raised min-h-[36px] px-3 rounded-full text-xs font-bold momi-gold flex items-center gap-1.5"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+            <h1 className="font-display text-sm sm:text-base font-bold momi-gold flex items-center gap-1.5">
+              <ShoppingBag className="w-4 h-4" />
+              <span>Marketplace</span>
+            </h1>
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/40 text-emerald-300">
+              Public
+            </span>
+          </div>
+        </header>
+      )}
+      <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 space-y-5 sm:space-y-6 overflow-x-clip">
       {/* Formal Atelier Banner */}
       <div className="momi-hero rounded-2xl p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
           <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold flex items-center gap-2 mb-1.5">
             <ShoppingBag className="w-3.5 h-3.5" />
-            <span>MomiCore Official Market · Wallet Treasury</span>
+            <span>MomiCore Official Market · Open to Everyone</span>
           </p>
           <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text mb-1">
             Curated Atelier &amp; Easypaisa Topup
           </h2>
           <p className="text-xs momi-muted">
-            Acquire flagship essentials with wallet credits or verify Easypaisa transfers directly in Supabase.
+            {currentUser
+              ? 'Acquire flagship essentials with wallet credits or verify Easypaisa transfers directly.'
+              : 'Browse all products publicly. Sign in only when you are ready to add to cart or place an order.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="momi-surface-elevated rounded-xl px-4 py-2.5 flex items-center gap-3 border momi-border">
-            <Wallet className="w-5 h-5 momi-gold shrink-0" />
-            <div>
-              <p className="text-[10px] momi-muted uppercase tracking-[0.15em] font-medium">Wallet Balance</p>
-              <p className="text-sm font-bold momi-gold font-mono-tabular">
-                {currentUser?.isAdmin ? '∞ Unlimited (Owner)' : `Rs. ${((currentUser?.coins ?? 0) * 10).toLocaleString()} PKR`}
-              </p>
+          {currentUser ? (
+            <div className="momi-surface-elevated rounded-xl px-4 py-2.5 flex items-center gap-3 border momi-border">
+              <Wallet className="w-5 h-5 momi-gold shrink-0" />
+              <div>
+                <p className="text-[10px] momi-muted uppercase tracking-[0.15em] font-medium">Wallet Balance</p>
+                <p className="text-sm font-bold momi-gold font-mono-tabular">
+                  {currentUser.isAdmin ? '∞ Unlimited (Owner)' : `Rs. ${(currentUser.coins * 10).toLocaleString()} PKR`}
+                </p>
+              </div>
             </div>
-          </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onRequireAuth?.()}
+              className="min-h-[44px] px-4 py-2.5 mc-btn-raised momi-gold rounded-xl flex items-center gap-2 font-semibold text-xs whitespace-nowrap"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>Sign In to Order</span>
+            </button>
+          )}
 
           <button
             onClick={() => (currentUser ? setShowDepositModal(true) : onRequireAuth?.())}
@@ -488,6 +524,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
         </div>
       )}
       <AdsterraBanner300x250 />
+      </div>
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, Check, ExternalLink, LayoutGrid, X } from 'lucide-react';
+import { Bell, Check, ExternalLink, LayoutGrid, ShoppingBag, X } from 'lucide-react';
 
 export type MomiAppKey = 'core' | 'lite' | 'messenger';
 
@@ -7,6 +7,7 @@ interface AppSwitcherButtonProps {
   currentApp: MomiAppKey;
   unreadNotificationsCount?: number;
   onOpenNotifications?: () => void;
+  onOpenMarket?: () => void;
   onOpenCore?: () => void;
   onOpenLite?: () => void;
   onOpenMessenger?: () => void;
@@ -54,6 +55,7 @@ export const AppSwitcherButton: React.FC<AppSwitcherButtonProps> = ({
   currentApp,
   unreadNotificationsCount = 0,
   onOpenNotifications,
+  onOpenMarket,
   onOpenCore,
   onOpenLite,
   onOpenMessenger,
@@ -169,6 +171,27 @@ export const AppSwitcherButton: React.FC<AppSwitcherButtonProps> = ({
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  if (onOpenMarket) {
+                    onOpenMarket();
+                  } else if (typeof window !== 'undefined') {
+                    window.location.assign('/market');
+                  }
+                }}
+                className="w-full mc-btn-raised min-h-[36px] px-3 rounded-xl text-xs font-bold momi-gold flex items-center justify-between gap-2 mt-1"
+              >
+                <span className="flex items-center gap-2">
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>Marketplace</span>
+                </span>
+                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/50 text-emerald-300">
+                  Public
+                </span>
+              </button>
 
               {onOpenNotifications && (
                 <button

@@ -55,6 +55,9 @@ const MomiCoreLiteView = lazy(() =>
 const MomiMessengerView = lazy(() =>
   import('./components/MomiMessengerView').then(m => ({ default: m.MomiMessengerView }))
 );
+const MarketView = lazy(() =>
+  import('./components/MarketView').then(m => ({ default: m.MarketView }))
+);
 
 export type AppRoute =
   | '/'
@@ -74,6 +77,7 @@ export type AppRoute =
   | '/forgot-password'
   | '/january-13'
   | '/anime'
+  | '/market'
   | '/music'
   | '/notifications'
   | '/admin'
@@ -175,6 +179,7 @@ export default function App() {
     ? 'studio'
     : 'shorts';
   const isAnimeRoute = pathname === '/anime' || pathname.startsWith('/anime/');
+  const isMarketRoute = pathname === '/market' || pathname.startsWith('/market/');
   const isMusicRoute = pathname === '/music' || pathname.startsWith('/music/');
   const isNotificationsRoute =
     pathname === '/notifications' || pathname.startsWith('/notifications/');
@@ -198,6 +203,8 @@ export default function App() {
   useRealtimeVisitors(
     isShortsRoute
       ? 'shorts'
+      : isMarketRoute
+      ? 'market'
       : isAuthRoute
       ? 'auth'
       : isOwner || isAdminRoute || isAdminSlidesRoute
@@ -829,6 +836,7 @@ export default function App() {
           }}
           onOpenStudio={studio => handleOpenStudioPage(studio, '/explore')}
           onOpenAnime={isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
+          onOpenMarket={() => navigateTo('/market')}
           onOpenMusic={() => navigateTo('/music')}
           onOpenJanuary13={() => navigateTo('/january-13')}
           onOpenNotifications={() => navigateTo('/notifications')}
@@ -864,6 +872,21 @@ export default function App() {
           }}
           onUnreadCountChange={setUnreadNotificationsCount}
         />
+      ) : isMarketRoute ? (
+        <Suspense
+          fallback={
+            <div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">
+              Loading Marketplace...
+            </div>
+          }
+        >
+          <MarketView
+            currentUser={currentUser}
+            onUpdateUser={updated => setCurrentUser(updated)}
+            onRequireAuth={() => openUploadAuth('stay', 'signin')}
+            onBack={() => navigateTo('/')}
+          />
+        </Suspense>
       ) : isMusicRoute ? (
         <MusicView
           currentTrack={currentMusicTrack}
@@ -937,6 +960,10 @@ export default function App() {
                 }
               : undefined
           }
+          onOpenMarket={() => {
+            setOwnerMode('none');
+            navigateTo('/market');
+          }}
           onOpenMusic={() => {
             setOwnerMode('none');
             navigateTo('/music');
@@ -1070,6 +1097,7 @@ export default function App() {
           }}
           onOpenStudio={studio => handleOpenStudioPage(studio, '/')}
           onOpenAnime={isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
+          onOpenMarket={() => navigateTo('/market')}
           onOpenMusic={() => navigateTo('/music')}
           currentMusicTrack={currentMusicTrack}
           isMusicPlaying={isMusicPlaying}

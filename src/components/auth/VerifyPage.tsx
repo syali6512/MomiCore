@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { isOwnerEmail, supabaseService } from '../../services/supabaseService';
+import { supabaseService } from '../../services/supabaseService';
 import {
   buildAuthRedirectUrl,
   consumeAuthReturnPath,
@@ -195,7 +195,6 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
           resolvedStudioName.toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
           cleanEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_')
         ).slice(0, 40);
-        const ownerFlag = isOwnerEmail(cleanEmail);
 
         const { error: profileError } = await supabase.from('profiles').upsert(
           {

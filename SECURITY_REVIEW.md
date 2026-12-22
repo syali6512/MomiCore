@@ -11,6 +11,9 @@
 - Restricted note creation to rows whose user_id matches auth.uid().
 - Restricted new shorts uploads to a storage folder named with the authenticated user's UUID, and changed the resumable uploader to generate that path.
 - Disabled the client-callable award_game_reward RPC until scores and rewards are validated by trusted server-side logic.
+- Changed the primary account entry screen to email OTP/link and Google OAuth only; removed password, name and studio-name fields from initial registration.
+- Removed email-address, username and browser-local-cache based admin elevation from the main profile service and route gate. Admin status is now read from the database profile row; new profiles are non-admin by default.
+- Updated the base schema signup trigger as well as the hardening migration so fresh installs do not promote the first account or a matching email automatically.
 
 ## Launch blockers still requiring remediation
 
@@ -36,3 +39,18 @@ Do not apply the migration directly to production without first testing it again
 - Automated dependency/security scans and application tests pass.
 - Staging deployment passes authenticated and unauthenticated penetration tests.
 - Production configuration, backups, monitoring and incident response are reviewed.
+
+
+## Authentication decision and implementation
+
+The intended public sign-in/sign-up methods are **email verification (OTP/link)** and **Continue with Google**. The email path uses Supabase `signInWithOtp` with `shouldCreateUser: true`, then verifies using OTP type `email`. Google uses Supabase OAuth. No password is requested on the primary authentication screen. Password-recovery components remain in the repository but are no longer linked from the primary screen; remove or formally retire them after checking all standalone app entry points.
+
+Admin rights must be assigned to the verified platform-owner auth UUID through a controlled database/dashboard operation. Matching an email or username is not proof of ownership. Existing privileged profile rows are not bulk-demoted by the migration. The profile service no longer invents admin status from the email address, username, auth metadata or local cache.
+
+## Additional verification still required
+
+- Confirm Supabase Auth email OTP templates, expiry, resend throttling, allowed redirect URLs, Google provider credentials and OAuth redirect URLs in the actual Supabase project.
+- Confirm all standalone app entry points use the same email/Google flow; check for legacy password or PIN/passkey screens and direct calls to old auth helpers.
+- Validate the auth trigger, confirmation-sync trigger and profile RLS together in staging. In particular, verify a user cannot set `profiles.is_confirmed` to true and thereby cause `auth.users.email_confirmed_at` to be set.
+- The repository's base schema still defines a public profile SELECT policy and a `members` view selecting all profile columns. Profile privacy remains a launch blocker.
+- Inspect the live database for additional permissive policies not represented in `supabase_schema.sql`. PostgreSQL permissive policies combine with OR; leaving an older broad policy in place can negate a new restrictive policy.

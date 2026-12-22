@@ -91,7 +91,7 @@ export async function uploadVideoResumable(
   // Reuse the exact same objectPath when resuming the same file so chunks continue from the same offset
   let objectPath = getStoredObjectPath(fingerprintKey);
   if (!objectPath) {
-    objectPath = `${objectPathPrefix}_${userId}_${Date.now()}_${Math.random()
+    objectPath = `${userId}/${objectPathPrefix}_${Date.now()}_${Math.random()
       .toString(36)
       .slice(2, 7)}.${ext}`;
     setStoredObjectPath(fingerprintKey, objectPath);

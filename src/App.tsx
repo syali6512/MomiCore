@@ -1171,7 +1171,7 @@ export default function App() {
         onOpenSignIn={() => openUploadAuth('stay', 'signin')}
       />
 
-      {/* Unified Account Sign-In / Sign-Up Chooser (Email, Google/Gmail & WhatsApp) */}
+      {/* Unified Account Sign-In / Sign-Up Chooser (Gmail/Email & Google) */}
       <UploadAuthModal
         isOpen={isUploadAuthOpen}
         onClose={() => {

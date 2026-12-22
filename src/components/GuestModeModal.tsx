@@ -123,7 +123,7 @@ export const GuestModeModal: React.FC<GuestModeModalProps> = ({
             }}
             className="w-full min-h-[40px] rounded-xl mc-btn-raised text-xs font-semibold momi-gold transition"
           >
-            Sign in with Google or WhatsApp
+            Sign in with Email or Google
           </button>
         </div>
       </div>

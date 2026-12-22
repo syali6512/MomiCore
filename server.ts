@@ -468,7 +468,7 @@ async function startServer(): Promise<void> {
   const publicFormLimiter = createRateLimiter(60_000, 20);
 
   // Server-side Owner authentication via verified Supabase Auth JWT
-  const OWNER_EMAIL = (process.env.OWNER_EMAIL || 'syali6512@gmail.com').trim().toLowerCase();
+  const OWNER_USER_ID = (process.env.OWNER_USER_ID || '').trim();
   const SUPABASE_URL = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const SUPABASE_KEY = (
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
@@ -483,6 +483,8 @@ async function startServer(): Promise<void> {
     username: string;
     name: string;
     avatar?: string;
+    isAdmin: boolean;
+    isBanned: boolean;
   }
 
   const userTokenCache = new Map<string, { user: VerifiedSupabaseUser; expiresAt: number }>();
@@ -520,6 +522,26 @@ async function startServer(): Promise<void> {
       const email = typeof userData?.email === 'string' ? userData.email.trim().toLowerCase() : '';
       if (!id || !email) return null;
       const emailPrefix = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_') || 'creator';
+      // Authorization comes from the database profile, never from a matching email or username.
+      let isAdmin = false;
+      let isBanned = false;
+      const profileRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/profiles?select=is_admin,is_banned&id=eq.${encodeURIComponent(id)}&limit=1`,
+        {
+          method: 'GET',
+          headers: {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      if (profileRes.ok) {
+        const profileRows = await profileRes.json();
+        const profileRow = Array.isArray(profileRows) ? profileRows[0] : null;
+        isAdmin = Boolean(profileRow?.is_admin);
+        isBanned = Boolean(profileRow?.is_banned);
+      }
+
       const verifiedUser: VerifiedSupabaseUser = {
         id,
         email,
@@ -529,6 +551,8 @@ async function startServer(): Promise<void> {
           .replace(/[^a-z0-9_]/g, '_') || emailPrefix,
         name: String(userData?.user_metadata?.name || emailPrefix).trim().slice(0, 80) || emailPrefix,
         avatar: typeof userData?.user_metadata?.avatar === 'string' ? userData.user_metadata.avatar : undefined,
+        isAdmin,
+        isBanned,
       };
       userTokenCache.set(tokenHash, { user: verifiedUser, expiresAt: Date.now() + 30_000 });
       return verifiedUser;
@@ -537,9 +561,9 @@ async function startServer(): Promise<void> {
     }
   }
 
-  async function verifyOwnerToken(token: string): Promise<string | null> {
+  async function verifyOwnerToken(token: string): Promise<VerifiedSupabaseUser | null> {
     const user = await verifySupabaseUser(token);
-    return user ? user.email : null;
+    return user && user.isAdmin && !user.isBanned ? user : null;
   }
 
   async function requireOwner(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -550,13 +574,14 @@ async function startServer(): Promise<void> {
       res.status(401).json({ error: 'Owner authentication required.' });
       return;
     }
-    const verifiedEmail = await verifyOwnerToken(token);
-    if (!verifiedEmail) {
-      res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
-      return;
-    }
-    if (verifiedEmail !== OWNER_EMAIL) {
-      res.status(403).json({ error: 'Restricted strictly to the MomiCore Founder & Owner account.' });
+    const adminUser = await verifyOwnerToken(token);
+    if (!adminUser) {
+      const verifiedUser = await verifySupabaseUser(token);
+      if (!verifiedUser) {
+        res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+        return;
+      }
+      res.status(403).json({ error: 'Administrator privileges required.' });
       return;
     }
     next();
@@ -3081,7 +3106,7 @@ async function startServer(): Promise<void> {
         coverUrl: sanitizeSafeMediaUrl(req.body?.authorCover, ''),
         category,
         bio: (typeof req.body?.authorBio === 'string' && req.body.authorBio.trim().slice(0, 300)) || 'MomiCore Creator',
-        isVerified: authUser.email === OWNER_EMAIL,
+        isVerified: false,
         updatedAt: new Date().toISOString(),
       };
       shortsStore.profiles[profile.id] = profile;
@@ -3143,7 +3168,7 @@ async function startServer(): Promise<void> {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
     const profileId = req.params.profileId;
     let target = resolveShortsProfile(profileId);
-    const isPlatformOwner = authUser.email === OWNER_EMAIL;
+    const isPlatformOwner = authUser.isAdmin && !authUser.isBanned;
 
     if (!target) {
       if (authUser.id !== profileId && !isPlatformOwner) {
@@ -3284,7 +3309,7 @@ async function startServer(): Promise<void> {
       if (!row?.id || DEMO_PERSONA_IDS.has(String(row.id))) continue;
       const id = String(row.id);
       const uname = String(row.username || 'creator');
-      const isOwnerAccount = uname.toLowerCase() === 'syali6512' || uname.toLowerCase() === OWNER_EMAIL.split('@')[0];
+      const isOwnerAccount = Boolean(OWNER_USER_ID) && id === OWNER_USER_ID;
       byId.set(id, {
         id,
         username: uname,
@@ -3335,8 +3360,7 @@ async function startServer(): Promise<void> {
     for (const p of Object.values(shortsStore.profiles)) {
       if (DEMO_PERSONA_IDS.has(p.id)) continue;
       const existing = byId.get(p.id);
-      const isOwnerAccount =
-        existing?.isOwner || p.username.toLowerCase() === 'syali6512' || p.username.toLowerCase() === OWNER_EMAIL.split('@')[0];
+      const isOwnerAccount = Boolean(OWNER_USER_ID) && p.id === OWNER_USER_ID;
       byId.set(p.id, {
         id: p.id,
         username: p.username || existing?.username || 'creator',
@@ -3826,15 +3850,16 @@ async function startServer(): Promise<void> {
     const authHeader = String(req.headers.authorization || '');
     const ownerToken = /^Bearer\s+(.+)$/i.exec(authHeader)?.[1]?.trim() || '';
     const currentOwner = ownerToken ? await verifySupabaseUser(ownerToken) : null;
+    const supabaseUsers = ownerToken ? await fetchSupabaseProfilesRest(ownerToken) : [];
+    const targetSupabaseUser = supabaseUsers.find(row => String(row.id) === userId);
     const shortsTarget = resolveShortsProfile(userId);
     const showcaseTarget = landingStore.showcaseUsers.find(u => u.id === userId);
     const targetName = shortsTarget?.name || showcaseTarget?.name || '';
-    const targetUsername = (shortsTarget?.username || showcaseTarget?.username || '').toLowerCase();
 
     if (
       (currentOwner && currentOwner.id === userId) ||
-      targetUsername === 'syali6512' ||
-      targetUsername === OWNER_EMAIL.split('@')[0]
+      Boolean(targetSupabaseUser?.is_admin) ||
+      (Boolean(OWNER_USER_ID) && userId === OWNER_USER_ID)
     ) {
       res.status(403).json({ error: 'Cannot delete the platform owner account.' });
       return;

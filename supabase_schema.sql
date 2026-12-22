@@ -56,7 +56,7 @@ security definer
 set search_path = public
 as $$
 begin
-  if coalesce(auth.role(), '') in ('anon', 'authenticated') and not public.is_admin() then
+  if auth.uid() is not null and not public.is_admin() then
     if tg_op = 'INSERT' then
       new.is_admin := false;
       new.is_verified := false;

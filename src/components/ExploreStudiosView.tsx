@@ -167,8 +167,8 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
       try {
         const [profilesRes, studiosRes, postsRes, likesRes] = await Promise.all([
           supabase
-            .from('profiles')
-            .select('id, username, name, avatar, banner_url, bio, is_verified, is_banned')
+            .from('public_profiles')
+            .select('id, username, name, avatar, banner_url, bio, is_verified')
             .order('created_at', { ascending: false })
             .limit(40),
           supabase.from('studios').select('*').limit(60),

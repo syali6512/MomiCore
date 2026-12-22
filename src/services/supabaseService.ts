@@ -369,20 +369,6 @@ export const supabaseService = {
           return null;
         }
 
-        // If owner, ensure Supabase DB has master admin and unlimited credits
-        if (isOwner && (!data.is_admin || data.coins < 999999999)) {
-          (async () => {
-            try {
-              await supabase
-                .from('profiles')
-                .update({ is_admin: true, is_verified: true, coins: 999999999 })
-                .eq('id', authUser.id);
-            } catch {
-              // Ignore
-            }
-          })();
-        }
-
         this.saveLocallyStoredUser(profile);
         return profile;
       }

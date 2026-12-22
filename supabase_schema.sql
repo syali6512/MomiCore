@@ -64,11 +64,16 @@ begin
       new.is_confirmed := false;
       new.coins := 1000;
     else
+      -- These two fields remain immutable to ordinary profile owners.
+      -- Trusted SECURITY DEFINER wallet/verification functions explicitly set
+      -- the transaction-local guard below before making validated changes.
       new.is_admin := old.is_admin;
-      new.is_verified := old.is_verified;
       new.is_banned := old.is_banned;
-      new.is_confirmed := old.is_confirmed;
-      new.coins := old.coins;
+      if current_setting('momicore.allow_sensitive_profile_update', true) is distinct from 'on' then
+        new.is_verified := old.is_verified;
+        new.is_confirmed := old.is_confirmed;
+        new.coins := old.coins;
+      end if;
     end if;
   end if;
   return new;
@@ -719,40 +724,12 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-declare
-  v_uid uuid := auth.uid();
-  v_profile public.profiles;
-  v_fee_coins integer := greatest(1, floor(p_entry_fee_pkr / 10));
 begin
-  if v_uid is null then
-    raise exception 'Authentication required';
-  end if;
-
-  select * into v_profile from public.profiles where id = v_uid for update;
-  if v_profile.coins < v_fee_coins then
-    raise exception 'Insufficient PKR balance';
-  end if;
-
-  update public.profiles
-  set coins = coins - v_fee_coins
-  where id = v_uid
-  returning coins into v_profile.coins;
-
-  insert into public.transactions (user_id, username, type, amount_coins, amount_pkr, description, status)
-  values (
-    v_uid,
-    v_profile.username,
-    'game_fee',
-    -v_fee_coins,
-    -p_entry_fee_pkr,
-    'Ludo Star Room Entry Fee - ' || p_room_name,
-    'completed'
-  );
-
-  return v_profile.coins;
+  raise exception 'Paid-room entry is temporarily disabled pending server-controlled room pricing.';
 end;
 $$;
 
+revoke all on function public.enter_ludo_paid_room(text, integer) from public, anon, authenticated;
 -- Award Game Score & Prize Coins
 create or replace function public.award_game_reward(
   p_game_name text,
@@ -787,6 +764,8 @@ begin
   if v_uid is null then
     raise exception 'Authentication required';
   end if;
+
+  perform set_config('momicore.allow_sensitive_profile_update', 'on', true);
 
   select
     coalesce(floor(sum(p.price * ci.quantity) * 10), 0)::integer,
@@ -842,6 +821,7 @@ begin
   if v_uid is null then
     raise exception 'Authentication required';
   end if;
+  perform set_config('momicore.allow_sensitive_profile_update', 'on', true);
   if p_amount_coins <= 0 then
     raise exception 'Tip amount must be positive';
   end if;
@@ -2221,6 +2201,7 @@ begin
   end if;
 
   v_uid := coalesce(p_user_id, v_uid);
+  perform set_config('momicore.allow_sensitive_profile_update', 'on', true);
 
   select count(*)::integer into v_count
   from public.posts

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { isOwnerEmail, supabaseService } from '../../services/supabaseService';
+import { supabaseService } from '../../services/supabaseService';
 import {
   buildAuthRedirectUrl,
   consumeAuthReturnPath,
@@ -39,7 +39,7 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
     )
   );
   const [notice, setNotice] = useState(
-    initialPending?.notice || 'We sent a 6-digit code to your email'
+    initialPending?.notice || 'We sent a sign-in code or link to your email'
   );
 
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
@@ -162,7 +162,7 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
       const { data, error } = await supabase.auth.verifyOtp({
         email: cleanEmail,
         token: code,
-        type: mode === 'recovery' ? 'recovery' : 'signup',
+        type: mode === 'recovery' ? 'recovery' : 'email',
       });
 
       if (error || (!data.user && !data.session)) {
@@ -195,7 +195,6 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
           resolvedStudioName.toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
           cleanEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_')
         ).slice(0, 40);
-        const ownerFlag = isOwnerEmail(cleanEmail);
 
         await supabase.from('profiles').upsert(
           {
@@ -206,10 +205,8 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
             avatar: '',
             banner_url: '',
             bio: '',
-            is_admin: ownerFlag,
-            is_verified: ownerFlag,
             is_confirmed: true,
-            coins: ownerFlag ? 999999999 : 1000,
+            coins: 1000,
           },
           { onConflict: 'id' }
         );
@@ -222,7 +219,7 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
             avatar: '',
             cover_url: '',
             bio: '',
-            is_verified: ownerFlag,
+            is_verified: false,
           },
           { onConflict: 'user_id' }
         );
@@ -233,7 +230,7 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
               user_id: userId,
               name: resolvedStudioName,
               handle: resolvedUsername,
-              is_verified: ownerFlag,
+              is_verified: false,
             })
             .then(() => undefined, () => undefined);
         }
@@ -290,11 +287,12 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
         });
         if (error) throw error;
       } else {
-        const { error } = await supabase.auth.resend({
-          type: 'signup',
+        const { error } = await supabase.auth.signInWithOtp({
           email: cleanEmail,
           options: {
             emailRedirectTo: targetRedirect,
+            shouldCreateUser: true,
+            data: { app_name: 'MomiCore' },
           },
         });
         if (error) throw error;

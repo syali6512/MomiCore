@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { User } from '../../types';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { supabaseService, isOwnerEmail } from '../../services/supabaseService';
 import { MomiLogo } from '../MomiLogo';
 import { savePendingAuth } from './AuthLayout';
 import { MomiThemeMode } from '../../lib/theme';
@@ -41,7 +40,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onSelectTheme,
   onCycleTheme,
   onNavigate,
-  onAuthSuccess,
 }) => {
   const [tab, setTab] = useState<'signin' | 'signup'>(initialTab);
   const [creatorName, setCreatorName] = useState('');

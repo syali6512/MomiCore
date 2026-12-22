@@ -5,7 +5,7 @@
 begin;
 
 -- 1) Never grant administrator privileges merely because an account is the first signup.
--- The explicit owner email remains the only automatic bootstrap identity.
+-- No email address or first-signup rule grants administrator privileges.
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql

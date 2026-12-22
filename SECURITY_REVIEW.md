@@ -7,7 +7,7 @@
 ## Changes in this branch
 
 - Removed automatic administrator promotion for the first account created.
-- Kept explicit owner-email bootstrap and removed the username-substring promotion path; the migration also demotes profiles that were promoted solely by the old username-substring rule, except the exact owner email.
+- Removed all automatic administrator promotion during signup. The existing owner account must be verified by UUID and granted admin manually through a controlled Supabase dashboard operation; existing admin flags are not bulk-changed by this migration.
 - Restricted note creation to rows whose user_id matches auth.uid().
 - Restricted new shorts uploads to a storage folder named with the authenticated user's UUID, and changed the resumable uploader to generate that path.
 - Disabled the client-callable award_game_reward RPC until scores and rewards are validated by trusted server-side logic.
@@ -25,7 +25,7 @@
 
 ## Deployment warning
 
-Do not apply the migration directly to production without first testing it against a staging database and confirming that the owner account is correct. The storage path policy will reject uploads whose object names do not begin with the authenticated user's UUID. Existing objects are not automatically moved.
+Do not apply the migration directly to production without first testing it against a staging database. Before deployment, verify the platform owner's auth.users UUID and preserve/restore the correct admin flag through a controlled dashboard-only operation. The storage path policy will reject uploads whose object names do not begin with the authenticated user's UUID. Existing objects are not automatically moved.
 
 ## Acceptance criteria before marketing
 

@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { AuthLayout, savePendingAuth } from './AuthLayout';
+import {
+  buildAuthRedirectUrl,
+  peekAuthReturnPath,
+  sanitizeInternalReturnPath,
+  saveAuthReturnPath,
+} from '../../utils/authRedirect';
 import { Eye, EyeOff, Loader2, Mail, Lock, User as UserIcon, AlertCircle } from 'lucide-react';
 
 interface SignupPageProps {
@@ -59,10 +65,21 @@ export const SignupPage: React.FC<SignupPageProps> = ({ onNavigate }) => {
         cleanName.toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
         cleanEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_');
 
+      const queryReturn =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('returnTo')
+          : null;
+      const returnPath = sanitizeInternalReturnPath(
+        queryReturn || peekAuthReturnPath(),
+        '/shorts'
+      );
+      saveAuthReturnPath(returnPath);
+
       const { data, error } = await supabase.auth.signUp({
         email: cleanEmail,
         password,
         options: {
+          emailRedirectTo: buildAuthRedirectUrl(returnPath),
           data: {
             display_name: cleanName,
             full_name: cleanName,
@@ -86,6 +103,7 @@ export const SignupPage: React.FC<SignupPageProps> = ({ onNavigate }) => {
         email: cleanEmail,
         mode: 'signup',
         fullName: cleanName,
+        returnPath,
         notice: 'We sent a 6-digit code to your email',
       });
 

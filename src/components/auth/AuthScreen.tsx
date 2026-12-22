@@ -7,6 +7,14 @@ import { savePendingAuth } from './AuthLayout';
 import { MomiThemeMode } from '../../lib/theme';
 import { ThemeMenuButton } from '../ThemeMenuButton';
 import {
+  buildAuthRedirectUrl,
+  consumeAuthReturnPath,
+  isStandaloneEntryPath,
+  peekAuthReturnPath,
+  sanitizeInternalReturnPath,
+  saveAuthReturnPath,
+} from '../../utils/authRedirect';
+import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
@@ -77,6 +85,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
     setLoading(true);
     try {
+      const queryReturn =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('returnTo')
+          : null;
+      const resolvedReturnPath = sanitizeInternalReturnPath(
+        queryReturn || peekAuthReturnPath(),
+        tab === 'signup' ? '/profile' : '/shorts'
+      );
+      const goBackToApp = (fallback: '/profile' | '/' | '/shorts') => {
+        const finalTarget = sanitizeInternalReturnPath(
+          consumeAuthReturnPath() || resolvedReturnPath,
+          fallback
+        );
+        if (isStandaloneEntryPath(finalTarget) && typeof window !== 'undefined') {
+          window.location.replace(finalTarget);
+        } else {
+          onNavigate(finalTarget as any);
+        }
+      };
+
       if (tab === 'signup') {
         const emailPrefix =
           cleanEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'studio';
@@ -89,10 +117,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             .replace(/^_+|_+$/g, '')
             .slice(0, 32) || emailPrefix;
 
+        saveAuthReturnPath(resolvedReturnPath);
+
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
           options: {
+            emailRedirectTo: buildAuthRedirectUrl(resolvedReturnPath),
             data: {
               display_name: resolvedStudioName,
               full_name: resolvedPersonName,
@@ -162,7 +193,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           const profile = await supabaseService.getCurrentProfile();
           if (profile) onAuthSuccess(profile);
-          onNavigate('/profile');
+          goBackToApp('/profile');
           return;
         }
 
@@ -172,7 +203,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           fullName: resolvedPersonName,
           studioName: resolvedStudioName,
           username: resolvedHandle,
-          notice: 'We sent a 6-digit code to your email',
+          returnPath: resolvedReturnPath,
+          notice: 'We sent a 6-digit code (or confirmation link) to your email',
         });
         onNavigate('/verify');
         return;
@@ -187,10 +219,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       if (error) {
         const msg = String(error.message || '').toLowerCase();
         if (msg.includes('email not confirmed') || msg.includes('not verified')) {
-          await supabase.auth.resend({ type: 'signup', email: cleanEmail }).catch(() => {});
+          saveAuthReturnPath(resolvedReturnPath);
+          await supabase.auth
+            .resend({
+              type: 'signup',
+              email: cleanEmail,
+              options: {
+                emailRedirectTo: buildAuthRedirectUrl(resolvedReturnPath),
+              },
+            })
+            .catch(() => {});
           savePendingAuth({
             email: cleanEmail,
             mode: 'signup',
+            returnPath: resolvedReturnPath,
             notice: 'Please verify your email first. We sent a 6-digit code to your email.',
           });
           onNavigate('/verify');
@@ -207,10 +249,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       const profile = await supabaseService.getCurrentProfile();
       if (data.user && !data.user.email_confirmed_at && !profile?.isConfirmed) {
         await supabase.auth.signOut().catch(() => {});
-        await supabase.auth.resend({ type: 'signup', email: cleanEmail }).catch(() => {});
+        saveAuthReturnPath(resolvedReturnPath);
+        await supabase.auth
+          .resend({
+            type: 'signup',
+            email: cleanEmail,
+            options: {
+              emailRedirectTo: buildAuthRedirectUrl(resolvedReturnPath),
+            },
+          })
+          .catch(() => {});
         savePendingAuth({
           email: cleanEmail,
           mode: 'signup',
+          returnPath: resolvedReturnPath,
           notice: 'Please verify your email first. We sent a 6-digit code to your email.',
         });
         onNavigate('/verify');
@@ -220,7 +272,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       if (profile) {
         onAuthSuccess(profile);
       }
-      onNavigate('/');
+      goBackToApp('/');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Authentication failed.');
     } finally {
@@ -236,10 +288,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
     setGoogleLoading(true);
     try {
+      const queryReturn =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('returnTo')
+          : null;
+      const returnPath = sanitizeInternalReturnPath(
+        queryReturn || peekAuthReturnPath(),
+        '/shorts'
+      );
+      saveAuthReturnPath(returnPath);
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: window.location.origin,
+          redirectTo: buildAuthRedirectUrl(returnPath),
         },
       });
       if (error) {

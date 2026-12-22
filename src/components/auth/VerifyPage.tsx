@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
-import { isOwnerEmail } from '../../services/supabaseService';
+import { isOwnerEmail, supabaseService } from '../../services/supabaseService';
+import {
+  buildAuthRedirectUrl,
+  consumeAuthReturnPath,
+  isStandaloneEntryPath,
+  peekAuthReturnPath,
+  sanitizeInternalReturnPath,
+} from '../../utils/authRedirect';
 import { AuthLayout, clearPendingAuth, loadPendingAuth } from './AuthLayout';
 import {
   AlertCircle,
@@ -15,15 +22,22 @@ import {
 
 interface VerifyPageProps {
   onNavigate: (path: any) => void;
+  onAuthSuccess?: (user: any) => void;
 }
 
-export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
+export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSuccess }) => {
   const initialPending = loadPendingAuth();
   const [email, setEmail] = useState(initialPending?.email || '');
   const [mode, setMode] = useState<'signup' | 'recovery'>(initialPending?.mode || 'signup');
   const [fullName] = useState(initialPending?.fullName || '');
   const [pendingStudioName] = useState(initialPending?.studioName || '');
   const [pendingUsername] = useState(initialPending?.username || '');
+  const [pendingReturnPath] = useState(
+    sanitizeInternalReturnPath(
+      initialPending?.returnPath || peekAuthReturnPath(),
+      '/shorts'
+    )
+  );
   const [notice, setNotice] = useState(
     initialPending?.notice || 'We sent a 6-digit code to your email'
   );
@@ -225,13 +239,32 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
         }
       }
 
-      setVerifiedMsg('Studio Created!');
+      const profile = await supabaseService.getCurrentProfile().catch(() => null);
+      if (profile && onAuthSuccess) {
+        onAuthSuccess(profile);
+      }
+
+      const targetPath = sanitizeInternalReturnPath(
+        consumeAuthReturnPath() || pendingReturnPath,
+        '/shorts'
+      );
+
+      setVerifiedMsg(
+        targetPath.startsWith('/messenger')
+          ? 'Verified! Opening Momi Messenger...'
+          : targetPath.startsWith('/lite')
+          ? 'Verified! Opening MomiCore Lite...'
+          : 'Account Verified!'
+      );
       clearPendingAuth();
-      await supabase.auth.signOut().catch(() => {});
 
       window.setTimeout(() => {
-        onNavigate('/login');
-      }, 900);
+        if (isStandaloneEntryPath(targetPath) && typeof window !== 'undefined') {
+          window.location.replace(targetPath);
+        } else {
+          onNavigate(targetPath);
+        }
+      }, 700);
     } catch {
       setErrorMsg('Wrong code, try again');
     } finally {
@@ -250,13 +283,19 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate }) => {
 
     setResending(true);
     try {
+      const targetRedirect = buildAuthRedirectUrl(pendingReturnPath);
       if (mode === 'recovery') {
-        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+          redirectTo: targetRedirect,
+        });
         if (error) throw error;
       } else {
         const { error } = await supabase.auth.resend({
           type: 'signup',
           email: cleanEmail,
+          options: {
+            emailRedirectTo: targetRedirect,
+          },
         });
         if (error) throw error;
       }

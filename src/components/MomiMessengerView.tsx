@@ -49,6 +49,7 @@ import {
   Home,
   ImagePlus,
   Loader2,
+  LogOut,
   Megaphone,
   MessageCircle,
   Mic,
@@ -67,10 +68,12 @@ import {
 
 interface MomiMessengerViewProps {
   currentUser: User | null;
+  hasAuthSession?: boolean;
   initialPeerUserId?: string | null;
   isStandalone?: boolean;
   onClearInitialPeer?: () => void;
   onRequireAuth: () => void;
+  onLogout?: () => Promise<void> | void;
   onOpenShort: (shortId: string) => void;
   onOpenStandaloneApp?: () => void;
   onOpenMainApp?: () => void;
@@ -172,10 +175,12 @@ function mergeMessageList(prev: ChatMessage[], incoming: ChatMessage): ChatMessa
 
 export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   currentUser,
+  hasAuthSession = true,
   initialPeerUserId,
   isStandalone = false,
   onClearInitialPeer,
   onRequireAuth,
+  onLogout,
   onOpenShort,
   onOpenStandaloneApp,
   onOpenMainApp,
@@ -309,7 +314,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   }, [currentUser]);
 
   const refreshRooms = useCallback(async () => {
-    if (!currentUser || !isSupabaseConfigured) return;
+    if (!currentUser || !isSupabaseConfigured || !hasAuthSession) return;
     setRoomsLoading(true);
     setRoomsError('');
     try {
@@ -320,7 +325,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     } finally {
       setRoomsLoading(false);
     }
-  }, [currentUser]);
+  }, [currentUser, hasAuthSession]);
 
   useEffect(() => {
     if (!currentUser) {
@@ -329,12 +334,14 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
       setRooms([]);
       setActiveRoom(null);
       setActivePeerId(null);
+      setRoomsError('');
       onUnreadChange?.(0);
       return;
     }
+    if (!hasAuthSession) return;
     void refreshData();
     void refreshRooms();
-  }, [currentUser, refreshData, refreshRooms, onUnreadChange]);
+  }, [currentUser, hasAuthSession, refreshData, refreshRooms, onUnreadChange]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -2090,6 +2097,17 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
                   <Home className="w-3.5 h-3.5 momi-gold" />
                 </button>
               )}
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={() => void onLogout()}
+                  aria-label="Sign out"
+                  title="Sign out"
+                  className="mc-btn-raised w-7 h-7 rounded-full flex items-center justify-center"
+                >
+                  <LogOut className="w-3.5 h-3.5 momi-gold" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -2192,6 +2210,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
             error={roomsError}
             searchQuery={searchQuery}
             onRetry={() => void refreshRooms()}
+            onReauth={onRequireAuth}
             onOpenRoom={room => setActiveRoom(room)}
             onOpenCreate={t => setCreateRoomType(t)}
             onJoinChannel={async room => {

@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { buildAuthRedirectUrl } from '../utils/authRedirect';
 import {
   User,
   Note,
@@ -268,11 +269,8 @@ function mapDeposit(row: any): EasypaisaDeposit {
   };
 }
 
-function getLiveRedirectUrl(): string {
-  if (typeof window !== 'undefined' && window.location.origin && !window.location.origin.includes('localhost')) {
-    return window.location.origin;
-  }
-  return 'https://ais-pre-jjkj2so66eaj4j7ftf2xme-116947563947.asia-east1.run.app';
+function getLiveRedirectUrl(returnPath?: string): string {
+  return buildAuthRedirectUrl(returnPath);
 }
 
 export const supabaseService = {

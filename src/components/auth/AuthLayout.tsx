@@ -9,6 +9,7 @@ export interface PendingAuthState {
   studioName?: string;
   username?: string;
   notice?: string;
+  returnPath?: string;
 }
 
 const PENDING_AUTH_KEY = 'momicore_pending_auth';
@@ -34,6 +35,7 @@ export function loadPendingAuth(): PendingAuthState | null {
         studioName: typeof parsed.studioName === 'string' ? parsed.studioName : undefined,
         username: typeof parsed.username === 'string' ? parsed.username : undefined,
         notice: typeof parsed.notice === 'string' ? parsed.notice : undefined,
+        returnPath: typeof parsed.returnPath === 'string' ? parsed.returnPath : undefined,
       };
     }
   } catch {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { AuthLayout, savePendingAuth } from './AuthLayout';
+import { buildAuthRedirectUrl, peekAuthReturnPath, sanitizeInternalReturnPath } from '../../utils/authRedirect';
 import { AlertCircle, Loader2, Mail } from 'lucide-react';
 
 interface ForgotPasswordPageProps {
@@ -29,7 +30,10 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNaviga
 
     setLoading(true);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+      const returnPath = sanitizeInternalReturnPath(peekAuthReturnPath(), '/shorts');
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: buildAuthRedirectUrl(returnPath),
+      });
       if (error) {
         setErrorMsg(error.message || 'Could not send reset code.');
         return;
@@ -38,6 +42,7 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNaviga
       savePendingAuth({
         email: cleanEmail,
         mode: 'recovery',
+        returnPath,
         notice: 'We sent a 6-digit reset code to your email',
       });
       onNavigate('/verify');

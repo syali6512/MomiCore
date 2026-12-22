@@ -30,7 +30,18 @@ import { ForgotPasswordPage } from './components/auth/ForgotPasswordPage';
 import { AuthModal } from './components/AuthModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { GuestModeModal } from './components/GuestModeModal';
-import { UploadAuthModal } from './components/UploadAuthModal';
+import { UploadAuthModal, AuthModalIntent } from './components/UploadAuthModal';
+import {
+  MomiAppKey,
+  consumeAuthReturnPath,
+  getCurrentAppKey,
+  getCurrentReturnPath,
+  hasSupabaseAuthCallbackParams,
+  isStandaloneEntryPath,
+  peekAuthReturnPath,
+  sanitizeInternalReturnPath,
+  saveAuthReturnPath,
+} from './utils/authRedirect';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { RefreshCw, X as CloseIcon, Lock } from 'lucide-react';
@@ -91,6 +102,8 @@ function getInitialStartupPathname(): string {
     params.has('studio') ||
     params.has('u') ||
     params.has('owner') ||
+    params.has('returnTo') ||
+    hasSupabaseAuthCallbackParams() ||
     hash.includes('owner') ||
     hash.includes('type=recovery') ||
     hash.includes('access_token=') ||
@@ -113,7 +126,11 @@ export default function App() {
   const [ownerMode, setOwnerMode] = useState<'none' | 'dashboard' | 'legacy_studio'>('none');
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isUploadAuthOpen, setIsUploadAuthOpen] = useState(false);
-  const [pendingUploadAfterAuth, setPendingUploadAfterAuth] = useState<'shorts' | 'home' | null>(null);
+  const [pendingUploadAfterAuth, setPendingUploadAfterAuth] = useState<
+    'shorts' | 'home' | 'messenger' | 'chat' | 'lite' | 'stay' | null
+  >(null);
+  const [uploadAuthIntent, setUploadAuthIntent] = useState<AuthModalIntent>('upload');
+  const [uploadAuthAppContext, setUploadAuthAppContext] = useState<MomiAppKey>('core');
   const [deferredOpenUpload, setDeferredOpenUpload] = useState<'shorts' | 'home' | null>(null);
   const [uploadRedirectTarget, setUploadRedirectTarget] = useState('/shorts?openUpload=1');
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
@@ -328,19 +345,50 @@ export default function App() {
     const search = window.location.search;
     const fullUrl = window.location.href;
 
-    if (
+    const hasAuthCallback =
+      hasSupabaseAuthCallbackParams() ||
       hash.includes('type=recovery') ||
       hash.includes('access_token=') ||
       search.includes('type=recovery') ||
       search.includes('access_token=') ||
-      fullUrl.includes('type=recovery')
-    ) {
+      fullUrl.includes('type=recovery');
+
+    const redirectBackIfNeeded = () => {
+      if (typeof window === 'undefined') return;
+      const queryReturn = new URLSearchParams(window.location.search).get('returnTo');
+      const savedReturn = queryReturn
+        ? sanitizeInternalReturnPath(queryReturn, '/shorts')
+        : consumeAuthReturnPath();
+      if (!savedReturn) return;
+
+      const currentClean = window.location.pathname || '/';
+      const savedClean = savedReturn.split('?')[0] || '/';
+      // If Supabase fell back to the root Main App after confirming an email link
+      // that originated inside Momi Messenger (/messenger/, /chat) or Momi Lite (/lite/*),
+      // immediately send the verified user straight back to that exact app.
+      if (currentClean !== savedClean) {
+        if (isStandaloneEntryPath(savedReturn)) {
+          window.location.replace(savedReturn);
+          return;
+        }
+        if (currentClean === '/' || currentClean === '/shorts') {
+          window.history.replaceState({}, '', savedReturn);
+          setPathname(savedClean);
+          applyUrlDeepLinks();
+        }
+      }
+    };
+
+    if (hasAuthCallback) {
       if (hash.includes('type=recovery') || search.includes('type=recovery')) {
         setIsResetPasswordOpen(true);
       } else {
         supabase.auth.getSession().then(({ data }) => {
           if (data.session?.user) {
-            void handleRefreshProfile();
+            setHasSupabaseAuthSession(true);
+            void handleRefreshProfile().finally(() => {
+              redirectBackIfNeeded();
+            });
           }
         });
       }
@@ -349,7 +397,15 @@ export default function App() {
     supabase.auth
       .getSession()
       .then(({ data }) => {
-        setHasSupabaseAuthSession(Boolean(data?.session?.user));
+        const hasSession = Boolean(data?.session?.user);
+        setHasSupabaseAuthSession(hasSession);
+        if (hasSession && !hasAuthCallback) {
+          // If the user is already inside the originating app after redirect, clear stale return path
+          const pending = peekAuthReturnPath();
+          if (pending && (window.location.pathname || '/') === (pending.split('?')[0] || '/')) {
+            consumeAuthReturnPath();
+          }
+        }
         return handleRefreshProfile();
       })
       .catch(() => {
@@ -367,13 +423,16 @@ export default function App() {
         setOwnerMode('none');
       } else if (session?.user && !window.location.pathname.startsWith('/verify')) {
         void handleRefreshProfile();
+        if (event === 'SIGNED_IN' && hasAuthCallback) {
+          redirectBackIfNeeded();
+        }
       }
     });
 
     return () => {
       listener.subscription.unsubscribe();
     };
-  }, [handleRefreshProfile]);
+  }, [handleRefreshProfile, applyUrlDeepLinks]);
 
   useEffect(() => {
     const stopAutoUpdate = initAutoUpdate(info => setAvailableUpdate(info));
@@ -475,11 +534,51 @@ export default function App() {
     setDeferredOpenUpload(null);
   }, [deferredOpenUpload, currentUser]);
 
-  const openUploadAuth = useCallback((target: 'shorts' | 'home' = 'shorts') => {
-    setPendingUploadAfterAuth(target);
-    setUploadRedirectTarget(target === 'home' ? '/?openUpload=1' : '/shorts?openUpload=1');
-    setIsUploadAuthOpen(true);
-  }, []);
+  const openUploadAuth = useCallback(
+    (
+      target: 'shorts' | 'home' | 'messenger' | 'chat' | 'lite' | 'stay' = 'shorts',
+      intent: AuthModalIntent = target === 'messenger' || target === 'chat'
+        ? 'chat'
+        : target === 'lite' || target === 'stay'
+        ? 'signin'
+        : 'upload'
+    ) => {
+      const currentApp = getCurrentAppKey();
+      const resolvedApp: MomiAppKey =
+        target === 'messenger'
+          ? 'messenger'
+          : target === 'lite'
+          ? 'lite'
+          : currentApp;
+
+      let redirectPath = getCurrentReturnPath();
+      if (intent === 'upload' && target === 'home') {
+        redirectPath = '/?openUpload=1';
+      } else if (intent === 'upload' && target === 'shorts') {
+        redirectPath = '/shorts?openUpload=1';
+      } else if (target === 'messenger') {
+        redirectPath = '/messenger/';
+      } else if (target === 'chat') {
+        redirectPath =
+          typeof window !== 'undefined' && window.location.pathname.startsWith('/chat')
+            ? `${window.location.pathname}${window.location.search || ''}`
+            : '/chat';
+      } else if (target === 'lite') {
+        redirectPath =
+          typeof window !== 'undefined' && window.location.pathname.startsWith('/lite')
+            ? `${window.location.pathname}${window.location.search || ''}`
+            : '/lite/';
+      }
+
+      const safeRedirect = saveAuthReturnPath(redirectPath);
+      setPendingUploadAfterAuth(target);
+      setUploadAuthIntent(intent);
+      setUploadAuthAppContext(resolvedApp);
+      setUploadRedirectTarget(safeRedirect);
+      setIsUploadAuthOpen(true);
+    },
+    []
+  );
 
   const handleLogout = async () => {
     await supabaseService.signOut();
@@ -610,7 +709,13 @@ export default function App() {
           }}
         />
       ) : isVerifyRoute ? (
-        <VerifyPage onNavigate={navigateTo} />
+        <VerifyPage
+          onNavigate={navigateTo}
+          onAuthSuccess={user => {
+            setCurrentUser(user);
+            void handleRefreshProfile();
+          }}
+        />
       ) : isForgotRoute ? (
         <ForgotPasswordPage onNavigate={navigateTo} />
       ) : isJanuary13Route ? (
@@ -620,7 +725,10 @@ export default function App() {
           onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
           onBackHome={() => navigateTo('/')}
-          onOpenAuth={() => navigateTo('/signup')}
+          onOpenAuth={() => {
+            saveAuthReturnPath('/january-13');
+            navigateTo('/signup');
+          }}
           onOpenShorts={() => navigateTo('/shorts')}
         />
       ) : isLiteRoute ? (
@@ -635,7 +743,7 @@ export default function App() {
             currentUser={currentUser}
             initialTab={liteTab}
             onTabChange={nextTab => navigateTo(`/lite/${nextTab}` as AppRoute)}
-            onRequireAuth={() => openUploadAuth('shorts')}
+            onRequireAuth={() => openUploadAuth('lite', 'signin')}
             onOpenFullApp={() => {
               if (typeof window !== 'undefined') window.location.assign('/shorts');
               else navigateTo('/shorts');
@@ -674,10 +782,14 @@ export default function App() {
         >
           <MomiMessengerView
             currentUser={currentUser}
+            hasAuthSession={hasSupabaseAuthSession}
             initialPeerUserId={chatPeerId}
             isStandalone={isMessengerRoute}
             onClearInitialPeer={() => setChatPeerId(null)}
-            onRequireAuth={() => openUploadAuth(isMessengerRoute ? 'home' : 'shorts')}
+            onRequireAuth={() =>
+              openUploadAuth(isMessengerRoute ? 'messenger' : 'chat', 'chat')
+            }
+            onLogout={handleLogout}
             onOpenShort={shortId => {
               if (isMessengerRoute && typeof window !== 'undefined') {
                 window.location.assign(`/shorts?short=${encodeURIComponent(shortId)}`);
@@ -720,13 +832,13 @@ export default function App() {
           onOpenMusic={() => navigateTo('/music')}
           onOpenJanuary13={() => navigateTo('/january-13')}
           onOpenNotifications={() => navigateTo('/notifications')}
-          onOpenAuth={() => openUploadAuth('shorts')}
+          onOpenAuth={() => openUploadAuth('stay', 'signin')}
         />
       ) : isNotificationsRoute ? (
         <NotificationsView
           currentUser={currentUser}
           onBack={() => navigateTo('/shorts')}
-          onRequireAuth={() => openUploadAuth('shorts')}
+          onRequireAuth={() => openUploadAuth('stay', 'signin')}
           onOpenShort={shortId => {
             setInitialShortId(shortId);
             navigateTo('/shorts');
@@ -1049,16 +1161,17 @@ export default function App() {
         isAuthenticated={Boolean(currentUser)}
         suppressed={
           isMessengerRoute ||
+          isLiteRoute ||
           isAuthRoute ||
           isAdminRoute ||
           isAdminSlidesRoute ||
           isUploadAuthOpen ||
           isAuthOpen
         }
-        onOpenSignIn={() => openUploadAuth(isShortsRoute ? 'shorts' : 'home')}
+        onOpenSignIn={() => openUploadAuth('stay', 'signin')}
       />
 
-      {/* Upload Login Chooser (Google / Gmail & WhatsApp Number) */}
+      {/* Unified Account Sign-In / Sign-Up Chooser (Email, Google/Gmail & WhatsApp) */}
       <UploadAuthModal
         isOpen={isUploadAuthOpen}
         onClose={() => {
@@ -1066,13 +1179,16 @@ export default function App() {
           setPendingUploadAfterAuth(null);
         }}
         redirectAfterAuth={uploadRedirectTarget}
+        appContext={uploadAuthAppContext}
+        intent={uploadAuthIntent}
         onLoginSuccess={user => {
+          consumeAuthReturnPath();
           setCurrentUser(user);
           void handleRefreshProfile();
-          if (pendingUploadAfterAuth === 'home') {
+          if (uploadAuthIntent === 'upload' && pendingUploadAfterAuth === 'home') {
             navigateTo('/');
             setHomeCreateNonce(n => n + 1);
-          } else {
+          } else if (uploadAuthIntent === 'upload' && pendingUploadAfterAuth === 'shorts') {
             navigateTo('/shorts');
             setOpenUploadNonce(n => n + 1);
           }

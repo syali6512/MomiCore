@@ -64,6 +64,7 @@ interface RoomsListProps {
   error: string;
   searchQuery: string;
   onRetry: () => void;
+  onReauth?: () => void;
   onOpenRoom: (room: MessengerRoom) => void;
   onOpenCreate: (type: 'group' | 'channel') => void;
   onJoinChannel: (room: MessengerRoom) => Promise<void>;
@@ -76,6 +77,7 @@ export const RoomsListView: React.FC<RoomsListProps> = ({
   error,
   searchQuery,
   onRetry,
+  onReauth,
   onOpenRoom,
   onOpenCreate,
   onJoinChannel,
@@ -129,13 +131,24 @@ export const RoomsListView: React.FC<RoomsListProps> = ({
       {error && (
         <div className="rounded-xl p-2.5 bg-[#3c0817]/90 border border-[#d89756]/55 text-[11px] text-[#f7e7c4] flex items-center justify-between gap-2">
           <span>{error}</span>
-          <button
-            type="button"
-            onClick={onRetry}
-            className="mc-btn-raised min-h-[26px] px-2.5 rounded-full text-[10px] font-bold shrink-0"
-          >
-            Retry
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onReauth && /sign in/i.test(error) && (
+              <button
+                type="button"
+                onClick={onReauth}
+                className="mc-btn-copper min-h-[26px] px-2.5 rounded-full text-[10px] font-bold shrink-0"
+              >
+                Sign In
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mc-btn-raised min-h-[26px] px-2.5 rounded-full text-[10px] font-bold shrink-0"
+            >
+              Retry
+            </button>
+          </div>
         </div>
       )}
 

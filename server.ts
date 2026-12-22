@@ -4354,51 +4354,75 @@ async function startServer(): Promise<void> {
         'Content-Type': 'application/json',
       };
 
-      const createRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
-        method: 'POST',
-        headers: adminHeaders,
-        body: JSON.stringify({
-          email: syntheticEmail,
-          password: ephemeralPassword,
-          email_confirm: true,
-          user_metadata: {
-            name: fallbackName,
-            full_name: fallbackName,
-            studio_name: fallbackStudioName,
-            username: fallbackUsername,
-            phone_masked: maskPhone(phone),
-            auth_channel: 'whatsapp',
-          },
-        }),
-      });
-
       let userId = '';
-      if (createRes.ok) {
-        const created = await createRes.json().catch(() => null) as any;
-        userId = String(created?.id || '');
+      for (let page = 1; page <= 10 && !userId; page++) {
+        const listRes = await fetch(
+          `${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=100`,
+          { headers: adminHeaders }
+        );
+        if (!listRes.ok) break;
+        const listData = await listRes.json().catch(() => null) as any;
+        const usersArr = Array.isArray(listData?.users) ? listData.users : [];
+        if (usersArr.length === 0) break;
+        const existingUser = usersArr.find(
+          (u: any) => String(u?.email || '').toLowerCase() === syntheticEmail
+        );
+        if (existingUser?.id) {
+          userId = String(existingUser.id);
+          break;
+        }
+        if (usersArr.length < 100) break;
+      }
+
+      if (!userId && mode === 'signin') {
+        res.status(404).json({ error: 'No MomiCore account is linked to this WhatsApp number. Choose Sign Up first.' });
+        return;
+      }
+
+      if (!userId) {
+        const createRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            email: syntheticEmail,
+            password: ephemeralPassword,
+            email_confirm: true,
+            user_metadata: {
+              name: fallbackName,
+              full_name: fallbackName,
+              studio_name: fallbackStudioName,
+              username: fallbackUsername,
+              phone_masked: maskPhone(phone),
+              auth_channel: 'whatsapp',
+            },
+          }),
+        });
+        if (createRes.ok) {
+          const created = await createRes.json().catch(() => null) as any;
+          userId = String(created?.id || '');
+        }
       } else {
-        for (let page = 1; page <= 10 && !userId; page++) {
-          const listRes = await fetch(
-            `${SUPABASE_URL}/auth/v1/admin/users?page=${page}&per_page=100`,
-            { headers: adminHeaders }
-          );
-          if (!listRes.ok) break;
-          const listData = await listRes.json().catch(() => null) as any;
-          const usersArr = Array.isArray(listData?.users) ? listData.users : [];
-          if (usersArr.length === 0) break;
-          const existingUser = usersArr.find(
-            (u: any) => String(u?.email || '').toLowerCase() === syntheticEmail
-          );
-          if (existingUser?.id) {
-            userId = String(existingUser.id);
-            await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
-              method: 'PUT',
-              headers: adminHeaders,
-              body: JSON.stringify({ password: ephemeralPassword, email_confirm: true }),
-            });
-            break;
-          }
-          if (usersArr.length < 100) break;
+        const updateRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+          method: 'PUT',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            password: ephemeralPassword,
+            email_confirm: true,
+            ...(mode === 'signup' ? {
+              user_metadata: {
+                name: fallbackName,
+                full_name: fallbackName,
+                studio_name: fallbackStudioName,
+                username: fallbackUsername,
+                phone_masked: maskPhone(phone),
+                auth_channel: 'whatsapp',
+              },
+            } : {}),
+          }),
+        });
+        if (!updateRes.ok) {
+          res.status(500).json({ error: 'Could not refresh the WhatsApp account session.' });
+          return;
         }
       }
 
@@ -4407,40 +4431,39 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      await fetch(`${SUPABASE_URL}/rest/v1/profiles?on_conflict=id`, {
-        method: 'POST',
-        headers: {
-          ...adminHeaders,
-          Prefer: 'resolution=ignore-duplicates',
-        },
-        body: JSON.stringify({
-          id: userId,
-          email: syntheticEmail,
-          username: fallbackUsername,
-          name: fallbackName,
-          is_confirmed: true,
-        }),
-      }).catch(() => undefined);
-
-      const studioRes = await fetch(`${SUPABASE_URL}/rest/v1/studios?on_conflict=user_id`, {
-        method: 'POST',
-        headers: { ...adminHeaders, Prefer: 'resolution=merge-duplicates' },
-        body: JSON.stringify({
-          user_id: userId,
-          name: fallbackStudioName,
-          username: fallbackUsername,
-          avatar: '',
-          cover_url: '',
-          bio: '',
-          is_verified: false,
-        }),
-      });
-      if (!studioRes.ok) {
-        await fetch(`${SUPABASE_URL}/rest/v1/studios`, {
+      if (mode === 'signup') {
+        await fetch(`${SUPABASE_URL}/rest/v1/profiles?on_conflict=id`, {
           method: 'POST',
-          headers: adminHeaders,
-          body: JSON.stringify({ user_id: userId, name: fallbackStudioName, handle: fallbackUsername, is_verified: false }),
-        }).catch(() => undefined);
+          headers: { ...adminHeaders, Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify({
+            id: userId,
+            email: syntheticEmail,
+            username: fallbackUsername,
+            name: fallbackName,
+            is_confirmed: true,
+          }),
+        });
+
+        const studioRes = await fetch(`${SUPABASE_URL}/rest/v1/studios?on_conflict=user_id`, {
+          method: 'POST',
+          headers: { ...adminHeaders, Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify({
+            user_id: userId,
+            name: fallbackStudioName,
+            username: fallbackUsername,
+            avatar: '',
+            cover_url: '',
+            bio: '',
+            is_verified: false,
+          }),
+        });
+        if (!studioRes.ok) {
+          await fetch(`${SUPABASE_URL}/rest/v1/studios`, {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({ user_id: userId, name: fallbackStudioName, handle: fallbackUsername, is_verified: false }),
+          }).catch(() => undefined);
+        }
       }
 
       const tokenRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {

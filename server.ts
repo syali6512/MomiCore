@@ -4166,6 +4166,10 @@ async function startServer(): Promise<void> {
     }
 
     const ip = getClientIp(req);
+    if (!checkRateLimit(`wa_send_phone:${phone}`, 3, 60 * 60 * 1000)) {
+      res.status(429).json({ error: 'Too many WhatsApp code requests for this number. Please try again later.' });
+      return;
+    }
     if (!checkRateLimit(`wa_send_ip:${ip}`, 10, 15 * 60 * 1000)) {
       res.status(429).json({ error: 'Too many code requests. Please wait a few minutes and try again.' });
       return;
@@ -4204,6 +4208,13 @@ async function startServer(): Promise<void> {
     const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
     const phone = rawPhone.replace(/[\s\-()]/g, '');
     const code = typeof req.body?.code === 'string' ? req.body.code.replace(/\D/g, '') : '';
+    const creatorName = typeof req.body?.creatorName === 'string' ? req.body.creatorName.trim().slice(0, 80) : '';
+    const studioName = typeof req.body?.studioName === 'string' ? req.body.studioName.trim().slice(0, 80) : '';
+    const mode = req.body?.mode === 'signin' ? 'signin' : 'signup';
+    if (mode === 'signup' && (!creatorName || !studioName)) {
+      res.status(400).json({ error: 'Your name and Studio name are required to create a MomiCore account.' });
+      return;
+    }
     if (!/^\+[1-9]\d{6,14}$/.test(phone) || code.length !== 6) {
       res.status(400).json({ error: 'Enter a valid WhatsApp number and 6-digit password.' });
       return;
@@ -4253,7 +4264,8 @@ async function startServer(): Promise<void> {
       const phoneDigest = crypto.createHash('sha256').update(phone).digest('hex').slice(0, 20);
       const syntheticEmail = `wa_${phoneDigest}@whatsapp.momicore.local`;
       const ephemeralPassword = crypto.randomBytes(24).toString('base64url');
-      const fallbackName = `WA ${phone.slice(-4)}`;
+      const fallbackName = creatorName || `WA ${phone.slice(-4)}`;
+      const fallbackStudioName = studioName || fallbackName;
       const fallbackUsername = `wa_${phoneDigest.slice(0, 10)}`;
 
       const adminHeaders = {
@@ -4271,6 +4283,8 @@ async function startServer(): Promise<void> {
           email_confirm: true,
           user_metadata: {
             name: fallbackName,
+            full_name: fallbackName,
+            studio_name: fallbackStudioName,
             username: fallbackUsername,
             phone_masked: maskPhone(phone),
             auth_channel: 'whatsapp',
@@ -4327,6 +4341,27 @@ async function startServer(): Promise<void> {
           is_confirmed: true,
         }),
       }).catch(() => undefined);
+
+      const studioRes = await fetch(`${SUPABASE_URL}/rest/v1/studios?on_conflict=user_id`, {
+        method: 'POST',
+        headers: { ...adminHeaders, Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify({
+          user_id: userId,
+          name: fallbackStudioName,
+          username: fallbackUsername,
+          avatar: '',
+          cover_url: '',
+          bio: '',
+          is_verified: false,
+        }),
+      });
+      if (!studioRes.ok) {
+        await fetch(`${SUPABASE_URL}/rest/v1/studios`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ user_id: userId, name: fallbackStudioName, handle: fallbackUsername, is_verified: false }),
+        }).catch(() => undefined);
+      }
 
       const tokenRes = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
         method: 'POST',

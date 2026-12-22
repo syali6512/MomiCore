@@ -46,7 +46,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     e.preventDefault();
     setErrorMsg('');
     const cleanEmail = email.trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(cleanEmail)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setErrorMsg('Please enter a valid email address.');
       return;
     }
@@ -162,10 +162,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <div className="flex flex-col items-center text-center mb-5">
           <MomiLogo size={68} className="mb-3" />
           <h1 className="font-display text-3xl font-bold tracking-tight momi-gold">
-            Welcome to Momi
+            Welcome to MomiCore
           </h1>
           <p className="text-sm font-medium momi-text mt-1 opacity-90">
-            Welcome to MomiCore
+            Sign in or create an account
           </p>
           <div className="w-24 h-px bg-gradient-to-r from-transparent via-[#d89756]/60 to-transparent mt-3" />
         </div>

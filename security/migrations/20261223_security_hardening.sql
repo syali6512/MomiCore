@@ -152,6 +152,8 @@ begin
 
   return query select v_count, v_verified;
 end;
-$$;
+$;
+
+grant execute on function public.claim_pioneer_verification(uuid) to authenticated;
 
 commit;

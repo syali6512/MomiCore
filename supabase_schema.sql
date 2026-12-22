@@ -1819,7 +1819,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public, auth
-as $
+as $sync_profile$
 begin
   if new.email_confirmed_at is not null and old.email_confirmed_at is null then
     update public.profiles
@@ -1828,7 +1828,7 @@ begin
   end if;
   return new;
 end;
-$;
+$sync_profile$;
 
 drop trigger if exists trg_sync_auth_confirmation_to_profile on auth.users;
 create trigger trg_sync_auth_confirmation_to_profile

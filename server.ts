@@ -4237,6 +4237,11 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    if (!(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()) {
+      res.status(503).json({ error: 'WhatsApp signup needs the Supabase service-role secret configured on the server before codes can be issued.' });
+      return;
+    }
+
     let existing: WhatsAppOtpRecord | null = null;
     try { existing = await getWaOtpRecord(phone); } catch {
       res.status(503).json({ error: 'WhatsApp verification storage is not ready. Apply the WhatsApp SQL setup file in Supabase.' });
@@ -4246,11 +4251,6 @@ async function startServer(): Promise<void> {
     if (existing && now - existing.lastSentAt < 60_000) {
       const waitSec = Math.ceil((60_000 - (now - existing.lastSentAt)) / 1000);
       res.status(429).json({ error: `Please wait ${waitSec}s before requesting a new WhatsApp password.` });
-      return;
-    }
-
-    if (!(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()) {
-      res.status(503).json({ error: 'WhatsApp signup needs the Supabase service-role secret configured on the server before codes can be issued.' });
       return;
     }
 
@@ -4324,18 +4324,28 @@ async function startServer(): Promise<void> {
     const match = expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
     if (!match) {
       record.attempts += 1;
-      await saveWaOtpRecord(phone, record).catch(() => undefined);
+      try {
+        await saveWaOtpRecord(phone, record);
+      } catch {
+        res.status(503).json({ error: 'Could not update verification attempts. Please request a new code.' });
+        return;
+      }
       res.status(400).json({ error: 'Incorrect WhatsApp password. Please check and try again.' });
       return;
     }
 
-    await deleteWaOtpRecord(phone).catch(() => undefined);
+    try {
+      await deleteWaOtpRecord(phone);
+    } catch {
+      res.status(503).json({ error: 'Could not safely complete verification. Please request a new code.' });
+      return;
+    }
 
     const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
     if (!SUPABASE_URL || !SUPABASE_KEY || !serviceRoleKey) {
       res.status(503).json({
         error:
-          'WhatsApp password verified, but SUPABASE_SERVICE_ROLE_KEY is required on the server to finish creating your upload session. Add it in Settings → Secrets or sign in with Google / Gmail.',
+          'WhatsApp password verified, but SUPABASE_SERVICE_ROLE_KEY is required on the server to finish creating your sign-in session. Add it in Settings → Secrets or sign in with Google / Gmail.',
       });
       return;
     }

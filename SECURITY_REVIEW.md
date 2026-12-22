@@ -16,6 +16,8 @@
 - Restricted pioneer-verification claims to the caller's own account unless the caller is already an administrator.
 - Removed the verification-screen write that could overwrite an existing user's wallet balance.
 - Removed email-address, username and browser-local-cache based admin elevation from the main profile service and route gate. Admin status is now read from the database profile row; new profiles are non-admin by default.
+- Changed Express owner/admin route authorization to verify the Supabase JWT and read `is_admin` / `is_banned` from the caller's database profile. Removed email-based owner authorization and username-based owner classification.
+- Added CI checks for TypeScript validation and a production Vite build.
 - Updated the base schema signup trigger as well as the hardening migration so fresh installs do not promote the first account or a matching email automatically.
 
 ## Launch blockers still requiring remediation
@@ -53,7 +55,7 @@ Admin rights must be assigned to the verified platform-owner auth UUID through a
 ## Additional verification still required
 
 - Confirm Supabase Auth email OTP templates, expiry, resend throttling, allowed redirect URLs, Google provider credentials and OAuth redirect URLs in the actual Supabase project.
-- Confirm all standalone app entry points use the same email/Google flow; legacy `LoginPage` and `SignupPage` modules and password-based helper methods still exist in the repository and must be checked for any remaining imports or direct routes.
-- Validate the auth trigger, confirmation-sync trigger and profile RLS together in staging. In particular, verify a user cannot set `profiles.is_confirmed` to true and thereby cause `auth.users.email_confirmed_at` to be set.
+- The active `App.tsx` routes use the unified email/Google screen, and the shared modal routes now delegate to the same OTP/Google flow. Legacy `LoginPage` and `SignupPage` modules remain in the tree but are not imported by the active app router; keep them out of future routes or retire them.
+- Validate the auth trigger, confirmation-sync trigger and profile RLS together in staging. Verify the server runtime can read the caller's own `profiles.is_admin` and `is_banned` fields; any profile lookup failure intentionally denies admin access. In particular, verify a user cannot set `profiles.is_confirmed` to true and thereby cause `auth.users.email_confirmed_at` to be set.
 - The repository's base schema still defines a public profile SELECT policy and a `members` view selecting all profile columns. Profile privacy remains a launch blocker.
 - Inspect the live database for additional permissive policies not represented in `supabase_schema.sql`. PostgreSQL permissive policies combine with OR; leaving an older broad policy in place can negate a new restrictive policy.

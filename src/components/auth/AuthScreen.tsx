@@ -16,6 +16,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  MessageCircle,
   Sparkles,
   User as UserIcon,
 } from 'lucide-react';
@@ -48,6 +49,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [whatsappOpen, setWhatsappOpen] = useState(false);
+  const [whatsappPhone, setWhatsappPhone] = useState('');
+  const [whatsappCode, setWhatsappCode] = useState('');
+  const [whatsappCodeSent, setWhatsappCodeSent] = useState(false);
+  const [whatsappLoading, setWhatsappLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -225,6 +231,62 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setErrorMsg(err?.message || 'Authentication failed.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleWhatsAppSendCode = async () => {
+    setErrorMsg('');
+    const phone = whatsappPhone.trim();
+    if (!/^\+[1-9]\d{6,14}$/.test(phone.replace(/[\s\-()]/g, ''))) {
+      setErrorMsg('Enter your WhatsApp number with country code, for example +923001234567.');
+      return;
+    }
+    if (tab === 'signup' && (!creatorName.trim() || !studioName.trim())) {
+      setErrorMsg('Please enter your Name and Studio name first.');
+      return;
+    }
+    setWhatsappLoading(true);
+    try {
+      const response = await fetch('/api/auth/whatsapp/send-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, creatorName: creatorName.trim(), studioName: studioName.trim(), mode: tab }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Could not send a WhatsApp code.');
+      setWhatsappCodeSent(true);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not send a WhatsApp code.');
+    } finally {
+      setWhatsappLoading(false);
+    }
+  };
+
+  const handleWhatsAppVerifyCode = async () => {
+    setErrorMsg('');
+    if (!/^\d{6}$/.test(whatsappCode.trim())) {
+      setErrorMsg('Enter the 6-digit code sent to your WhatsApp.');
+      return;
+    }
+    setWhatsappLoading(true);
+    try {
+      const response = await fetch('/api/auth/whatsapp/verify-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: whatsappPhone.trim(), code: whatsappCode.trim(), creatorName: creatorName.trim(), studioName: studioName.trim(), mode: tab }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'WhatsApp verification failed.');
+      if (!payload.session?.access_token || !payload.session?.refresh_token) throw new Error('The server did not return a valid sign-in session.');
+      const { error } = await supabase.auth.setSession({ access_token: payload.session.access_token, refresh_token: payload.session.refresh_token });
+      if (error) throw error;
+      const profile = await supabaseService.getCurrentProfile();
+      if (profile) onAuthSuccess(profile);
+      onNavigate('/profile');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'WhatsApp verification failed.');
+    } finally {
+      setWhatsappLoading(false);
     }
   };
 
@@ -432,6 +494,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             {!loading && <ArrowRight className="w-4 h-4" />}
           </button>
         </form>
+
+        <button type="button" onClick={() => { setWhatsappOpen(open => !open); setWhatsappCodeSent(false); setWhatsappCode(''); setErrorMsg(''); }} className="w-full min-h-[44px] py-2.5 rounded-full mc-btn-raised text-xs sm:text-sm font-semibold flex items-center justify-center gap-2.5">
+          <MessageCircle className="w-4 h-4 momi-gold" /><span>Continue with WhatsApp</span>
+        </button>
+        {whatsappOpen && (
+          <div className="mt-3 p-3 rounded-2xl momi-surface border border-[#d89756]/35 space-y-2.5">
+            <p className="text-xs momi-muted">{whatsappCodeSent ? 'Enter the 6-digit code sent to your WhatsApp.' : 'Enter your WhatsApp number including country code.'}</p>
+            <input type="tel" inputMode="tel" autoComplete="tel" aria-label="WhatsApp phone number" value={whatsappPhone} onChange={e => setWhatsappPhone(e.target.value)} placeholder="+923001234567" disabled={whatsappCodeSent} className="w-full min-h-[44px] rounded-xl momi-input px-3 py-2 text-sm" />
+            {whatsappCodeSent && <input type="text" inputMode="numeric" autoComplete="one-time-code" aria-label="WhatsApp verification code" value={whatsappCode} onChange={e => setWhatsappCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6-digit code" maxLength={6} className="w-full min-h-[44px] rounded-xl momi-input px-3 py-2 text-sm tracking-[0.3em]" />}
+            <button type="button" disabled={whatsappLoading} onClick={() => void (whatsappCodeSent ? handleWhatsAppVerifyCode() : handleWhatsAppSendCode())} className="w-full min-h-[44px] rounded-full mc-btn-copper text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+              {whatsappLoading && <Loader2 className="w-4 h-4 animate-spin" />}{whatsappCodeSent ? 'Verify & Continue' : 'Send WhatsApp Code'}
+            </button>
+            {whatsappCodeSent && <button type="button" disabled={whatsappLoading} onClick={() => { setWhatsappCodeSent(false); setWhatsappCode(''); }} className="w-full text-xs momi-gold hover:underline py-1">Change phone number</button>}
+          </div>
+        )}
 
         <div className="flex items-center gap-3 my-4">
           <div className="h-px flex-1 bg-[#d89756]/30" />

@@ -275,21 +275,21 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
         let fetchedStudio: any = null;
         if (targetUserId) {
           const [profRes, stRes] = await Promise.all([
-            supabase.from('profiles').select('*').eq('id', targetUserId).maybeSingle(),
-            supabase.from('studios').select('*').eq('user_id', targetUserId).maybeSingle(),
+            supabase.from('public_profiles').select('id, username, name, avatar, banner_url, bio, is_verified, badge_title, followers_count, following_count, likes_count, created_at').eq('id', targetUserId).maybeSingle(),
+            supabase.from('studios').select('id, username, name, avatar, banner_url, bio, is_verified, badge_title, followers_count, following_count, likes_count, created_at').eq('user_id', targetUserId).maybeSingle(),
           ]);
           fetchedProfile = profRes.data;
           fetchedStudio = !stRes.error ? stRes.data : null;
         } else if (viewedStudio.username) {
           const [profRes, stRes] = await Promise.all([
             supabase
-              .from('profiles')
-              .select('*')
+              .from('public_profiles')
+              .select('id, username, name, avatar, banner_url, bio, is_verified, badge_title, followers_count, following_count, likes_count, created_at')
               .eq('username', viewedStudio.username)
               .maybeSingle(),
             supabase
               .from('studios')
-              .select('*')
+              .select('id, username, name, avatar, banner_url, bio, is_verified, badge_title, followers_count, following_count, likes_count, created_at')
               .eq('username', viewedStudio.username)
               .maybeSingle(),
           ]);

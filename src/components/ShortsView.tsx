@@ -159,11 +159,12 @@ async function getValidAccessToken(): Promise<string | null> {
 async function uploadBinaryToShortsServer(
   blobOrFile: Blob,
   mimeType: string,
-  _accessToken: string
+  _accessToken: string,
+  userId: string
 ): Promise<{ mediaUrl: string; mediaType: 'image' | 'video' }> {
   const ext = mimeType.includes('video') ? 'mp4' : mimeType.includes('png') ? 'png' : 'jpg';
   const fileName = `media_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const filePath = `uploads/${fileName}`;
+  const filePath = `${userId}/uploads/${fileName}`;
 
   if (isSupabaseConfigured) {
     const { error } = await supabase.storage.from('shorts').upload(filePath, blobOrFile, {
@@ -1121,7 +1122,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             const fileName = `creator_${sessionUser.id}_${Date.now()}_${Math.random()
               .toString(36)
               .slice(2, 8)}.${fileExt}`;
-            const filePath = `uploads/${fileName}`;
+            const filePath = `${sessionUser.id}/uploads/${fileName}`;
 
             updateQueueItem(current.id, { progress: 40 });
             const { error: storageErr } = await supabase.storage
@@ -1153,7 +1154,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             const thumbName = `thumb_${sessionUser.id}_${Date.now()}_${Math.random()
               .toString(36)
               .slice(2, 6)}.jpg`;
-            const thumbPath = `uploads/${thumbName}`;
+            const thumbPath = `${sessionUser.id}/uploads/${thumbName}`;
             const { error: thumbErr } = await supabase.storage
               .from('shorts')
               .upload(thumbPath, finalThumbBlob, {
@@ -1543,7 +1544,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         const up = await uploadBinaryToShortsServer(
           editAvatarFile,
           editAvatarFile.type || 'image/jpeg',
-          token
+          token,
+          currentUser.id
         );
         nextAvatar = up.mediaUrl;
       }

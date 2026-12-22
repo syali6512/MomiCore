@@ -1554,7 +1554,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         const up = await uploadBinaryToShortsServer(
           editCoverFile,
           editCoverFile.type || 'image/jpeg',
-          token
+          token,
+          currentUser.id
         );
         nextCover = up.mediaUrl;
       }

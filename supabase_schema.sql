@@ -166,10 +166,7 @@ create policy "Admins can delete non-owner profiles"
   on public.profiles for delete
   using (public.is_admin() and auth.uid() <> id);
 
--- Ensure syali6512@gmail.com gets upgraded if existing
-update public.profiles
-set is_admin = true, is_verified = true, coins = greatest(coins, 999999999)
-where username ilike '%syali6512%' or id in (select id from auth.users where email ilike 'syali6512@gmail.com');
+-- Administrator access is assigned manually to the verified platform-owner UUID.
 
 -- Minimal safe chat contacts lookup (Verified Content Creators & Admins only)
 create or replace function public.get_chat_contacts()

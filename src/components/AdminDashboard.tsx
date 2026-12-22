@@ -1028,7 +1028,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
                     const isVer = Boolean(u.isVerified || u.isAdmin);
                     const isConfirmingDel = confirmDeleteUserId === u.id;
                     const isDeleting = deletingUserId === u.id;
-                    const isOwnerAcct = u.id === currentUser.id || u.username.toLowerCase() === 'syali6512';
+                    const isOwnerAcct = u.id === currentUser.id || Boolean(u.isAdmin);
                     return (
                       <div key={u.id} className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-4 momi-card rounded-2xl min-w-0">
                         <div className="flex items-center gap-3 min-w-0 flex-1">

@@ -757,41 +757,12 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-declare
-  v_uid uuid := auth.uid();
-  v_profile public.profiles;
 begin
-  if v_uid is null then
-    raise exception 'Authentication required';
-  end if;
-
-  select * into v_profile from public.profiles where id = v_uid for update;
-
-  if p_coins > 0 then
-    update public.profiles
-    set coins = coins + p_coins
-    where id = v_uid
-    returning coins into v_profile.coins;
-
-    insert into public.transactions (user_id, username, type, amount_coins, amount_pkr, description, status)
-    values (
-      v_uid,
-      v_profile.username,
-      'game_win',
-      p_coins,
-      p_coins * 10,
-      p_description,
-      'completed'
-    );
-  end if;
-
-  insert into public.game_scores (user_id, username, avatar, game_name, score, coins_earned)
-  values (v_uid, v_profile.username, v_profile.avatar, p_game_name, p_score, greatest(0, p_coins));
-
-  return v_profile.coins;
+  raise exception 'Game rewards are temporarily disabled pending server-side score verification.';
 end;
 $$;
 
+revoke all on function public.award_game_reward(text, integer, integer, text) from public, anon, authenticated;
 -- Market Cart Checkout
 create or replace function public.checkout_cart()
 returns integer
@@ -1340,6 +1311,12 @@ begin
   );
 end;
 $$;
+
+-- PIN/passkey login is disabled until it can issue a real Supabase session
+-- and perform credential verification entirely on a trusted server.
+revoke all on function public.verify_user_pin(text, text) from public, anon, authenticated;
+revoke all on function public.get_passkey_options_for_identifier(text) from public, anon, authenticated;
+revoke all on function public.verify_user_passkey(text) from public, anon, authenticated;
 
 -- Register a WebAuthn Passkey for the signed-in account
 create or replace function public.register_user_passkey(
@@ -2223,14 +2200,19 @@ security definer
 set search_path = public
 as $$
 declare
-  v_uid uuid := coalesce(p_user_id, auth.uid());
+  v_uid uuid := auth.uid();
   v_count integer := 0;
   v_verified boolean := false;
 begin
   if v_uid is null then
-    return query select 0, false;
-    return;
+    raise exception 'Authentication required';
   end if;
+
+  if p_user_id is not null and p_user_id <> v_uid and not public.is_admin() then
+    raise exception 'You can only claim verification for your own account';
+  end if;
+
+  v_uid := coalesce(p_user_id, v_uid);
 
   select count(*)::integer into v_count
   from public.posts

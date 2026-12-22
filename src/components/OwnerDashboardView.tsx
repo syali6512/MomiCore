@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { User, AppCountdown } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { supabaseService, isOwnerEmail } from '../services/supabaseService';
+import { supabaseService } from '../services/supabaseService';
 import { ShowcaseEntryItem } from './LandingPageView';
 import { LiveVisitorsWidget } from './LiveVisitorsWidget';
 import { CreatorAnalyticsPanel } from './CreatorAnalyticsPanel';
@@ -149,9 +149,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   const isAdminAccount = Boolean(
     currentUser &&
       !currentUser.isBanned &&
-      (currentUser.isOwner ||
-        isOwnerEmail(currentUser.email) ||
-        String(currentUser.username || '').trim().toLowerCase() === 'syali6512')
+      (currentUser.isOwner || currentUser.isAdmin)
   );
 
   // Posts Create / Edit form
@@ -380,10 +378,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
             ? identity.username
             : existing?.username || identity.username
         );
-        const ownerFlag =
-          Boolean(existing?.isOwner) ||
-          isOwnerEmail(prof.email) ||
-          uname.toLowerCase() === 'syali6512';
+        const ownerFlag = Boolean(existing?.isOwner || prof.is_admin);
         const verifiedFlag = Boolean(
           prof.is_verified || st?.is_verified || prof.is_admin || ownerFlag || existing?.isVerified
         );

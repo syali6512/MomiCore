@@ -29,7 +29,7 @@
 5. **Messenger authorization:** review invite/member-ID handling, public channel visibility, membership changes, message access and room deletion against the intended privacy model.
 6. **Media and uploads:** verify every upload path and bucket, file type/size validation, malware/content moderation, ownership on update/delete, and public/private access expectations. Existing shorts objects outside per-user folders may need a controlled migration.
 7. **Secrets and deployment:** scan the complete Git history and deployment variables; rotate any credential ever committed. Confirm production CORS, HTTPS, security headers, logging, backups and database network/access settings.
-8. **Dependencies and build:** run lockfile-aware dependency auditing, typecheck, lint, unit/integration tests and a staging DAST/penetration test. This review did not execute the project or connect to the live Supabase project.
+8. **Dependencies and build:** run lockfile-aware dependency auditing, typecheck, lint, unit/integration tests and a staging DAST/penetration test. GitHub Actions has successfully run dependency installation, TypeScript validation and a production Vite build on the security branch. No unit/integration suite, staging Supabase deployment, live production inspection or penetration test has been performed.
 
 ## Deployment warning
 

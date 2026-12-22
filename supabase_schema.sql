@@ -141,14 +141,44 @@ create trigger on_auth_user_created
 
 alter table public.profiles enable row level security;
 
--- Members view / alias for compatibility
-create or replace view public.members as select * from public.profiles;
+-- Public discovery must never expose private profile columns.
+create or replace view public.public_profiles
+with (security_barrier = true)
+as
+select
+  id, username, name, avatar, bio, badge_title, banner_url,
+  is_verified, followers_count, following_count, likes_count, created_at
+from public.profiles
+where is_banned = false;
 
+-- Legacy compatibility name is also restricted to the public projection.
+create or replace view public.members
+with (security_barrier = true)
+as
+select
+  id, username, name, avatar, bio, badge_title, banner_url,
+  is_verified, followers_count, following_count, likes_count, created_at
+from public.public_profiles;
+
+revoke all on public.profiles from anon, authenticated;
+grant select, insert, update, delete on public.profiles to authenticated;
+grant select on public.public_profiles, public.members to anon, authenticated;
+
+drop policy if exists "Public read profiles" on public.profiles;
+drop policy if exists "Users can view own profile or admin can view all" on public.profiles;
+drop policy if exists "Profile owner or admin can read private profile" on public.profiles;
+create policy "Profile owner or admin can read private profile"
+  on public.profiles for select
+  using (auth.uid() = id or public.is_admin());
+
+
+-- Private profile rows are visible only to their owner and administrators.
 drop policy if exists "Users can view own profile or admin can view all" on public.profiles;
 drop policy if exists "Public read profiles" on public.profiles;
-create policy "Public read profiles"
+drop policy if exists "Profile owner or admin can read private profile" on public.profiles;
+create policy "Profile owner or admin can read private profile"
   on public.profiles for select
-  using (true);
+  using (auth.uid() = id or public.is_admin());
 
 drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"

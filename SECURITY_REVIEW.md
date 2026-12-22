@@ -38,7 +38,7 @@ Do not apply the migration directly to production without first testing it again
 ## Acceptance criteria before marketing
 
 - No anonymous or ordinary authenticated caller can grant coins, promote admins, alter another user's data, or read private profile fields.
-- All wallet/marketplace transactions are server-validated and ledger-consistent.
+- All wallet/marketplace transactions are server-validated and ledger-consistent. Checkout and tips now use trusted database functions, but all wallet paths still require a complete end-to-end audit and staging tests.
 - Authentication is verified server-side; no client-only identity trust.
 - Storage ownership and access rules pass positive and negative tests.
 - Automated dependency/security scans and application tests pass.

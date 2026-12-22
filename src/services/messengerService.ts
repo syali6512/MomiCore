@@ -161,7 +161,7 @@ export async function fetchMessengerMembers(
   const [studiosRes, profilesRes, followsRes] = await Promise.all([
     supabase.from('studios').select('*').limit(150),
     supabase
-      .from('profiles')
+      .from('public_profiles')
       .select('id, username, name, avatar, is_verified, is_banned')
       .limit(150),
     supabase
@@ -464,7 +464,7 @@ export async function fetchShareableShorts(): Promise<MessengerShortOption[]> {
       .select('id, user_id, media_type, media_url, thumbnail_url, caption, category, duration_seconds, author_name, author_username')
       .order('created_at', { ascending: false })
       .limit(60),
-    supabase.from('profiles').select('id, username, name'),
+    supabase.from('public_profiles').select('id, username, name'),
     supabase.from('studios').select('user_id, name, handle, username'),
   ]);
 

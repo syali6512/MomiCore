@@ -57,11 +57,24 @@ set search_path = public
 as $$
 begin
   if auth.uid() is not null and not public.is_admin() then
-    new.is_admin := old.is_admin;
-    new.is_verified := old.is_verified;
-    new.is_banned := old.is_banned;
-    new.is_confirmed := old.is_confirmed;
-    new.coins := old.coins;
+    if tg_op = 'INSERT' then
+      new.is_admin := false;
+      new.is_verified := false;
+      new.is_banned := false;
+      new.is_confirmed := false;
+      new.coins := 1000;
+    else
+      -- These two fields remain immutable to ordinary profile owners.
+      -- Trusted SECURITY DEFINER wallet/verification functions explicitly set
+      -- the transaction-local guard below before making validated changes.
+      new.is_admin := old.is_admin;
+      new.is_banned := old.is_banned;
+      if current_setting('momicore.allow_sensitive_profile_update', true) is distinct from 'on' then
+        new.is_verified := old.is_verified;
+        new.is_confirmed := old.is_confirmed;
+        new.coins := old.coins;
+      end if;
+    end if;
   end if;
   return new;
 end;
@@ -69,7 +82,7 @@ $$;
 
 drop trigger if exists trg_protect_profile_columns on public.profiles;
 create trigger trg_protect_profile_columns
-  before update on public.profiles
+  before insert or update on public.profiles
   for each row execute function public.protect_profile_sensitive_columns();
 
 -- Automatically create profile on Supabase Auth sign-up
@@ -107,18 +120,15 @@ begin
     final_username,
     display_name,
     coalesce(nullif(new.raw_user_meta_data->>'avatar', ''), ''),
-    -- syali6512@gmail.com or the very first account is owner / master admin
-    (lower(coalesce(new.email, '')) = 'syali6512@gmail.com' or not exists (select 1 from public.profiles)),
-    (lower(coalesce(new.email, '')) = 'syali6512@gmail.com' or not exists (select 1 from public.profiles)),
-    (new.email_confirmed_at is not null or lower(coalesce(new.email, '')) = 'syali6512@gmail.com'),
-    case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then 999999999 else 1000 end
+    -- New accounts never receive privileged roles from their email or signup order.
+    false,
+    false,
+    (new.email_confirmed_at is not null),
+    1000
   )
   on conflict (id) do update set
     email = coalesce(excluded.email, profiles.email),
-    is_admin = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_admin end,
-    is_verified = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_verified end,
-    is_confirmed = case when new.email_confirmed_at is not null or lower(coalesce(new.email, '')) = 'syali6512@gmail.com' then true else profiles.is_confirmed end,
-    coins = case when lower(coalesce(new.email, '')) = 'syali6512@gmail.com' and profiles.coins < 999999999 then 999999999 else profiles.coins end;
+    is_confirmed = profiles.is_confirmed or excluded.is_confirmed;
 
   return new;
 end;
@@ -131,14 +141,56 @@ create trigger on_auth_user_created
 
 alter table public.profiles enable row level security;
 
--- Members view / alias for compatibility
-create or replace view public.members as select * from public.profiles;
+-- Public discovery must never expose private profile columns.
+create or replace view public.public_profiles
+with (security_barrier = true)
+as
+select
+  id, username, name, avatar, bio, badge_title, banner_url,
+  is_verified, followers_count, following_count, likes_count, created_at
+from public.profiles
+where is_banned = false;
 
+-- Legacy compatibility name is also restricted to the public projection.
+drop view if exists public.members;
+create or replace view public.members
+with (security_barrier = true)
+as
+select
+  id, username, name, avatar, bio, badge_title, banner_url,
+  is_verified, followers_count, following_count, likes_count, created_at
+from public.public_profiles;
+
+revoke all on public.profiles from anon, authenticated;
+grant select, insert, update, delete on public.profiles to authenticated;
+grant select on public.public_profiles, public.members to anon, authenticated;
+
+do $
+declare policy_row record;
+begin
+  for policy_row in
+    select policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename = 'profiles'
+      and cmd = 'SELECT'
+  loop
+    execute format('drop policy %I on public.profiles', policy_row.policyname);
+  end loop;
+end;
+$;
+create policy "Profile owner or admin can read private profile"
+  on public.profiles for select
+  using (auth.uid() = id or public.is_admin());
+
+
+-- Private profile rows are visible only to their owner and administrators.
 drop policy if exists "Users can view own profile or admin can view all" on public.profiles;
 drop policy if exists "Public read profiles" on public.profiles;
-create policy "Public read profiles"
+drop policy if exists "Profile owner or admin can read private profile" on public.profiles;
+create policy "Profile owner or admin can read private profile"
   on public.profiles for select
-  using (true);
+  using (auth.uid() = id or public.is_admin());
 
 drop policy if exists "Users can insert own profile" on public.profiles;
 create policy "Users can insert own profile"
@@ -156,10 +208,7 @@ create policy "Admins can delete non-owner profiles"
   on public.profiles for delete
   using (public.is_admin() and auth.uid() <> id);
 
--- Ensure syali6512@gmail.com gets upgraded if existing
-update public.profiles
-set is_admin = true, is_verified = true, coins = greatest(coins, 999999999)
-where username ilike '%syali6512%' or id in (select id from auth.users where email ilike 'syali6512@gmail.com');
+-- Administrator access is assigned manually to the verified platform-owner UUID.
 
 -- Minimal safe chat contacts lookup (Verified Content Creators & Admins only)
 create or replace function public.get_chat_contacts()
@@ -714,40 +763,12 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-declare
-  v_uid uuid := auth.uid();
-  v_profile public.profiles;
-  v_fee_coins integer := greatest(1, floor(p_entry_fee_pkr / 10));
 begin
-  if v_uid is null then
-    raise exception 'Authentication required';
-  end if;
-
-  select * into v_profile from public.profiles where id = v_uid for update;
-  if v_profile.coins < v_fee_coins then
-    raise exception 'Insufficient PKR balance';
-  end if;
-
-  update public.profiles
-  set coins = coins - v_fee_coins
-  where id = v_uid
-  returning coins into v_profile.coins;
-
-  insert into public.transactions (user_id, username, type, amount_coins, amount_pkr, description, status)
-  values (
-    v_uid,
-    v_profile.username,
-    'game_fee',
-    -v_fee_coins,
-    -p_entry_fee_pkr,
-    'Ludo Star Room Entry Fee - ' || p_room_name,
-    'completed'
-  );
-
-  return v_profile.coins;
+  raise exception 'Paid-room entry is temporarily disabled pending server-controlled room pricing.';
 end;
 $$;
 
+revoke all on function public.enter_ludo_paid_room(text, integer) from public, anon, authenticated;
 -- Award Game Score & Prize Coins
 create or replace function public.award_game_reward(
   p_game_name text,
@@ -760,41 +781,12 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-declare
-  v_uid uuid := auth.uid();
-  v_profile public.profiles;
 begin
-  if v_uid is null then
-    raise exception 'Authentication required';
-  end if;
-
-  select * into v_profile from public.profiles where id = v_uid for update;
-
-  if p_coins > 0 then
-    update public.profiles
-    set coins = coins + p_coins
-    where id = v_uid
-    returning coins into v_profile.coins;
-
-    insert into public.transactions (user_id, username, type, amount_coins, amount_pkr, description, status)
-    values (
-      v_uid,
-      v_profile.username,
-      'game_win',
-      p_coins,
-      p_coins * 10,
-      p_description,
-      'completed'
-    );
-  end if;
-
-  insert into public.game_scores (user_id, username, avatar, game_name, score, coins_earned)
-  values (v_uid, v_profile.username, v_profile.avatar, p_game_name, p_score, greatest(0, p_coins));
-
-  return v_profile.coins;
+  raise exception 'Game rewards are temporarily disabled pending server-side score verification.';
 end;
 $$;
 
+revoke all on function public.award_game_reward(text, integer, integer, text) from public, anon, authenticated;
 -- Market Cart Checkout
 create or replace function public.checkout_cart()
 returns integer
@@ -811,6 +803,8 @@ begin
   if v_uid is null then
     raise exception 'Authentication required';
   end if;
+
+  perform set_config('momicore.allow_sensitive_profile_update', 'on', true);
 
   select
     coalesce(floor(sum(p.price * ci.quantity) * 10), 0)::integer,
@@ -866,6 +860,7 @@ begin
   if v_uid is null then
     raise exception 'Authentication required';
   end if;
+  perform set_config('momicore.allow_sensitive_profile_update', 'on', true);
   if p_amount_coins <= 0 then
     raise exception 'Tip amount must be positive';
   end if;
@@ -1343,6 +1338,12 @@ begin
   );
 end;
 $$;
+
+-- PIN/passkey login is disabled until it can issue a real Supabase session
+-- and perform credential verification entirely on a trusted server.
+revoke all on function public.verify_user_pin(text, text) from public, anon, authenticated;
+revoke all on function public.get_passkey_options_for_identifier(text) from public, anon, authenticated;
+revoke all on function public.verify_user_passkey(text) from public, anon, authenticated;
 
 -- Register a WebAuthn Passkey for the signed-in account
 create or replace function public.register_user_passkey(
@@ -1854,6 +1855,30 @@ create trigger trg_sync_profile_confirmation_to_auth
   after insert or update of is_confirmed on public.profiles
   for each row execute function public.sync_profile_confirmation_to_auth();
 
+-- Keep the profile confirmation flag synchronized with Supabase Auth after OTP/magic-link verification.
+create or replace function public.sync_auth_confirmation_to_profile()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, auth
+as $sync_profile$
+begin
+  if new.email_confirmed_at is not null and old.email_confirmed_at is null then
+    update public.profiles
+    set is_confirmed = true
+    where id = new.id;
+  end if;
+  return new;
+end;
+$sync_profile$;
+
+drop trigger if exists trg_sync_auth_confirmation_to_profile on auth.users;
+create trigger trg_sync_auth_confirmation_to_profile
+  after update of email_confirmed_at on auth.users
+  for each row
+  when (new.email_confirmed_at is not null and old.email_confirmed_at is null)
+  execute function public.sync_auth_confirmation_to_profile();
+
 -- RPC called by logged-in Admin/Owner using ONLY SUPABASE_URL + ANON KEY + Admin JWT
 create or replace function public.admin_provision_user_profile(
   p_user_id uuid default null,
@@ -2226,14 +2251,20 @@ security definer
 set search_path = public
 as $$
 declare
-  v_uid uuid := coalesce(p_user_id, auth.uid());
+  v_uid uuid := auth.uid();
   v_count integer := 0;
   v_verified boolean := false;
 begin
   if v_uid is null then
-    return query select 0, false;
-    return;
+    raise exception 'Authentication required';
   end if;
+
+  if p_user_id is not null and p_user_id <> v_uid and not public.is_admin() then
+    raise exception 'You can only claim verification for your own account';
+  end if;
+
+  v_uid := coalesce(p_user_id, v_uid);
+  perform set_config('momicore.allow_sensitive_profile_update', 'on', true);
 
   select count(*)::integer into v_count
   from public.posts

@@ -278,7 +278,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
         let fetchedStudio: any = null;
         if (targetUserId) {
           const [profRes, stRes] = await Promise.all([
-            supabase.from('profiles').select('*').eq('id', targetUserId).maybeSingle(),
+            supabase.from('public_profiles').select('id, username, name, avatar, banner_url, bio, is_verified, badge_title, followers_count, following_count, likes_count, created_at').eq('id', targetUserId).maybeSingle(),
             supabase.from('studios').select('*').eq('user_id', targetUserId).maybeSingle(),
           ]);
           fetchedProfile = profRes.data;
@@ -286,13 +286,13 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
         } else if (viewedStudio.username) {
           const [profRes, stRes] = await Promise.all([
             supabase
-              .from('profiles')
-              .select('*')
+              .from('public_profiles')
+              .select('id, username, name, avatar, banner_url, bio, is_verified, badge_title, followers_count, following_count, likes_count, created_at')
               .eq('username', viewedStudio.username)
               .maybeSingle(),
             supabase
               .from('studios')
-              .select('*')
+              .select('id, username, name, avatar, banner_url, bio, is_verified, badge_title, followers_count, following_count, likes_count, created_at')
               .eq('username', viewedStudio.username)
               .maybeSingle(),
           ]);
@@ -461,7 +461,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
 
       if (avatarFile && isSupabaseConfigured) {
         const ext = avatarFile.name.split('.').pop() || 'jpg';
-        const filePath = `uploads/avatar_${currentUser.id}_${Date.now()}.${ext}`;
+        const filePath = `${currentUser.id}/uploads/avatar_${currentUser.id}_${Date.now()}.${ext}`;
         const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, avatarFile, {
           upsert: true,
           contentType: avatarFile.type || 'image/jpeg',
@@ -473,7 +473,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
 
       if (coverFile && isSupabaseConfigured) {
         const ext = coverFile.name.split('.').pop() || 'jpg';
-        const filePath = `uploads/cover_${currentUser.id}_${Date.now()}.${ext}`;
+        const filePath = `${currentUser.id}/uploads/cover_${currentUser.id}_${Date.now()}.${ext}`;
         const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, coverFile, {
           upsert: true,
           contentType: coverFile.type || 'image/jpeg',

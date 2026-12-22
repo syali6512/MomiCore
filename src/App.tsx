@@ -10,7 +10,7 @@ import {
   saveThemeOption,
 } from './lib/theme';
 import { useRealtimeVisitors } from './lib/visitorTracker';
-import { supabaseService, isOwnerEmail } from './services/supabaseService';
+import { supabaseService } from './services/supabaseService';
 import { MainHomeView } from './components/MainHomeView';
 import { ExploreStudiosView } from './components/ExploreStudiosView';
 import { ShortsView } from './components/ShortsView';
@@ -85,12 +85,7 @@ export type AppRoute =
 
 function checkIsOwner(user: User | null): boolean {
   if (!user || user.isBanned) return false;
-  return Boolean(
-    user.isOwner ||
-      user.isAdmin ||
-      isOwnerEmail(user.email) ||
-      String(user.username || '').trim().toLowerCase() === 'syali6512'
-  );
+  return Boolean(user.isOwner || user.isAdmin);
 }
 
 function getInitialStartupPathname(): string {
@@ -339,6 +334,27 @@ export default function App() {
     if (!isSupabaseConfigured) return;
     try {
       const profile = await supabaseService.getCurrentProfile();
+      if (profile) {
+        const handle = (profile.username || profile.email?.split('@')[0] || 'creator')
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, '_')
+          .slice(0, 32) || 'creator';
+        await supabase
+          .from('studios')
+          .upsert(
+            {
+              user_id: profile.id,
+              name: profile.name || handle,
+              username: handle,
+              avatar: '',
+              cover_url: '',
+              bio: '',
+              is_verified: false,
+            },
+            { onConflict: 'user_id', ignoreDuplicates: true }
+          )
+          .then(() => undefined, () => undefined);
+      }
       setCurrentUser(profile);
     } catch {
       // Ignore silent refresh errors

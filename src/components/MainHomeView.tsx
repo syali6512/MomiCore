@@ -409,7 +409,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         supabase.from('vibes').select('*').order('created_at', { ascending: false }).limit(20),
         supabase.from('studios').select('*').limit(50),
         supabase
-          .from('profiles')
+          .from('public_profiles')
           .select('id, username, name, avatar, banner_url, bio, is_verified')
           .order('created_at', { ascending: false })
           .limit(20),

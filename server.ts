@@ -444,15 +444,17 @@ async function startServer(): Promise<void> {
   function createRateLimiter(windowMs: number, maxRequests: number) {
     const hits = new Map<string, number[]>();
     return (req: Request, res: Response, next: NextFunction) => {
+      const authUserId = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser?.id;
       const ip = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+      const rateKey = authUserId ? `user:${authUserId}` : `ip:${ip}`;
       const now = Date.now();
-      const recent = (hits.get(ip) || []).filter(ts => now - ts < windowMs);
+      const recent = (hits.get(rateKey) || []).filter(ts => now - ts < windowMs);
       if (recent.length >= maxRequests) {
         res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
         return;
       }
       recent.push(now);
-      hits.set(ip, recent);
+      hits.set(rateKey, recent);
       if (hits.size > 2000) {
         for (const [key, list] of hits.entries()) {
           if (list.every(ts => now - ts >= windowMs)) {
@@ -466,9 +468,13 @@ async function startServer(): Promise<void> {
 
   const publicHeartbeatLimiter = createRateLimiter(60_000, 120);
   const publicFormLimiter = createRateLimiter(60_000, 20);
+  const authenticatedMediaUploadLimiter = createRateLimiter(60_000, 10);
+  const authenticatedPostLimiter = createRateLimiter(60_000, 10);
+  const authenticatedMessageLimiter = createRateLimiter(60_000, 60);
+  const authenticatedRoomCreationLimiter = createRateLimiter(60_000, 5);
 
   // Server-side Owner authentication via verified Supabase Auth JWT
-  const OWNER_EMAIL = (process.env.OWNER_EMAIL || 'syali6512@gmail.com').trim().toLowerCase();
+  const OWNER_USER_ID = (process.env.OWNER_USER_ID || '').trim();
   const SUPABASE_URL = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const SUPABASE_KEY = (
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
@@ -483,6 +489,8 @@ async function startServer(): Promise<void> {
     username: string;
     name: string;
     avatar?: string;
+    isAdmin: boolean;
+    isBanned: boolean;
   }
 
   const userTokenCache = new Map<string, { user: VerifiedSupabaseUser; expiresAt: number }>();
@@ -520,6 +528,26 @@ async function startServer(): Promise<void> {
       const email = typeof userData?.email === 'string' ? userData.email.trim().toLowerCase() : '';
       if (!id || !email) return null;
       const emailPrefix = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_') || 'creator';
+      // Authorization comes from the database profile, never from a matching email or username.
+      let isAdmin = false;
+      let isBanned = false;
+      const profileRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/profiles?select=is_admin,is_banned&id=eq.${encodeURIComponent(id)}&limit=1`,
+        {
+          method: 'GET',
+          headers: {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      if (profileRes.ok) {
+        const profileRows = await profileRes.json();
+        const profileRow = Array.isArray(profileRows) ? profileRows[0] : null;
+        isAdmin = Boolean(profileRow?.is_admin);
+        isBanned = Boolean(profileRow?.is_banned);
+      }
+
       const verifiedUser: VerifiedSupabaseUser = {
         id,
         email,
@@ -529,6 +557,8 @@ async function startServer(): Promise<void> {
           .replace(/[^a-z0-9_]/g, '_') || emailPrefix,
         name: String(userData?.user_metadata?.name || emailPrefix).trim().slice(0, 80) || emailPrefix,
         avatar: typeof userData?.user_metadata?.avatar === 'string' ? userData.user_metadata.avatar : undefined,
+        isAdmin,
+        isBanned,
       };
       userTokenCache.set(tokenHash, { user: verifiedUser, expiresAt: Date.now() + 30_000 });
       return verifiedUser;
@@ -537,9 +567,9 @@ async function startServer(): Promise<void> {
     }
   }
 
-  async function verifyOwnerToken(token: string): Promise<string | null> {
+  async function verifyOwnerToken(token: string): Promise<VerifiedSupabaseUser | null> {
     const user = await verifySupabaseUser(token);
-    return user ? user.email : null;
+    return user && user.isAdmin && !user.isBanned ? user : null;
   }
 
   async function requireOwner(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -550,13 +580,14 @@ async function startServer(): Promise<void> {
       res.status(401).json({ error: 'Owner authentication required.' });
       return;
     }
-    const verifiedEmail = await verifyOwnerToken(token);
-    if (!verifiedEmail) {
-      res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
-      return;
-    }
-    if (verifiedEmail !== OWNER_EMAIL) {
-      res.status(403).json({ error: 'Restricted strictly to the MomiCore Founder & Owner account.' });
+    const adminUser = await verifyOwnerToken(token);
+    if (!adminUser) {
+      const verifiedUser = await verifySupabaseUser(token);
+      if (!verifiedUser) {
+        res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+        return;
+      }
+      res.status(403).json({ error: 'Administrator privileges required.' });
       return;
     }
     next();
@@ -573,6 +604,10 @@ async function startServer(): Promise<void> {
     const verifiedUser = await verifySupabaseUser(token);
     if (!verifiedUser) {
       res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+      return;
+    }
+    if (verifiedUser.isBanned) {
+      res.status(403).json({ error: 'This account has been suspended by an administrator.' });
       return;
     }
     (req as Request & { authUser?: VerifiedSupabaseUser }).authUser = verifiedUser;
@@ -2699,7 +2734,7 @@ async function startServer(): Promise<void> {
     res.json({ rooms: visible });
   });
 
-  app.post('/api/messenger/rooms', requireAuthenticatedUser, (req: Request, res: Response) => {
+  app.post('/api/messenger/rooms', requireAuthenticatedUser, authenticatedRoomCreationLimiter, (req: Request, res: Response) => {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
     const type: 'group' | 'channel' = req.body?.type === 'channel' ? 'channel' : 'group';
     const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 60) : '';
@@ -2776,7 +2811,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.post('/api/messenger/rooms/:roomId/messages', requireAuthenticatedUser, (req: Request, res: Response) => {
+  app.post('/api/messenger/rooms/:roomId/messages', requireAuthenticatedUser, authenticatedMessageLimiter, (req: Request, res: Response) => {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
     const roomId = sanitizeRoomId(req.params.roomId);
     const store = readMessengerRoomsStore();
@@ -3019,6 +3054,7 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/shorts/upload-media',
     requireAuthenticatedUser,
+    authenticatedMediaUploadLimiter,
     express.raw({ type: '*/*', limit: '76mb' }),
     (req: Request, res: Response) => {
       const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
@@ -3049,7 +3085,7 @@ async function startServer(): Promise<void> {
   );
 
   // Create Post (Auto Rule: Image -> Shorts, Video < 120s -> Shorts, Video >= 120s -> Long Videos)
-  app.post('/api/shorts', requireAuthenticatedUser, (req: Request, res: Response) => {
+  app.post('/api/shorts', requireAuthenticatedUser, authenticatedPostLimiter, (req: Request, res: Response) => {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
     const mediaType: 'image' | 'video' = req.body?.mediaType === 'video' ? 'video' : 'image';
     const mediaUrl = sanitizeSafeMediaUrl(req.body?.mediaUrl, '');
@@ -3081,7 +3117,7 @@ async function startServer(): Promise<void> {
         coverUrl: sanitizeSafeMediaUrl(req.body?.authorCover, ''),
         category,
         bio: (typeof req.body?.authorBio === 'string' && req.body.authorBio.trim().slice(0, 300)) || 'MomiCore Creator',
-        isVerified: authUser.email === OWNER_EMAIL,
+        isVerified: false,
         updatedAt: new Date().toISOString(),
       };
       shortsStore.profiles[profile.id] = profile;
@@ -3143,7 +3179,7 @@ async function startServer(): Promise<void> {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
     const profileId = req.params.profileId;
     let target = resolveShortsProfile(profileId);
-    const isPlatformOwner = authUser.email === OWNER_EMAIL;
+    const isPlatformOwner = authUser.isAdmin && !authUser.isBanned;
 
     if (!target) {
       if (authUser.id !== profileId && !isPlatformOwner) {
@@ -3284,7 +3320,7 @@ async function startServer(): Promise<void> {
       if (!row?.id || DEMO_PERSONA_IDS.has(String(row.id))) continue;
       const id = String(row.id);
       const uname = String(row.username || 'creator');
-      const isOwnerAccount = uname.toLowerCase() === 'syali6512' || uname.toLowerCase() === OWNER_EMAIL.split('@')[0];
+      const isOwnerAccount = Boolean(OWNER_USER_ID) && id === OWNER_USER_ID;
       byId.set(id, {
         id,
         username: uname,
@@ -3323,7 +3359,7 @@ async function startServer(): Promise<void> {
         isVerified: u.isVerified,
         isMonetized: u.isMonetized,
         isAdmin: existing?.isAdmin || false,
-        isOwner: existing?.isOwner || u.username.toLowerCase() === 'syali6512',
+        isOwner: Boolean(OWNER_USER_ID) && u.id === OWNER_USER_ID,
         isBanned: Boolean(u.isBanned ?? existing?.isBanned),
         postsCount: countPostsForUser(u.id),
         source: existing ? 'supabase+managed' : 'managed',
@@ -3335,8 +3371,7 @@ async function startServer(): Promise<void> {
     for (const p of Object.values(shortsStore.profiles)) {
       if (DEMO_PERSONA_IDS.has(p.id)) continue;
       const existing = byId.get(p.id);
-      const isOwnerAccount =
-        existing?.isOwner || p.username.toLowerCase() === 'syali6512' || p.username.toLowerCase() === OWNER_EMAIL.split('@')[0];
+      const isOwnerAccount = Boolean(OWNER_USER_ID) && p.id === OWNER_USER_ID;
       byId.set(p.id, {
         id: p.id,
         username: p.username || existing?.username || 'creator',
@@ -3802,7 +3837,7 @@ async function startServer(): Promise<void> {
       isVerified: nextVerified,
       isMonetized: nextMonetized,
       isAdmin: false,
-      isOwner: nextUsername.toLowerCase() === 'syali6512',
+      isOwner: Boolean(OWNER_USER_ID) && userId === OWNER_USER_ID,
       isBanned: nextBanned,
       postsCount:
         shortsStore.shorts.filter(s => s.userId === userId || s.profileId === userId).length +
@@ -3826,15 +3861,16 @@ async function startServer(): Promise<void> {
     const authHeader = String(req.headers.authorization || '');
     const ownerToken = /^Bearer\s+(.+)$/i.exec(authHeader)?.[1]?.trim() || '';
     const currentOwner = ownerToken ? await verifySupabaseUser(ownerToken) : null;
+    const supabaseUsers = ownerToken ? await fetchSupabaseProfilesRest(ownerToken) : [];
+    const targetSupabaseUser = supabaseUsers.find(row => String(row.id) === userId);
     const shortsTarget = resolveShortsProfile(userId);
     const showcaseTarget = landingStore.showcaseUsers.find(u => u.id === userId);
     const targetName = shortsTarget?.name || showcaseTarget?.name || '';
-    const targetUsername = (shortsTarget?.username || showcaseTarget?.username || '').toLowerCase();
 
     if (
       (currentOwner && currentOwner.id === userId) ||
-      targetUsername === 'syali6512' ||
-      targetUsername === OWNER_EMAIL.split('@')[0]
+      Boolean(targetSupabaseUser?.is_admin) ||
+      (Boolean(OWNER_USER_ID) && userId === OWNER_USER_ID)
     ) {
       res.status(403).json({ error: 'Cannot delete the platform owner account.' });
       return;

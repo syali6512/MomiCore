@@ -1,0 +1,79 @@
+# MomiCore security review — 2026-12-23
+
+## Status
+
+**Not approved for public launch.** This branch contains an initial containment migration, not a complete security remediation or security certification.
+
+## Changes in this branch
+
+- Removed automatic administrator promotion for the first account created.
+- Removed all automatic administrator promotion during signup. The existing owner account must be verified by UUID and granted admin manually through a controlled Supabase dashboard operation; existing admin flags are not bulk-changed by this migration.
+- Restricted note creation to rows whose user_id matches auth.uid().
+- Restricted inspected shorts-bucket upload paths (TUS, feed posts, studio avatar/cover, studio publishing and messenger image/voice) to a folder named with the authenticated user's UUID. Existing objects are not moved.
+- Added per-account server rate limits for media uploads, post creation, messenger messages and room creation.
+- Disabled the client-callable award_game_reward RPC until scores and rewards are validated by trusted server-side logic.
+- Changed the primary account entry screen, upload-auth modal and shared auth modal to email OTP/link and Google OAuth only; removed password and name fields from those entry points.
+- Disabled legacy PIN and passkey verification RPC execution until they are rebuilt to issue real Supabase sessions with server-side verification.
+- Restricted pioneer-verification claims to the caller's own account unless the caller is already an administrator.
+- Removed the verification-screen write that could overwrite an existing user's wallet balance.
+- Protected admin, moderation, verification, confirmation and wallet fields against ordinary client writes on profile INSERT/UPDATE. Added a transaction-local guard used only by validated checkout, creator-tip and pioneer-verification database functions so wallet mutations are not accidentally blocked by the protection trigger.
+- Added a Supabase Auth trigger to synchronize successful email OTP/magic-link confirmation into the protected profile flag.
+- Disabled paid-room entry while the entry fee is still caller-supplied rather than server-priced.
+- Removed email-address, username and browser-local-cache based admin elevation from the main profile service and route gate. Admin status is now read from the database profile row; new profiles are non-admin by default.
+- Changed Express owner/admin route authorization to verify the Supabase JWT and read `is_admin` / `is_banned` from the caller's database profile. Removed email-based owner authorization and username-based owner classification; suspended users are rejected from authenticated server routes.
+- Removed email/username-based owner checks from the active owner dashboard and protected all admin accounts from deletion in the dashboard UI.
+- Ensure new email and Google accounts receive a default Studio record without overwriting existing Studio data.
+- Added CI checks for TypeScript validation and a production Vite build.
+- Updated the base schema signup trigger as well as the hardening migration so fresh installs do not promote the first account or a matching email automatically.
+
+## Launch blockers still requiring remediation
+
+1. **Profile privacy:** public SELECT on profiles and the members view expose fields that should not be public (including email, wallet balance, moderation and administrative state). Replace this with a least-privilege public profile projection and update every client query before tightening access.
+2. **Passkey authentication:** assertion verification is performed in browser code after a public RPC returns the profile and stored public key. Move challenge generation, origin/RP validation, signature verification, counter checks and session issuance to a trusted server/Edge Function. Do not treat a browser-local profile as proof of identity.
+3. **Legacy PIN login:** PIN verification RPC execution is disabled in this branch. If PIN login is ever reintroduced, it needs server-side IP/device rate limits, generic responses, monitoring and safe recovery controls.
+4. **Wallet and commerce:** game rewards and caller-priced paid-room entry are disabled here. Checkout and creator tips use validated SECURITY DEFINER functions with transaction-local permission to update wallet balances. Still audit every deposit, refund and marketplace purchase path end-to-end. All balance changes must be atomic, server-authorized, idempotent and ledger-consistent. Never trust client-supplied prices, amounts, scores or recipient identifiers.
+5. **Messenger authorization:** review invite/member-ID handling, public channel visibility, membership changes, message access and room deletion against the intended privacy model.
+6. **Media and uploads:** verify every upload path and bucket, file type/size validation, malware/content moderation, ownership on update/delete, and public/private access expectations. Existing shorts objects outside per-user folders may need a controlled migration.
+7. **Secrets and deployment:** scan the complete Git history and deployment variables; rotate any credential ever committed. Confirm production CORS, HTTPS, security headers, logging, backups and database network/access settings.
+8. **Dependencies and build:** run lockfile-aware dependency auditing, typecheck, lint, unit/integration tests and a staging DAST/penetration test. GitHub Actions has successfully run dependency installation, TypeScript validation and a production Vite build on the security branch. No unit/integration suite, staging Supabase deployment, live production inspection or penetration test has been performed.
+
+## Deployment warning
+
+Do not apply the migration directly to production without first testing it against a staging database. Before deployment, verify the platform owner's auth.users UUID and preserve/restore the correct admin flag through a controlled dashboard-only operation. The storage path policy will reject uploads whose object names do not begin with the authenticated user's UUID. Existing objects are not automatically moved.
+
+## Acceptance criteria before marketing
+
+- No anonymous or ordinary authenticated caller can grant coins, promote admins, alter another user's data, or read private profile fields.
+- All wallet/marketplace transactions are server-validated and ledger-consistent. Checkout and tips now use trusted database functions, but all wallet paths still require a complete end-to-end audit and staging tests.
+- Authentication is verified server-side; no client-only identity trust.
+- Storage ownership and access rules pass positive and negative tests.
+- Automated dependency/security scans and application tests pass.
+- Staging deployment passes authenticated and unauthenticated penetration tests.
+- Production configuration, backups, monitoring and incident response are reviewed.
+
+
+## Authentication decision and implementation
+
+The intended public sign-in/sign-up methods are **email verification (OTP/link)** and **Continue with Google**. The email path uses Supabase `signInWithOtp` with `shouldCreateUser: true`, then verifies using OTP type `email`. Google uses Supabase OAuth. No password is requested on the primary authentication screen. Password-recovery components remain in the repository but are no longer linked from the primary screen; remove or formally retire them after checking all standalone app entry points.
+
+Admin rights must be assigned to the verified platform-owner auth UUID through a controlled database/dashboard operation. Matching an email or username is not proof of ownership. Existing privileged profile rows are not bulk-demoted by the migration. The profile service no longer invents admin status from the email address, username, auth metadata or local cache.
+
+## Additional verification still required
+
+- Confirm Supabase Auth email OTP templates, expiry, resend throttling, allowed redirect URLs, Google provider credentials and OAuth redirect URLs in the actual Supabase project.
+- The active `App.tsx` routes use the unified email/Google screen, and the shared modal routes now delegate to the same OTP/Google flow. Legacy `LoginPage` and `SignupPage` modules remain in the tree but are not imported by the active app router; keep them out of future routes or retire them.
+- Validate the auth trigger, confirmation-sync trigger and profile RLS together in staging. Verify the server runtime can read the caller's own `profiles.is_admin` and `is_banned` fields; any profile lookup failure intentionally denies admin access. In particular, verify a user cannot set `profiles.is_confirmed` to true and thereby cause `auth.users.email_confirmed_at` to be set.
+- The repository's base schema still defines a public profile SELECT policy and a `members` view selecting all profile columns. Write-side privilege escalation is now guarded in the schema/migration; private-field read exposure remains unresolved. Profile privacy remains a launch blocker.
+- Inspect the active upload paths listed above against every storage bucket and live policy; this source review cannot confirm the deployed bucket configuration or legacy object ownership.
+- Inspect the live database for additional permissive policies not represented in `supabase_schema.sql`. PostgreSQL permissive policies combine with OR; leaving an older broad policy in place can negate a new restrictive policy.
+
+
+## Profile privacy remediation — implementation added, validation pending
+
+The security branch now defines a least-privilege `public.public_profiles` projection containing only public identity/display fields (UUID, username, display name, avatar, bio, badge, banner, verification state, public counters and creation date). Banned profiles are excluded. The legacy `public.members` compatibility view is also limited to that projection.
+
+The migration revokes direct table access to `profiles` from anon/authenticated, restores authenticated table privileges subject to RLS, removes all existing SELECT policies on `profiles` (including unknown permissive policies), and replaces them with owner-or-admin row access. Anonymous and authenticated discovery reads are granted through the two safe views only.
+
+The current client discovery reads in Home, Explore, Studio Profile and Messenger were redirected to `public_profiles`. The self-profile and admin paths continue to use `profiles`, subject to owner/admin RLS. The compatibility `members` fallback now returns only public fields.
+
+**Not yet validated:** the SQL migration has not been executed against staging; view ownership/privileges and PostgREST behavior must be tested on the actual Supabase version; every remaining repository query and all connected app entry points still need a complete audit; CI for this commit is running. Check for dependent objects before applying the view replacement. Do not deploy to production until staging proves that anonymous users cannot query private columns, ordinary users can read only their own private row, admins retain required access, and public creator discovery/messaging still work.

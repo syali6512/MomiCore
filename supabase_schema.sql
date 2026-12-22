@@ -152,6 +152,7 @@ from public.profiles
 where is_banned = false;
 
 -- Legacy compatibility name is also restricted to the public projection.
+drop view if exists public.members;
 create or replace view public.members
 with (security_barrier = true)
 as
@@ -164,9 +165,20 @@ revoke all on public.profiles from anon, authenticated;
 grant select, insert, update, delete on public.profiles to authenticated;
 grant select on public.public_profiles, public.members to anon, authenticated;
 
-drop policy if exists "Public read profiles" on public.profiles;
-drop policy if exists "Users can view own profile or admin can view all" on public.profiles;
-drop policy if exists "Profile owner or admin can read private profile" on public.profiles;
+do $
+declare policy_row record;
+begin
+  for policy_row in
+    select policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename = 'profiles'
+      and cmd = 'SELECT'
+  loop
+    execute format('drop policy %I on public.profiles', policy_row.policyname);
+  end loop;
+end;
+$;
 create policy "Profile owner or admin can read private profile"
   on public.profiles for select
   using (auth.uid() = id or public.is_admin());

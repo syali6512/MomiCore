@@ -56,12 +56,20 @@ security definer
 set search_path = public
 as $$
 begin
-  if auth.uid() is not null and not public.is_admin() then
-    new.is_admin := old.is_admin;
-    new.is_verified := old.is_verified;
-    new.is_banned := old.is_banned;
-    new.is_confirmed := old.is_confirmed;
-    new.coins := old.coins;
+  if coalesce(auth.role(), '') in ('anon', 'authenticated') and not public.is_admin() then
+    if tg_op = 'INSERT' then
+      new.is_admin := false;
+      new.is_verified := false;
+      new.is_banned := false;
+      new.is_confirmed := false;
+      new.coins := 1000;
+    else
+      new.is_admin := old.is_admin;
+      new.is_verified := old.is_verified;
+      new.is_banned := old.is_banned;
+      new.is_confirmed := old.is_confirmed;
+      new.coins := old.coins;
+    end if;
   end if;
   return new;
 end;
@@ -69,7 +77,7 @@ $$;
 
 drop trigger if exists trg_protect_profile_columns on public.profiles;
 create trigger trg_protect_profile_columns
-  before update on public.profiles
+  before insert or update on public.profiles
   for each row execute function public.protect_profile_sensitive_columns();
 
 -- Automatically create profile on Supabase Auth sign-up

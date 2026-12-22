@@ -97,4 +97,61 @@ $$;
 
 revoke all on function public.award_game_reward(text, integer, integer, text) from public, anon, authenticated;
 
+
+-- 5) Disable legacy PIN/passkey login RPCs until they issue real Supabase sessions
+-- and perform all credential verification on a trusted server.
+revoke all on function public.verify_user_pin(text, text) from public, anon, authenticated;
+revoke all on function public.get_passkey_options_for_identifier(text) from public, anon, authenticated;
+revoke all on function public.verify_user_passkey(text) from public, anon, authenticated;
+
+-- 6) A caller may only claim pioneer verification for their own account.
+-- Admins may perform the operation for another account through the same audited RPC.
+create or replace function public.claim_pioneer_verification(p_user_id uuid default auth.uid())
+returns table (video_uploads integer, is_verified boolean)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_count integer := 0;
+  v_verified boolean := false;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  if p_user_id is not null and p_user_id <> v_uid and not public.is_admin() then
+    raise exception 'You can only claim verification for your own account';
+  end if;
+
+  v_uid := coalesce(p_user_id, v_uid);
+
+  select count(*)::integer into v_count
+  from public.posts
+  where user_id = v_uid
+    and media_type = 'video'
+    and lower(coalesce(category, '')) not like 'vibe%';
+
+  if v_count >= 5 then
+    update public.profiles
+    set is_verified = true,
+        badge_title = coalesce(nullif(badge_title, ''), 'Pioneer')
+    where id = v_uid;
+
+    update public.studios
+    set is_verified = true
+    where user_id = v_uid;
+
+    v_verified := true;
+  else
+    select coalesce(pr.is_verified, false) into v_verified
+    from public.profiles pr
+    where pr.id = v_uid;
+  end if;
+
+  return query select v_count, v_verified;
+end;
+$$;
+
 commit;

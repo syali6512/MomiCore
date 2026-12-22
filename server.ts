@@ -4047,7 +4047,6 @@ async function startServer(): Promise<void> {
     attempts: number;
   }
 
-  const waOtpStore = new Map<string, WhatsAppOtpRecord>();
   const waRateMap = new Map<string, number[]>();
 
   function checkRateLimit(bucketKey: string, maxRequests: number, windowMs: number): boolean {
@@ -4060,6 +4059,57 @@ async function startServer(): Promise<void> {
     recent.push(now);
     waRateMap.set(bucketKey, recent);
     return true;
+  }
+
+  async function getWaOtpRecord(phone: string): Promise<WhatsAppOtpRecord | null> {
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    const response = await fetch(
+      `${SUPABASE_URL}/rest/v1/whatsapp_otp_codes?phone_e164=eq.${encodeURIComponent(phone)}&select=otp_hash,expires_at,last_sent_at,attempts&limit=1`,
+      { headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` } }
+    );
+    if (!response.ok) throw new Error('Could not read WhatsApp verification record.');
+    const rows = await response.json().catch(() => []);
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (!row) return null;
+    return {
+      hashHex: String(row.otp_hash || ''),
+      expiresAt: new Date(row.expires_at).getTime(),
+      lastSentAt: new Date(row.last_sent_at).getTime(),
+      attempts: Number(row.attempts || 0),
+    };
+  }
+
+  async function saveWaOtpRecord(phone: string, record: WhatsAppOtpRecord): Promise<void> {
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/whatsapp_otp_codes?on_conflict=phone_e164`, {
+      method: 'POST',
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: JSON.stringify({
+        phone_e164: phone,
+        otp_hash: record.hashHex,
+        expires_at: new Date(record.expiresAt).toISOString(),
+        last_sent_at: new Date(record.lastSentAt).toISOString(),
+        attempts: record.attempts,
+      }),
+    });
+    if (!response.ok) throw new Error('Could not save WhatsApp verification record.');
+  }
+
+  async function deleteWaOtpRecord(phone: string): Promise<void> {
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    const response = await fetch(
+      `${SUPABASE_URL}/rest/v1/whatsapp_otp_codes?phone_e164=eq.${encodeURIComponent(phone)}`,
+      {
+        method: 'DELETE',
+        headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+      }
+    );
+    if (!response.ok) throw new Error('Could not clear WhatsApp verification record.');
   }
 
   function hashWaOtp(phone: string, code: string): string {
@@ -4187,7 +4237,11 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const existing = waOtpStore.get(phone);
+    let existing: WhatsAppOtpRecord | null = null;
+    try { existing = await getWaOtpRecord(phone); } catch {
+      res.status(503).json({ error: 'WhatsApp verification storage is not ready. Apply the WhatsApp SQL setup file in Supabase.' });
+      return;
+    }
     const now = Date.now();
     if (existing && now - existing.lastSentAt < 60_000) {
       const waitSec = Math.ceil((60_000 - (now - existing.lastSentAt)) / 1000);
@@ -4207,12 +4261,17 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    waOtpStore.set(phone, {
-      hashHex: hashWaOtp(phone, code),
-      expiresAt: now + 10 * 60 * 1000,
-      lastSentAt: now,
-      attempts: 0,
-    });
+    try {
+      await saveWaOtpRecord(phone, {
+        hashHex: hashWaOtp(phone, code),
+        expiresAt: now + 10 * 60 * 1000,
+        lastSentAt: now,
+        attempts: 0,
+      });
+    } catch {
+      res.status(503).json({ error: 'The WhatsApp code was sent, but verification storage failed. Please contact support before requesting another code.' });
+      return;
+    }
 
     res.json({
       sent: true,
@@ -4243,15 +4302,19 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const record = waOtpStore.get(phone);
+    let record: WhatsAppOtpRecord | null = null;
+    try { record = await getWaOtpRecord(phone); } catch {
+      res.status(503).json({ error: 'WhatsApp verification storage is unavailable. Please try again shortly.' });
+      return;
+    }
     if (!record || Date.now() > record.expiresAt) {
-      waOtpStore.delete(phone);
+      await deleteWaOtpRecord(phone).catch(() => undefined);
       res.status(400).json({ error: 'WhatsApp password expired or not found. Request a new code.' });
       return;
     }
 
     if (record.attempts >= 5) {
-      waOtpStore.delete(phone);
+      await deleteWaOtpRecord(phone).catch(() => undefined);
       res.status(429).json({ error: 'Too many incorrect attempts. Please request a new WhatsApp password.' });
       return;
     }
@@ -4261,12 +4324,12 @@ async function startServer(): Promise<void> {
     const match = expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
     if (!match) {
       record.attempts += 1;
-      waOtpStore.set(phone, record);
+      await saveWaOtpRecord(phone, record).catch(() => undefined);
       res.status(400).json({ error: 'Incorrect WhatsApp password. Please check and try again.' });
       return;
     }
 
-    waOtpStore.delete(phone);
+    await deleteWaOtpRecord(phone).catch(() => undefined);
 
     const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
     if (!SUPABASE_URL || !SUPABASE_KEY || !serviceRoleKey) {

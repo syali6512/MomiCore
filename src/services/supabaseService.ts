@@ -33,20 +33,14 @@ import {
   normalizeCountdownTarget,
 } from '../utils/hijriDate';
 
-export function isOwnerEmail(email?: string | null): boolean {
-  if (!email) return false;
-  const clean = email.trim().toLowerCase();
-  return clean === 'syali6512@gmail.com';
+// Email addresses and usernames must never confer privileged roles.
+export function isOwnerEmail(_email?: string | null): boolean {
+  return false;
 }
 
 export function canManageRoyaltyFreeLibrary(user?: User | null): boolean {
   if (!user || user.isBanned) return false;
-  return Boolean(
-    user.isOwner ||
-      user.isAdmin ||
-      isOwnerEmail(user.email) ||
-      String(user.username || '').trim().toLowerCase() === 'syali6512'
-  );
+  return Boolean(user.isOwner || user.isAdmin);
 }
 
 const missingSchemaResources = new Set<string>();
@@ -823,29 +817,19 @@ export const supabaseService = {
   },
 
   async grantOwnerUnlimitedCredits(targetIdentifier?: string): Promise<number> {
-    const target = targetIdentifier?.trim() || 'syali6512';
-    if (isSupabaseConfigured) {
-      try {
-        await supabase.rpc('admin_grant_credits', {
-          p_target_identifier: target,
-          p_amount_coins: 999999999,
-        });
-      } catch {
-        try {
-          await supabase
-            .from('profiles')
-            .update({ coins: 999999999, is_admin: true, is_verified: true })
-            .or(`username.eq.${target},id.eq.${target}`);
-        } catch {
-          // Ignore
-        }
-      }
+    if (!isSupabaseConfigured) {
+      throw new Error('Owner credit grants require the secured Supabase admin service.');
     }
+    const target = targetIdentifier?.trim() || 'syali6512';
+    const { error } = await supabase.rpc('admin_grant_credits', {
+      p_target_identifier: target,
+      p_amount_coins: 999999999,
+    });
+    if (error) throw error;
+
     const cached = this.getLocallyStoredUser();
-    if (cached) {
+    if (cached && (cached.isAdmin || cached.isOwner)) {
       cached.coins = 999999999;
-      cached.isAdmin = true;
-      cached.isOwner = true;
       this.saveLocallyStoredUser(cached);
     }
     return 999999999;

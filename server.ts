@@ -469,6 +469,9 @@ async function startServer(): Promise<void> {
   const publicHeartbeatLimiter = createRateLimiter(60_000, 120);
   const publicFormLimiter = createRateLimiter(60_000, 20);
   const authenticatedMediaUploadLimiter = createRateLimiter(60_000, 10);
+  const authenticatedPostLimiter = createRateLimiter(60_000, 10);
+  const authenticatedMessageLimiter = createRateLimiter(60_000, 60);
+  const authenticatedRoomCreationLimiter = createRateLimiter(60_000, 5);
 
   // Server-side Owner authentication via verified Supabase Auth JWT
   const OWNER_USER_ID = (process.env.OWNER_USER_ID || '').trim();
@@ -2731,7 +2734,7 @@ async function startServer(): Promise<void> {
     res.json({ rooms: visible });
   });
 
-  app.post('/api/messenger/rooms', requireAuthenticatedUser, (req: Request, res: Response) => {
+  app.post('/api/messenger/rooms', requireAuthenticatedUser, authenticatedRoomCreationLimiter, (req: Request, res: Response) => {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
     const type: 'group' | 'channel' = req.body?.type === 'channel' ? 'channel' : 'group';
     const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 60) : '';
@@ -2808,7 +2811,7 @@ async function startServer(): Promise<void> {
     });
   });
 
-  app.post('/api/messenger/rooms/:roomId/messages', requireAuthenticatedUser, (req: Request, res: Response) => {
+  app.post('/api/messenger/rooms/:roomId/messages', requireAuthenticatedUser, authenticatedMessageLimiter, (req: Request, res: Response) => {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
     const roomId = sanitizeRoomId(req.params.roomId);
     const store = readMessengerRoomsStore();
@@ -3082,7 +3085,7 @@ async function startServer(): Promise<void> {
   );
 
   // Create Post (Auto Rule: Image -> Shorts, Video < 120s -> Shorts, Video >= 120s -> Long Videos)
-  app.post('/api/shorts', requireAuthenticatedUser, (req: Request, res: Response) => {
+  app.post('/api/shorts', requireAuthenticatedUser, authenticatedPostLimiter, (req: Request, res: Response) => {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
     const mediaType: 'image' | 'video' = req.body?.mediaType === 'video' ? 'video' : 'image';
     const mediaUrl = sanitizeSafeMediaUrl(req.body?.mediaUrl, '');

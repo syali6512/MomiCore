@@ -600,6 +600,10 @@ async function startServer(): Promise<void> {
       res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
       return;
     }
+    if (verifiedUser.isBanned) {
+      res.status(403).json({ error: 'This account has been suspended by an administrator.' });
+      return;
+    }
     (req as Request & { authUser?: VerifiedSupabaseUser }).authUser = verifiedUser;
     next();
   }

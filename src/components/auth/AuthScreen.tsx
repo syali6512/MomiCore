@@ -19,10 +19,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Calendar,
-  Eye,
-  EyeOff,
   Loader2,
-  Lock,
   Mail,
   Sparkles,
   User as UserIcon,
@@ -51,8 +48,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [creatorName, setCreatorName] = useState('');
   const [studioName, setStudioName] = useState('');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -60,221 +55,67 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-
     const cleanEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       setErrorMsg('Please enter a valid email address.');
       return;
     }
     if (tab === 'signup' && (!creatorName.trim() || !studioName.trim())) {
-      setErrorMsg('Please enter your Name and Studio name.');
-      return;
-    }
-    if (!password || (tab === 'signup' && password.length < 6)) {
-      setErrorMsg(
-        tab === 'signup'
-          ? 'Password must be at least 6 characters.'
-          : 'Please enter your password.'
-      );
+      setErrorMsg('Please enter your name and studio name.');
       return;
     }
     if (!isSupabaseConfigured) {
-      setErrorMsg('Supabase Auth is not configured.');
+      setErrorMsg('MomiCore sign-in is not configured yet.');
       return;
     }
-
     setLoading(true);
     try {
-      const queryReturn =
-        typeof window !== 'undefined'
-          ? new URLSearchParams(window.location.search).get('returnTo')
-          : null;
+      const queryReturn = typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('returnTo') : null;
       const resolvedReturnPath = sanitizeInternalReturnPath(
-        queryReturn || peekAuthReturnPath(),
-        tab === 'signup' ? '/profile' : '/shorts'
+        queryReturn || peekAuthReturnPath(), tab === 'signup' ? '/profile' : '/shorts'
       );
-      const goBackToApp = (fallback: '/profile' | '/' | '/shorts') => {
-        const finalTarget = sanitizeInternalReturnPath(
-          consumeAuthReturnPath() || resolvedReturnPath,
-          fallback
-        );
-        if (isStandaloneEntryPath(finalTarget) && typeof window !== 'undefined') {
-          window.location.replace(finalTarget);
-        } else {
-          onNavigate(finalTarget as any);
-        }
-      };
-
-      if (tab === 'signup') {
-        const emailPrefix =
-          cleanEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'studio';
-        const resolvedPersonName = creatorName.trim() || emailPrefix;
-        const resolvedStudioName = studioName.trim() || resolvedPersonName;
-        const resolvedHandle =
-          resolvedStudioName
-            .toLowerCase()
-            .replace(/[^a-z0-9_]/g, '_')
-            .replace(/^_+|_+$/g, '')
-            .slice(0, 32) || emailPrefix;
-
-        saveAuthReturnPath(resolvedReturnPath);
-
-        const { data, error } = await supabase.auth.signUp({
-          email: cleanEmail,
-          password,
-          options: {
-            emailRedirectTo: buildAuthRedirectUrl(resolvedReturnPath),
-            data: {
-              display_name: resolvedStudioName,
-              full_name: resolvedPersonName,
-              name: resolvedPersonName,
-              studio_name: resolvedStudioName,
-              username: resolvedHandle,
-              avatar: '',
-              banner_url: '',
-            },
-          },
-        });
-
-        if (error) {
-          setErrorMsg(error.message || 'Could not create Studio.');
-          return;
-        }
-
-        if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-          setErrorMsg('This email is already registered. Please Sign In.');
-          setTab('signin');
-          return;
-        }
-
-        if (data.session && data.user) {
-          const ownerFlag = isOwnerEmail(cleanEmail);
-          await supabase.from('profiles').upsert(
-            {
-              id: data.user.id,
-              email: cleanEmail,
-              username: resolvedHandle,
-              name: resolvedPersonName,
-              avatar: '',
-              banner_url: '',
-              bio: '',
-              is_admin: ownerFlag,
-              is_verified: ownerFlag,
-              is_confirmed: true,
-              coins: ownerFlag ? 999999999 : 1000,
-            },
-            { onConflict: 'id' }
-          );
-
-          // Studio created with EMPTY DP and EMPTY Cover
-          const { error: studioErr } = await supabase.from('studios').upsert(
-            {
-              user_id: data.user.id,
-              name: resolvedStudioName,
-              username: resolvedHandle,
-              avatar: '',
-              cover_url: '',
-              bio: '',
-              is_verified: ownerFlag,
-            },
-            { onConflict: 'user_id' }
-          );
-          if (studioErr && /column|constraint|conflict/i.test(studioErr.message || '')) {
-            await supabase
-              .from('studios')
-              .insert({
-                user_id: data.user.id,
-                name: resolvedStudioName,
-                handle: resolvedHandle,
-                is_verified: ownerFlag,
-              })
-              .then(() => undefined, () => undefined);
-          }
-
-          const profile = await supabaseService.getCurrentProfile();
-          if (profile) onAuthSuccess(profile);
-          goBackToApp('/profile');
-          return;
-        }
-
-        savePendingAuth({
-          email: cleanEmail,
-          mode: 'signup',
-          fullName: resolvedPersonName,
-          studioName: resolvedStudioName,
-          username: resolvedHandle,
-          returnPath: resolvedReturnPath,
-          notice: 'We sent a 6-digit code (or confirmation link) to your email',
-        });
-        onNavigate('/verify');
-        return;
-      }
-
-      // Sign In
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const emailPrefix = cleanEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'creator';
+      const resolvedPersonName = creatorName.trim() || emailPrefix;
+      const resolvedStudioName = studioName.trim() || resolvedPersonName;
+      const resolvedHandle = resolvedStudioName.toLowerCase()
+        .replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || emailPrefix;
+      saveAuthReturnPath(resolvedReturnPath);
+      const { error } = await supabase.auth.signInWithOtp({
         email: cleanEmail,
-        password,
+        options: {
+          shouldCreateUser: tab === 'signup',
+          emailRedirectTo: buildAuthRedirectUrl(resolvedReturnPath),
+          data: tab === 'signup' ? {
+            display_name: resolvedStudioName,
+            full_name: resolvedPersonName,
+            name: resolvedPersonName,
+            studio_name: resolvedStudioName,
+            username: resolvedHandle,
+            avatar: '',
+            banner_url: '',
+          } : undefined,
+        },
       });
-
       if (error) {
-        const msg = String(error.message || '').toLowerCase();
-        if (msg.includes('email not confirmed') || msg.includes('not verified')) {
-          saveAuthReturnPath(resolvedReturnPath);
-          await supabase.auth
-            .resend({
-              type: 'signup',
-              email: cleanEmail,
-              options: {
-                emailRedirectTo: buildAuthRedirectUrl(resolvedReturnPath),
-              },
-            })
-            .catch(() => {});
-          savePendingAuth({
-            email: cleanEmail,
-            mode: 'signup',
-            returnPath: resolvedReturnPath,
-            notice: 'Please verify your email first. We sent a 6-digit code to your email.',
-          });
-          onNavigate('/verify');
-          return;
-        }
-        setErrorMsg(
-          msg.includes('invalid login credentials')
-            ? 'Wrong email or password'
-            : error.message || 'Sign in failed'
-        );
+        const message = String(error.message || '');
+        setErrorMsg(/user not found|signups not allowed/i.test(message)
+          ? 'We could not find an account for this email. Choose Sign Up to create one.'
+          : message || 'Could not send your sign-in code.');
         return;
       }
-
-      const profile = await supabaseService.getCurrentProfile();
-      if (data.user && !data.user.email_confirmed_at && !profile?.isConfirmed) {
-        await supabase.auth.signOut().catch(() => {});
-        saveAuthReturnPath(resolvedReturnPath);
-        await supabase.auth
-          .resend({
-            type: 'signup',
-            email: cleanEmail,
-            options: {
-              emailRedirectTo: buildAuthRedirectUrl(resolvedReturnPath),
-            },
-          })
-          .catch(() => {});
-        savePendingAuth({
-          email: cleanEmail,
-          mode: 'signup',
-          returnPath: resolvedReturnPath,
-          notice: 'Please verify your email first. We sent a 6-digit code to your email.',
-        });
-        onNavigate('/verify');
-        return;
-      }
-
-      if (profile) {
-        onAuthSuccess(profile);
-      }
-      goBackToApp('/');
+      savePendingAuth({
+        email: cleanEmail,
+        mode: 'signup',
+        fullName: tab === 'signup' ? resolvedPersonName : undefined,
+        studioName: tab === 'signup' ? resolvedStudioName : undefined,
+        username: tab === 'signup' ? resolvedHandle : undefined,
+        returnPath: resolvedReturnPath,
+        notice: 'We sent a 6-digit sign-in code to your email. Enter it below to continue.',
+      });
+      onNavigate('/verify');
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Authentication failed.');
+      setErrorMsg(err?.message || 'Could not send your email code.');
     } finally {
       setLoading(false);
     }
@@ -350,10 +191,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <div className="flex flex-col items-center text-center mb-5">
           <MomiLogo size={68} className="mb-3" />
           <h1 className="font-display text-3xl font-bold tracking-tight momi-gold">
-            Welcome to Momi
+            Welcome to MomiCore
           </h1>
           <p className="text-sm font-medium momi-text mt-1 opacity-90">
-            Create your Studio
+            Join MomiCore
           </p>
           <div className="w-24 h-px bg-gradient-to-r from-transparent via-[#d89756]/60 to-transparent mt-3" />
         </div>
@@ -451,19 +292,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             />
           </div>
 
-          <div className="relative">
-            <Lock className="absolute left-3.5 top-3.5 w-4 h-4 momi-gold pointer-events-none" />
-            <input
-              type={showPassword ? 'text' : 'password'}
-              required
-              autoComplete={tab === 'signup' ? 'new-password' : 'current-password'}
-              aria-label="Password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder="Password"
-              className="w-full min-h-[46px] rounded-xl momi-input pl-10 pr-12 py-2.5 text-sm"
-            />
-            <button
+          <button
               type="button"
               onClick={() => setShowPassword(p => !p)}
               aria-label={showPassword ? 'Hide password' : 'Show password'}
@@ -489,7 +318,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             className="w-full min-h-[44px] py-2.5 rounded-full mc-btn-copper text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-            <span>{tab === 'signup' ? 'Create Studio' : 'Sign In'}</span>
+            <span>{tab === 'signup' ? 'Create Account' : 'Sign In'}</span>
             {!loading && <ArrowRight className="w-4 h-4" />}
           </button>
         </form>
@@ -565,7 +394,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       </main>
 
       <footer className="w-full max-w-md mx-auto text-center text-[10px] tracking-[0.22em] uppercase momi-muted opacity-80">
-        Premium · Exclusive Access
+        A creative space for everyone
       </footer>
     </div>
   );

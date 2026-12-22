@@ -3348,7 +3348,7 @@ async function startServer(): Promise<void> {
         isVerified: u.isVerified,
         isMonetized: u.isMonetized,
         isAdmin: existing?.isAdmin || false,
-        isOwner: existing?.isOwner || u.username.toLowerCase() === 'syali6512',
+        isOwner: Boolean(OWNER_USER_ID) && u.id === OWNER_USER_ID,
         isBanned: Boolean(u.isBanned ?? existing?.isBanned),
         postsCount: countPostsForUser(u.id),
         source: existing ? 'supabase+managed' : 'managed',
@@ -3826,7 +3826,7 @@ async function startServer(): Promise<void> {
       isVerified: nextVerified,
       isMonetized: nextMonetized,
       isAdmin: false,
-      isOwner: nextUsername.toLowerCase() === 'syali6512',
+      isOwner: Boolean(OWNER_USER_ID) && userId === OWNER_USER_ID,
       isBanned: nextBanned,
       postsCount:
         shortsStore.shorts.filter(s => s.userId === userId || s.profileId === userId).length +

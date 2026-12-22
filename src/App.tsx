@@ -327,6 +327,27 @@ export default function App() {
     if (!isSupabaseConfigured) return;
     try {
       const profile = await supabaseService.getCurrentProfile();
+      if (profile) {
+        const handle = (profile.username || profile.email?.split('@')[0] || 'creator')
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, '_')
+          .slice(0, 32) || 'creator';
+        await supabase
+          .from('studios')
+          .upsert(
+            {
+              user_id: profile.id,
+              name: profile.name || handle,
+              username: handle,
+              avatar: '',
+              cover_url: '',
+              bio: '',
+              is_verified: false,
+            },
+            { onConflict: 'user_id', ignoreDuplicates: true }
+          )
+          .then(() => undefined, () => undefined);
+      }
       setCurrentUser(profile);
     } catch {
       // Ignore silent refresh errors

@@ -8,7 +8,6 @@ import { MomiThemeMode } from '../../lib/theme';
 import { ThemeMenuButton } from '../ThemeMenuButton';
 import {
   buildAuthRedirectUrl,
-  consumeAuthReturnPath,
   isStandaloneEntryPath,
   peekAuthReturnPath,
   sanitizeInternalReturnPath,

@@ -822,15 +822,8 @@ export const supabaseService = {
           p_target_identifier: target,
           p_amount_coins: 999999999,
         });
-      } catch {
-        try {
-          await supabase
-            .from('profiles')
-            .update({ coins: 999999999, is_admin: true, is_verified: true })
-            .or(`username.eq.${target},id.eq.${target}`);
-        } catch {
-          // Ignore
-        }
+      } catch (error) {
+        throw new Error('Owner credits could not be granted through the protected admin service.');
       }
     }
     const cached = this.getLocallyStoredUser();

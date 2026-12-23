@@ -626,7 +626,7 @@ async function startServer(): Promise<void> {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
     const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\\/+$/, '');
     const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-    if (!url || !serviceKey) { res.status(503).json({ connected: false, configured: false }); return; }
+    if (!url || !serviceKey || !process.env.META_IG_APP_ID || !process.env.META_IG_APP_SECRET || !INSTAGRAM_REDIRECT_URI || !instagramEncryptionKey()) { res.status(503).json({ connected: false, configured: false }); return; }
     try {
       const response = await fetch(url + '/rest/v1/integration_connections?select=provider,account_username,account_id,expires_at,updated_at&user_id=eq.' + encodeURIComponent(authUser.id) + '&provider=eq.instagram', {
         headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey },

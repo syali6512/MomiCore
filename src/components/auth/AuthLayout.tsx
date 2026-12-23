@@ -4,7 +4,7 @@ import { MomiLogo } from '../MomiLogo';
 
 export interface PendingAuthState {
   email: string;
-  mode: 'signup' | 'recovery';
+  mode: 'signup' | 'signin' | 'recovery';
   fullName?: string;
   studioName?: string;
   username?: string;
@@ -30,7 +30,7 @@ export function loadPendingAuth(): PendingAuthState | null {
     if (parsed && typeof parsed.email === 'string') {
       return {
         email: parsed.email,
-        mode: parsed.mode === 'recovery' ? 'recovery' : 'signup',
+        mode: parsed.mode === 'recovery' ? 'recovery' : parsed.mode === 'signin' ? 'signin' : 'signup',
         fullName: typeof parsed.fullName === 'string' ? parsed.fullName : undefined,
         studioName: typeof parsed.studioName === 'string' ? parsed.studioName : undefined,
         username: typeof parsed.username === 'string' ? parsed.username : undefined,

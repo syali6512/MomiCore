@@ -48,12 +48,12 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
       const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token;
       if (!token) throw new Error('Sign in to MomiCore first.');
-      const response = await fetch('/api/integrations/instagram/connect', { headers: { Authorization: `Bearer ${token}` }, redirect: 'manual' });
-      if (response.status !== 0 && response.status !== 302 && !response.ok) {
-        const payload = await response.json().catch(() => ({}));
-        throw new Error(payload.error || 'Instagram connection is not configured yet.');
-      }
-      window.location.assign('/api/integrations/instagram/connect');
+      const response = await fetch('/api/integrations/instagram/connect', {
+        method: 'POST', headers: { Authorization: `Bearer ${token}` },
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.authorizationUrl) throw new Error(payload.error || 'Instagram connection is not configured yet.');
+      window.location.assign(payload.authorizationUrl);
     } catch (e) {
       setConnectionError(e instanceof Error ? e.message : 'Could not start Instagram connection.');
       setConnectionBusy(false);

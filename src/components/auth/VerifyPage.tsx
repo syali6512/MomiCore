@@ -28,7 +28,7 @@ interface VerifyPageProps {
 export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSuccess }) => {
   const initialPending = loadPendingAuth();
   const [email, setEmail] = useState(initialPending?.email || '');
-  const [mode, setMode] = useState<'signup' | 'recovery'>(initialPending?.mode || 'signup');
+  const [mode, setMode] = useState<'signup' | 'signin' | 'recovery'>(initialPending?.mode || 'signup');
   const [fullName] = useState(initialPending?.fullName || '');
   const [pendingStudioName] = useState(initialPending?.studioName || '');
   const [pendingUsername] = useState(initialPending?.username || '');
@@ -64,6 +64,8 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
     const paramMode = params.get('mode');
     if (paramEmail && !email) setEmail(paramEmail.trim().toLowerCase());
     if (paramMode === 'recovery') setMode('recovery');
+    else if (paramMode === 'signin') setMode('signin');
+    else if (paramMode === 'signup') setMode('signup');
   }, [email]);
 
   useEffect(() => {
@@ -274,11 +276,18 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
           redirectTo: targetRedirect,
         });
         if (error) throw error;
-      } else {
+      } else if (mode === 'signup') {
         const { error } = await supabase.auth.resend({
           type: 'signup',
           email: cleanEmail,
+          options: { emailRedirectTo: targetRedirect },
+        });
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.auth.signInWithOtp({
+          email: cleanEmail,
           options: {
+            shouldCreateUser: false,
             emailRedirectTo: targetRedirect,
           },
         });

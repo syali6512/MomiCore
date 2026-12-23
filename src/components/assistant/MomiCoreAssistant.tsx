@@ -19,9 +19,61 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [showConnections, setShowConnections] = useState(false);
+  const [instagramStatus, setInstagramStatus] = useState<{ connected: boolean; configured?: boolean; account?: { username?: string; expiresAt?: string } | null }>({ connected: false, configured: false });
+  const [connectionBusy, setConnectionBusy] = useState(false);
+  const [connectionError, setConnectionError] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, busy]);
+
+  useEffect(() => {
+    if (!showConnections) return;
+    let active = true;
+    void (async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const token = data.session?.access_token;
+        if (!token) return;
+        const response = await fetch('/api/integrations/instagram/status', { headers: { Authorization: `Bearer ${token}` } });
+        const payload = await response.json().catch(() => ({}));
+        if (active && response.ok) setInstagramStatus(payload);
+      } catch { /* Keep the safe disconnected state when status cannot be loaded. */ }
+    })();
+    return () => { active = false; };
+  }, [showConnections]);
+
+  async function connectInstagram() {
+    setConnectionBusy(true); setConnectionError('');
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error('Sign in to MomiCore first.');
+      const response = await fetch('/api/integrations/instagram/connect', { headers: { Authorization: `Bearer ${token}` }, redirect: 'manual' });
+      if (response.status !== 0 && response.status !== 302 && !response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || 'Instagram connection is not configured yet.');
+      }
+      window.location.assign('/api/integrations/instagram/connect');
+    } catch (e) {
+      setConnectionError(e instanceof Error ? e.message : 'Could not start Instagram connection.');
+      setConnectionBusy(false);
+    }
+  }
+
+  async function disconnectInstagram() {
+    setConnectionBusy(true); setConnectionError('');
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error('Sign in to MomiCore first.');
+      const response = await fetch('/api/integrations/instagram', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Could not disconnect Instagram.');
+      setInstagramStatus({ connected: false, configured: true });
+    } catch (e) { setConnectionError(e instanceof Error ? e.message : 'Could not disconnect Instagram.'); }
+    finally { setConnectionBusy(false); }
+  }
+
 
   async function sendMessage(text = input) {
     const prompt = text.trim();
@@ -68,7 +120,7 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
             </div>
             {[
               { name: 'Facebook', detail: 'MomiCore Facebook profile', url: 'https://www.facebook.com/share/1J2vET8tDT/', access: 'Profile reference saved' },
-              { name: 'Instagram', detail: '@razishah572 · Business account', url: 'https://www.instagram.com/razishah572?bqrl=bGl6NmNya2ZlNXFy', access: 'Profile reference saved' },
+              { name: 'Instagram', detail: instagramStatus.connected ? `@${instagramStatus.account?.username || 'connected'} · Business account` : '@razishah572 · Business account', url: 'https://www.instagram.com/razishah572?bqrl=bGl6NmNya2ZyNXFy', access: instagramStatus.connected ? 'Connected' : 'Profile reference saved' },
               { name: 'TikTok', detail: '@momicoreofficial', url: 'https://www.tiktok.com/@momicoreofficial?_r=1&_t=ZS-9CTatlUEUTu', access: 'Profile reference saved' },
               { name: 'YouTube', detail: 'Channel not supplied yet', url: '', access: 'Not configured' },
               { name: 'CollabsCafe', detail: 'Creator collaboration dashboard', url: 'https://collabscafe.com/dashboard', access: 'Dashboard reference saved' },
@@ -79,10 +131,25 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
                   <span className="shrink-0 rounded-full border border-[#d89756]/25 bg-[#d89756]/10 px-2.5 py-1 text-[10px] text-[#eeb97a]">{account.access}</span>
                 </div>
                 {account.url ? <a href={account.url} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1.5 text-xs text-emerald-300 hover:text-emerald-200">Open profile <ExternalLink size={12}/></a> : <p className="mt-3 text-[11px] text-[#9b8c83]">Add the channel URL when ready.</p>}
-                <div className="mt-3 border-t border-white/[0.07] pt-3 text-[11px] text-[#b9a99a]">Automation access: <span className="text-amber-200">Not connected</span></div>
+                {account.name === 'Instagram' ? (
+                  <div className="mt-3 border-t border-white/[0.07] pt-3 flex flex-wrap items-center gap-2">
+                    {instagramStatus.connected ? (
+                      <>
+                        <span className="text-[11px] text-emerald-300">Instagram authorized</span>
+                        <button type="button" disabled={connectionBusy} onClick={() => void disconnectInstagram()} className="ml-auto rounded-lg border border-white/15 px-3 py-2 text-[11px] text-[#e7d5c4] disabled:opacity-50">{connectionBusy ? 'Please wait…' : 'Disconnect'}</button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-[11px] text-amber-200">Not connected</span>
+                        <button type="button" disabled={connectionBusy} onClick={() => void connectInstagram()} className="ml-auto rounded-lg bg-gradient-to-r from-[#d89756] to-[#9f5d24] px-3 py-2 text-[11px] font-semibold text-[#19090e] disabled:opacity-50">{connectionBusy ? 'Checking…' : 'Connect Instagram'}</button>
+                      </>
+                    )}
+                  </div>
+                ) : <div className="mt-3 border-t border-white/[0.07] pt-3 text-[11px] text-[#b9a99a]">Automation access: <span className="text-amber-200">Not connected</span></div>}
               </div>
             ))}
-            <div className="rounded-2xl border border-amber-300/20 bg-amber-950/20 p-4 text-xs leading-5 text-amber-100/90">Next integration step: register MomiCore as an app with the relevant platform developers, configure OAuth callback URLs and review permissions. Never enter your social passwords here.</div>
+            {connectionError && <div className="rounded-xl border border-red-400/30 bg-red-950/30 p-3 text-xs text-red-200">{connectionError}</div>}
+            {!instagramStatus.configured && <div className="rounded-2xl border border-amber-300/20 bg-amber-950/20 p-4 text-xs leading-5 text-amber-100/90">Instagram connection is built but awaits Meta app credentials, the database migration, and server encryption settings. Never enter your social password here.</div>}
           </div>
         ) : (
         <>

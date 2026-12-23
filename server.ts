@@ -466,6 +466,7 @@ async function startServer(): Promise<void> {
 
   const publicHeartbeatLimiter = createRateLimiter(60_000, 120);
   const publicFormLimiter = createRateLimiter(60_000, 20);
+  const assistantLimiter = createRateLimiter(60_000, 20);
 
   // Server-side Owner authentication via verified Supabase Auth JWT
   const OWNER_EMAIL = (process.env.OWNER_EMAIL || 'syali6512@gmail.com').trim().toLowerCase();
@@ -578,6 +579,231 @@ async function startServer(): Promise<void> {
     (req as Request & { authUser?: VerifiedSupabaseUser }).authUser = verifiedUser;
     next();
   }
+
+  // Instagram Business Login (OAuth). Provider tokens are encrypted before database storage.
+  const instagramOAuthStates = new Map<string, { userId: string; createdAt: number }>();
+  const instagramOAuthLimiter = createRateLimiter(60_000, 8);
+  const INSTAGRAM_REDIRECT_URI = String(process.env.META_IG_REDIRECT_URI || '').trim();
+  const INSTAGRAM_SCOPES = 'instagram_business_basic';
+
+  function instagramEncryptionKey(): Buffer | null {
+    const encoded = String(process.env.INTEGRATION_TOKEN_ENCRYPTION_KEY || '').trim();
+    if (!encoded) return null;
+    try {
+      const key = Buffer.from(encoded, 'base64');
+      return key.length === 32 ? key : null;
+    } catch { return null; }
+  }
+
+  function encryptIntegrationToken(token: string): string | null {
+    const key = instagramEncryptionKey();
+    if (!key) return null;
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const ciphertext = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+    return [iv, cipher.getAuthTag(), ciphertext].map(part => part.toString('base64')).join('.');
+  }
+
+  async function instagramStoreRequest(userId: string, method: 'GET' | 'POST' | 'DELETE', body?: Record<string, unknown>) {
+    const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    if (!url || !serviceKey) throw new Error('Instagram storage is not configured.');
+    const response = await fetch(url + '/rest/v1/integration_connections?on_conflict=user_id,provider', {
+      method,
+      headers: {
+        apikey: serviceKey,
+        Authorization: 'Bearer ' + serviceKey,
+        'Content-Type': 'application/json',
+        Prefer: method === 'POST' ? 'resolution=merge-duplicates,return=minimal' : 'return=representation',
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!response.ok) throw new Error('Could not access secure integration storage.');
+    return response;
+  }
+
+  app.get('/api/integrations/instagram/status', requireAuthenticatedUser, async (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    if (!url || !serviceKey || !process.env.META_IG_APP_ID || !process.env.META_IG_APP_SECRET || !INSTAGRAM_REDIRECT_URI || !instagramEncryptionKey()) { res.status(503).json({ connected: false, configured: false }); return; }
+    try {
+      const response = await fetch(url + '/rest/v1/integration_connections?select=provider,account_username,account_id,expires_at,updated_at&user_id=eq.' + encodeURIComponent(authUser.id) + '&provider=eq.instagram', {
+        headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey },
+      });
+      if (!response.ok) throw new Error('Storage unavailable');
+      const rows = await response.json() as Array<{ account_username?: string; account_id?: string; expires_at?: string }>;
+      res.json({ connected: rows.length > 0, configured: true, account: rows[0] ? { username: rows[0].account_username, id: rows[0].account_id, expiresAt: rows[0].expires_at } : null });
+    } catch { res.status(503).json({ connected: false, configured: false, error: 'Connection status is temporarily unavailable.' }); }
+  });
+
+  app.post('/api/integrations/instagram/connect', instagramOAuthLimiter, requireAuthenticatedUser, (req: Request, res: Response) => {
+    const appId = String(process.env.META_IG_APP_ID || '').trim();
+    if (!appId || !process.env.META_IG_APP_SECRET || !INSTAGRAM_REDIRECT_URI || !instagramEncryptionKey() ||
+        !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      res.status(503).json({ error: 'Instagram connection is not configured. Add the required server secrets and database migration first.' });
+      return;
+    }
+    let redirect: URL;
+    try { redirect = new URL(INSTAGRAM_REDIRECT_URI); } catch { res.status(503).json({ error: 'Instagram redirect URL is invalid.' }); return; }
+    if (redirect.protocol !== 'https:' && redirect.hostname !== 'localhost') {
+      res.status(503).json({ error: 'Instagram redirect URL must use HTTPS.' }); return;
+    }
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const state = crypto.randomBytes(32).toString('hex');
+    instagramOAuthStates.set(state, { userId: authUser.id, createdAt: Date.now() });
+    for (const [key, value] of instagramOAuthStates) if (Date.now() - value.createdAt > 10 * 60_000) instagramOAuthStates.delete(key);
+    const authorize = new URL('https://www.instagram.com/oauth/authorize');
+    authorize.searchParams.set('client_id', appId);
+    authorize.searchParams.set('redirect_uri', INSTAGRAM_REDIRECT_URI);
+    authorize.searchParams.set('response_type', 'code');
+    authorize.searchParams.set('scope', INSTAGRAM_SCOPES);
+    authorize.searchParams.set('state', state);
+    res.json({ authorizationUrl: authorize.toString() });
+  });
+
+  app.get('/api/integrations/instagram/callback', instagramOAuthLimiter, async (req: Request, res: Response) => {
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const pending = instagramOAuthStates.get(state);
+    if (!pending || Date.now() - pending.createdAt > 10 * 60_000) {
+      res.status(400).send('Instagram authorization expired. Return to MomiCore and connect again.');
+      return;
+    }
+    instagramOAuthStates.delete(state);
+    if (req.query.error) { res.redirect(302, '/assistant?instagram=cancelled'); return; }
+    const code = typeof req.query.code === 'string' ? req.query.code.replace(/#_$/, '') : '';
+    const appId = String(process.env.META_IG_APP_ID || '').trim();
+    const appSecret = String(process.env.META_IG_APP_SECRET || '').trim();
+    if (!code || !appId || !appSecret || !INSTAGRAM_REDIRECT_URI || !instagramEncryptionKey()) {
+      res.status(400).send('Instagram authorization could not be completed. Check the server configuration and reconnect.');
+      return;
+    }
+    try {
+      const form = new URLSearchParams({
+        client_id: appId, client_secret: appSecret, grant_type: 'authorization_code',
+        redirect_uri: INSTAGRAM_REDIRECT_URI, code,
+      });
+      const shortResponse = await fetch('https://api.instagram.com/oauth/access_token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form,
+      });
+      if (!shortResponse.ok) throw new Error('Instagram code exchange failed');
+      const shortToken = await shortResponse.json() as { access_token?: string; user_id?: string; permissions?: string };
+      if (!shortToken.access_token || !shortToken.user_id) throw new Error('Instagram returned an incomplete authorization');
+      const longUrl = new URL('https://graph.instagram.com/access_token');
+      longUrl.searchParams.set('grant_type', 'ig_exchange_token');
+      longUrl.searchParams.set('client_secret', appSecret);
+      longUrl.searchParams.set('access_token', shortToken.access_token);
+      const longResponse = await fetch(longUrl);
+      if (!longResponse.ok) throw new Error('Instagram long-lived token exchange failed');
+      const longToken = await longResponse.json() as { access_token?: string; expires_in?: number };
+      if (!longToken.access_token || !longToken.expires_in) throw new Error('Instagram returned an invalid long-lived token');
+      const profileUrl = new URL('https://graph.instagram.com/me');
+      profileUrl.searchParams.set('fields', 'user_id,username');
+      profileUrl.searchParams.set('access_token', longToken.access_token);
+      const profileResponse = await fetch(profileUrl);
+      if (!profileResponse.ok) throw new Error('Instagram profile verification failed');
+      const profile = await profileResponse.json() as { user_id?: string; username?: string };
+      if (!profile.user_id) throw new Error('Instagram profile ID was not returned');
+      const encrypted = encryptIntegrationToken(longToken.access_token);
+      if (!encrypted) throw new Error('Token encryption is not configured');
+      await instagramStoreRequest(pending.userId, 'POST', {
+        user_id: pending.userId, provider: 'instagram', account_id: String(profile.user_id),
+        account_username: String(profile.username || ''), encrypted_access_token: encrypted,
+        scopes: shortToken.permissions || INSTAGRAM_SCOPES,
+        expires_at: new Date(Date.now() + longToken.expires_in * 1000).toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+      res.redirect(302, '/assistant?instagram=connected');
+    } catch {
+      res.redirect(302, '/assistant?instagram=error');
+    }
+  });
+
+  app.delete('/api/integrations/instagram', requireAuthenticatedUser, async (req: Request, res: Response) => {
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
+    const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    if (!url || !serviceKey) { res.status(503).json({ error: 'Secure integration storage is not configured.' }); return; }
+    try {
+      const response = await fetch(url + '/rest/v1/integration_connections?user_id=eq.' + encodeURIComponent(authUser.id) + '&provider=eq.instagram', {
+        method: 'DELETE', headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey },
+      });
+      if (!response.ok) throw new Error('Disconnect failed');
+      res.json({ connected: false });
+    } catch { res.status(503).json({ error: 'Could not disconnect Instagram right now.' }); }
+  });
+
+  // Authenticated MomiCore AI assistant. Provider credentials remain server-side.
+  app.post('/api/assistant/chat', assistantLimiter, requireAuthenticatedUser, async (req: Request, res: Response) => {
+    const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      res.status(503).json({ error: 'AI is not configured yet. Add GEMINI_API_KEY to the server environment to enable chat.' });
+      return;
+    }
+
+    const rawMessages = Array.isArray(req.body?.messages) ? req.body.messages.slice(-16) : [];
+    const contents = rawMessages
+      .filter((item: any) =>
+        item &&
+        (item.role === 'user' || item.role === 'model') &&
+        typeof item.text === 'string' &&
+        item.text.trim().length > 0
+      )
+      .map((item: any) => ({
+        role: item.role,
+        parts: [{ text: item.text.trim().slice(0, 4000) }],
+      }));
+
+    if (contents.length === 0 || contents[contents.length - 1].role !== 'user') {
+      res.status(400).json({ error: 'Send a message to start the conversation.' });
+      return;
+    }
+
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser;
+    const systemInstruction = [
+      'You are the MomiCore AI assistant: a capable personal assistant and operations partner for the MomiCore founder.',
+      'Help with research, planning, writing, creator collaboration strategy, product development, and practical everyday tasks.',
+      'MomiCore is a creator collaboration platform: creators should be collaborators, not merely uploaders. Its brand uses a premium dark interface with maroon, emerald green, and gold accents.',
+      'The user is building with a near-zero budget. Prioritize free tiers, low-cost steps, and honest cost limits.',
+      'Never claim you accessed, changed, posted to, messaged from, or connected an external account unless a real integration action confirmed it.',
+      'Social account integrations and external actions require explicit authorization. Draft and recommend first; never imply that a draft was sent.',
+      'Be concise, concrete, and transparent about uncertainty. Do not expose secrets or ask the user to paste API keys into chat.',
+      'The signed-in MomiCore account belongs to ' + String(authUser?.name || authUser?.username || 'the account owner') + '.'
+    ].join(' ');
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45_000);
+    try {
+      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
+      const aiResponse = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents,
+          generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
+        }),
+      });
+      const payload = await aiResponse.json().catch(() => ({})) as any;
+      if (!aiResponse.ok) {
+        res.status(502).json({ error: 'The AI provider is temporarily unavailable. Please try again later.' });
+        return;
+      }
+      const reply = Array.isArray(payload?.candidates?.[0]?.content?.parts)
+        ? payload.candidates[0].content.parts.map((part: any) => typeof part.text === 'string' ? part.text : '').join('').trim()
+        : '';
+      if (!reply) {
+        res.status(502).json({ error: 'The AI provider returned an empty response. Please try again.' });
+        return;
+      }
+      res.json({ reply });
+    } catch {
+      res.status(504).json({ error: 'The AI request timed out. Please try again.' });
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, serverTime: new Date().toISOString() });

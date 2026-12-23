@@ -44,7 +44,7 @@ import {
 } from './utils/authRedirect';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { RefreshCw, X as CloseIcon, Lock } from 'lucide-react';
+import { RefreshCw, X as CloseIcon, Lock, Sparkles } from 'lucide-react';
 
 const AdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard }))
@@ -57,6 +57,9 @@ const MomiMessengerView = lazy(() =>
 );
 const MarketView = lazy(() =>
   import('./components/MarketView').then(m => ({ default: m.MarketView }))
+);
+const MomiCoreAssistant = lazy(() =>
+  import('./components/assistant/MomiCoreAssistant').then(m => ({ default: m.MomiCoreAssistant }))
 );
 
 export type AppRoute =
@@ -80,6 +83,7 @@ export type AppRoute =
   | '/market'
   | '/music'
   | '/notifications'
+  | '/assistant'
   | '/admin'
   | '/admin/slides';
 
@@ -183,6 +187,7 @@ export default function App() {
   const isMusicRoute = pathname === '/music' || pathname.startsWith('/music/');
   const isNotificationsRoute =
     pathname === '/notifications' || pathname.startsWith('/notifications/');
+  const isAssistantRoute = pathname === '/assistant' || pathname.startsWith('/assistant/');
   const isShortsRoute = pathname === '/shorts' || pathname.startsWith('/shorts/');
   const isChatRoute = pathname === '/chat' || pathname.startsWith('/chat/');
   const isMessengerRoute = pathname === '/messenger' || pathname.startsWith('/messenger/');
@@ -659,6 +664,7 @@ export default function App() {
     !isLiteRoute &&
     !isMessengerRoute &&
     !isAuthRoute &&
+    !isAssistantRoute &&
     !isJanuary13Route &&
     !isAdminRoute &&
     !isAdminSlidesRoute &&
@@ -668,6 +674,7 @@ export default function App() {
     isLiteRoute ||
     isMessengerRoute ||
     isAuthRoute ||
+    isAssistantRoute ||
     isAdminRoute ||
     isAdminSlidesRoute ||
     isShortsRoute ||
@@ -675,6 +682,17 @@ export default function App() {
 
   return (
     <div className="min-h-[100dvh] flex flex-col momi-shell antialiased">
+      {currentUser && !isAssistantRoute && !isAuthRoute && !isAdminRoute && !isAdminSlidesRoute && (
+        <button
+          type="button"
+          onClick={() => navigateTo('/assistant')}
+          aria-label="Open MomiCore AI"
+          className={`fixed right-4 z-[60] flex items-center gap-2 rounded-full border border-[#eeb97a]/55 bg-gradient-to-r from-[#4b091a] to-[#07513a] px-4 py-3 text-xs font-bold text-[#fff4df] shadow-2xl shadow-black/40 ${showBottomNav ? 'bottom-24' : 'bottom-5'}`}
+        >
+          <Sparkles className="h-4 w-4 text-[#eeb97a]" />
+          MomiCore AI
+        </button>
+      )}
       {/* Web App Update Notification */}
       {availableUpdate && !updateDismissed && (
         <div className="bg-[#2a0813] border-b border-[#d89756]/35 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 z-50">
@@ -703,7 +721,11 @@ export default function App() {
       )}
 
       {/* 4 Core Pages + Auth / Explore / Profile / Owner Console */}
-      {isSignupRoute || isLoginRoute ? (
+      {isAssistantRoute ? (
+        <Suspense fallback={<div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">Loading MomiCore AI...</div>}>
+          <MomiCoreAssistant onBack={() => navigateTo('/shorts')} />
+        </Suspense>
+      ) : isSignupRoute || isLoginRoute ? (
         <AuthScreen
           initialTab={isSignupRoute ? 'signup' : 'signin'}
           themeMode={themeMode}

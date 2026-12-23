@@ -201,12 +201,10 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ onNavigate, onAuthSucces
         const { error: profileError } = await supabase.from('profiles').upsert(
           {
             id: userId,
-            email: cleanEmail,
             username: resolvedUsername,
             name: resolvedPersonName,
             avatar: '',
             bio: '',
-            is_confirmed: true,
           },
           { onConflict: 'id' }
         );

@@ -37,7 +37,7 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
       const response = await fetch('/api/assistant/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ messages: next.slice(-16).map(m => ({ role: m.role, text: m.text })) }),
+        body: JSON.stringify({ messages: next.slice(1).slice(-16).map(m => ({ role: m.role, text: m.text })) }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'The assistant could not respond. Please try again.');

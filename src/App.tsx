@@ -1143,6 +1143,19 @@ export default function App() {
         />
       )}
 
+      {/* Floating MomiCore AI shortcut for signed-in users */}
+      {currentUser && !isAssistantRoute && (
+        <button
+          type="button"
+          onClick={() => navigateTo('/assistant')}
+          aria-label="Open MomiCore AI assistant"
+          className="fixed right-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[70] inline-flex min-h-[48px] items-center gap-2 rounded-full border border-[#c99b55]/70 bg-[#3b101c] px-4 text-sm font-bold text-[#f2d49a] shadow-xl shadow-black/30 transition hover:bg-[#511626] focus:outline-none focus:ring-2 focus:ring-[#c99b55]"
+        >
+          <Sparkles className="h-4 w-4" />
+          <span>MomiCore AI</span>
+        </button>
+      )}
+
       {/* Persistent Bottom Music Player (stays visible across all pages while playing) */}
       {!isLiteRoute && !isMessengerRoute && (
         <BottomMusicPlayer

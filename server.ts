@@ -637,7 +637,7 @@ async function startServer(): Promise<void> {
     } catch { res.status(503).json({ connected: false, configured: false, error: 'Connection status is temporarily unavailable.' }); }
   });
 
-  app.get('/api/integrations/instagram/connect', instagramOAuthLimiter, requireAuthenticatedUser, (req: Request, res: Response) => {
+  app.post('/api/integrations/instagram/connect', instagramOAuthLimiter, requireAuthenticatedUser, (req: Request, res: Response) => {
     const appId = String(process.env.META_IG_APP_ID || '').trim();
     if (!appId || !process.env.META_IG_APP_SECRET || !INSTAGRAM_REDIRECT_URI || !instagramEncryptionKey() ||
         !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -659,7 +659,7 @@ async function startServer(): Promise<void> {
     authorize.searchParams.set('response_type', 'code');
     authorize.searchParams.set('scope', INSTAGRAM_SCOPES);
     authorize.searchParams.set('state', state);
-    res.redirect(302, authorize.toString());
+    res.json({ authorizationUrl: authorize.toString() });
   });
 
   app.get('/api/integrations/instagram/callback', instagramOAuthLimiter, async (req: Request, res: Response) => {

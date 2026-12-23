@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Bot, Send, ShieldCheck, Sparkles, User, Loader2, Link2, MessageSquare, ExternalLink } from 'lucide-react';
+import { ArrowLeft, Bot, Send, ShieldCheck, Sparkles, User, Loader2, Link2, ExternalLink } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
 type ChatMessage = { role: 'user' | 'model'; text: string };

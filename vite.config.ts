@@ -71,6 +71,8 @@ export default defineConfig(({ mode }) => {
             '**/lite.html',
             '**/messenger/sw.js',
             '**/messenger.html',
+            '**/trade/sw.js',
+            '**/trade.html',
             '**/workbox-*.js',
             '**/media/**',
           ],
@@ -91,6 +93,11 @@ export default defineConfig(({ mode }) => {
             /^\/messenger-pwa-/,
             /^\/messenger-apple-touch-icon/,
             /^\/messenger-favicon/,
+            /^\/trade(?:\/|$)/,
+            /^\/trade-manifest\.webmanifest$/,
+            /^\/trade-pwa-/,
+            /^\/trade-apple-touch-icon/,
+            /^\/trade-favicon/,
             /\/version\.json/,
           ],
           runtimeCaching: [
@@ -268,6 +275,14 @@ export default defineConfig(({ mode }) => {
                 .replace(/<script[^>]+src="\/registerSW\.js"[^>]*><\/script>\s*/gi, '');
               fs.writeFileSync(distMessengerHtmlPath, cleanedMessenger, 'utf-8');
             }
+            const distTradeHtmlPath = path.resolve(distDir, 'trade.html');
+            if (fs.existsSync(distTradeHtmlPath)) {
+              const rawTrade = fs.readFileSync(distTradeHtmlPath, 'utf-8');
+              const cleanedTrade = rawTrade
+                .replace(/<link[^>]+href="\/manifest\.webmanifest"[^>]*>\s*/gi, '')
+                .replace(/<script[^>]+src="\/registerSW\.js"[^>]*><\/script>\s*/gi, '');
+              fs.writeFileSync(distTradeHtmlPath, cleanedTrade, 'utf-8');
+            }
             fs.writeFileSync(
               path.resolve(distDir, 'version.json'),
               JSON.stringify(
@@ -291,6 +306,7 @@ export default defineConfig(({ mode }) => {
           main: path.resolve(rootDir, 'index.html'),
           lite: path.resolve(rootDir, 'lite.html'),
           messenger: path.resolve(rootDir, 'messenger.html'),
+          trade: path.resolve(rootDir, 'trade.html'),
         },
         output: {
           manualChunks(id) {

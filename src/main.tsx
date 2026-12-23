@@ -9,6 +9,9 @@ const isLitePath =
 const isMessengerPath =
   typeof window !== 'undefined' &&
   (window.location.pathname === '/messenger' || window.location.pathname.startsWith('/messenger/'));
+const isTradePath =
+  typeof window !== 'undefined' &&
+  (window.location.pathname === '/trade' || window.location.pathname.startsWith('/trade/'));
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   if (isLitePath) {
@@ -25,13 +28,24 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         .register('/messenger/sw.js', { scope: '/messenger/' })
         .catch(() => {});
     });
+  } else if (isTradePath) {
+    // Register Momi Trade's dedicated service worker strictly scoped to /trade/
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('/trade/sw.js', { scope: '/trade/' })
+        .catch(() => {});
+    });
   } else if (import.meta.env.DEV) {
-    // Unregister stale root dev service workers only (never remove /lite/ or /messenger/ SWs)
+    // Unregister stale root dev service workers only (never remove standalone app SWs)
     navigator.serviceWorker
       .getRegistrations()
       .then(registrations => {
         for (const reg of registrations) {
-          if (!reg.scope.includes('/lite/') && !reg.scope.includes('/messenger/')) {
+          if (
+            !reg.scope.includes('/lite/') &&
+            !reg.scope.includes('/messenger/') &&
+            !reg.scope.includes('/trade/')
+          ) {
             reg.unregister().catch(() => {});
           }
         }

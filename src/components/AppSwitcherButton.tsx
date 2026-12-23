@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Bell, Check, ExternalLink, LayoutGrid, ShoppingBag, X } from 'lucide-react';
 
-export type MomiAppKey = 'core' | 'lite' | 'messenger';
+export type MomiAppKey = 'core' | 'lite' | 'messenger' | 'trade';
 
 interface AppSwitcherButtonProps {
   currentApp: MomiAppKey;
@@ -11,6 +11,7 @@ interface AppSwitcherButtonProps {
   onOpenCore?: () => void;
   onOpenLite?: () => void;
   onOpenMessenger?: () => void;
+  onOpenTrade?: () => void;
   compact?: boolean;
   className?: string;
 }
@@ -49,6 +50,14 @@ const MOMI_APPS: AppEntry[] = [
     icon: '/messenger-pwa-192x192.png',
     badge: 'Installable',
   },
+  {
+    key: 'trade',
+    name: 'Momi Trade',
+    tagline: 'Independent Marketplace + Messenger for buyers & sellers',
+    href: '/trade/',
+    icon: '/trade-pwa-192x192.png',
+    badge: 'Installable',
+  },
 ];
 
 export const AppSwitcherButton: React.FC<AppSwitcherButtonProps> = ({
@@ -59,6 +68,7 @@ export const AppSwitcherButton: React.FC<AppSwitcherButtonProps> = ({
   onOpenCore,
   onOpenLite,
   onOpenMessenger,
+  onOpenTrade,
   compact = false,
   className = '',
 }) => {
@@ -78,6 +88,10 @@ export const AppSwitcherButton: React.FC<AppSwitcherButtonProps> = ({
     }
     if (app.key === 'messenger' && onOpenMessenger) {
       onOpenMessenger();
+      return;
+    }
+    if (app.key === 'trade' && onOpenTrade) {
+      onOpenTrade();
       return;
     }
     if (typeof window !== 'undefined') {

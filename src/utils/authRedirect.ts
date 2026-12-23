@@ -1,4 +1,4 @@
-export type MomiAppKey = 'core' | 'lite' | 'messenger';
+export type MomiAppKey = 'core' | 'lite' | 'messenger' | 'trade';
 
 const RETURN_PATH_STORAGE_KEY = 'momi_auth_return_path';
 const RETURN_PATH_TTL_MS = 30 * 60 * 1000; // 30 minutes
@@ -12,6 +12,7 @@ const ALLOWED_PATH_PREFIXES = [
   '/chat',
   '/messenger',
   '/lite',
+  '/trade',
   '/studio',
   '/profile',
   '/notifications',
@@ -86,6 +87,7 @@ export function sanitizeInternalReturnPath(
   // Canonicalize standalone PWA roots to trailing slash to avoid redirect bounce
   if (pathname === '/messenger') pathname = '/messenger/';
   if (pathname === '/lite') pathname = '/lite/';
+  if (pathname === '/trade') pathname = '/trade/';
 
   // Strip Supabase auth callback params if any leaked into search
   const params = new URLSearchParams(parsed.search);
@@ -101,12 +103,14 @@ export function getCurrentAppKey(pathname?: string): MomiAppKey {
   const path =
     pathname ??
     (typeof window !== 'undefined' ? window.location.pathname || '/' : '/');
+  if (path === '/trade' || path.startsWith('/trade/')) return 'trade';
   if (path === '/messenger' || path.startsWith('/messenger/')) return 'messenger';
   if (path === '/lite' || path.startsWith('/lite/')) return 'lite';
   return 'core';
 }
 
 export function getDefaultReturnPathForApp(appKey: MomiAppKey): string {
+  if (appKey === 'trade') return '/trade/';
   if (appKey === 'messenger') return '/messenger/';
   if (appKey === 'lite') return '/lite/';
   return '/shorts';
@@ -198,7 +202,9 @@ export function isStandaloneEntryPath(path: string): boolean {
     clean === '/messenger' ||
     clean.startsWith('/messenger/') ||
     clean === '/lite' ||
-    clean.startsWith('/lite/')
+    clean.startsWith('/lite/') ||
+    clean === '/trade' ||
+    clean.startsWith('/trade/')
   );
 }
 

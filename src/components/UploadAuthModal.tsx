@@ -75,15 +75,20 @@ export const UploadAuthModal: React.FC<UploadAuthModalProps> = ({
   if (!isOpen) return null;
 
   const resolvedApp: MomiAppKey = appContext || getCurrentAppKey();
-  const isMessenger = resolvedApp === 'messenger' || intent === 'chat';
-  const isLite = resolvedApp === 'lite' && !isMessenger;
-  const appLabel = isMessenger
+  const isTrade = resolvedApp === 'trade';
+  const isMessenger = !isTrade && (resolvedApp === 'messenger' || intent === 'chat');
+  const isLite = !isTrade && resolvedApp === 'lite' && !isMessenger;
+  const appLabel = isTrade
+    ? 'Momi Trade'
+    : isMessenger
     ? 'Momi Messenger'
     : isLite
     ? 'MomiCore Lite'
     : 'MomiCore';
 
-  const actionButtonLabel = isMessenger
+  const actionButtonLabel = isTrade
+    ? 'Continue to Momi Trade'
+    : isMessenger
     ? 'Continue to Chat'
     : isLite
     ? 'Continue to Lite'
@@ -91,7 +96,9 @@ export const UploadAuthModal: React.FC<UploadAuthModalProps> = ({
     ? 'Login & Upload'
     : 'Sign In';
 
-  const chooserTitle = isMessenger
+  const chooserTitle = isTrade
+    ? 'Sign In to Momi Trade'
+    : isMessenger
     ? 'Sign In to Momi Messenger'
     : isLite
     ? 'Sign In to MomiCore Lite'
@@ -99,13 +106,15 @@ export const UploadAuthModal: React.FC<UploadAuthModalProps> = ({
     ? 'Login to Upload'
     : 'Sign In to MomiCore';
 
-  const chooserSubtitle = isMessenger
-    ? 'One Momi account works across MomiCore, Lite & Messenger. Sign in or create an account and stay right inside Messenger.'
+  const chooserSubtitle = isTrade
+    ? 'One Momi account works for buyers and sellers across all apps. You will stay right inside Momi Trade.'
+    : isMessenger
+    ? 'One Momi account works across MomiCore, Lite, Messenger & Trade. Sign in or create an account and stay right inside Messenger.'
     : isLite
-    ? 'One Momi account works across all three apps. You will stay right inside MomiCore Lite.'
+    ? 'One Momi account works across all apps. You will stay right inside MomiCore Lite.'
     : intent === 'upload'
-    ? 'Sign in or create your Momi account to upload. One account works across all three apps.'
-    : 'One Momi account works across MomiCore, Lite & Messenger.';
+    ? 'Sign in or create your Momi account to upload. One account works across all apps.'
+    : 'One Momi account works across MomiCore, Lite, Messenger & Trade.';
 
   const getSafeTargetPath = () => {
     const raw = redirectAfterAuth || getCurrentReturnPath();
@@ -428,7 +437,15 @@ export const UploadAuthModal: React.FC<UploadAuthModalProps> = ({
         )}
 
         <div className="flex flex-col items-center text-center space-y-2 pt-2">
-          {isMessenger ? (
+          {isTrade ? (
+            <div className="w-12 h-12 rounded-2xl overflow-hidden border border-[#d89756]/70 shadow-lg">
+              <img
+                src="/trade-pwa-192x192.png"
+                alt="Momi Trade"
+                className="w-full h-full object-cover"
+              />
+            </div>
+          ) : isMessenger ? (
             <div className="w-12 h-12 rounded-2xl overflow-hidden border border-[#d89756]/70 shadow-lg">
               <img
                 src="/messenger-pwa-192x192.png"

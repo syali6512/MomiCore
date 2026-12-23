@@ -1,17 +1,80 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Product, User, CartItem } from '../types';
 import { supabaseService } from '../services/supabaseService';
-import { ShoppingBag, ShoppingCart, Search, Star, Wallet, CheckCircle2, CreditCard, AlertCircle, Loader2, Trash2, X, ArrowLeft, LogIn } from 'lucide-react';
+import {
+  ShoppingBag,
+  ShoppingCart,
+  Search,
+  Star,
+  Wallet,
+  CheckCircle2,
+  CreditCard,
+  AlertCircle,
+  Loader2,
+  Trash2,
+  X,
+  ArrowLeft,
+  LogIn,
+  ArrowUpDown,
+  Shirt,
+  Sparkles,
+  Building2,
+  Layers,
+  Tag,
+  Cpu,
+  Heart,
+  MessageCircle,
+} from 'lucide-react';
 import { AdsterraBanner300x250 } from './AdsterraBanner300x250';
+
+type SortOption = 'featured' | 'price-asc' | 'price-desc' | 'rating' | 'bestselling';
+
+const DEFAULT_CATEGORIES = [
+  'Creator Merch',
+  'Digital Goods',
+  'Physical Studios',
+  'Fashion',
+  'Tech',
+  'Lifestyle',
+] as const;
+
+const SORT_LABELS: Record<SortOption, string> = {
+  featured: 'Featured',
+  'price-asc': 'Price: Low to High',
+  'price-desc': 'Price: High to Low',
+  rating: 'Top Rated',
+  bestselling: 'Best Selling',
+};
+
+const getCategoryIcon = (category: string) => {
+  const key = category.trim().toLowerCase();
+  if (key === 'all') return Layers;
+  if (key.includes('merch') || key.includes('apparel')) return Shirt;
+  if (key.includes('digital') || key.includes('preset') || key.includes('course')) return Sparkles;
+  if (key.includes('studio') || key.includes('physical') || key.includes('gear')) return Building2;
+  if (key.includes('fashion')) return Tag;
+  if (key.includes('tech')) return Cpu;
+  if (key.includes('lifestyle')) return Heart;
+  return ShoppingBag;
+};
 
 interface MarketViewProps {
   currentUser: User | null;
   onUpdateUser: (user: User) => void;
   onRequireAuth?: () => void;
   onBack?: () => void;
+  embedded?: boolean;
+  onAskSeller?: (product: Product) => void;
 }
 
-export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUser, onRequireAuth, onBack }) => {
+export const MarketView: React.FC<MarketViewProps> = ({
+  currentUser,
+  onUpdateUser,
+  onRequireAuth,
+  onBack,
+  embedded = false,
+  onAskSeller,
+}) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -19,6 +82,7 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [showCartModal, setShowCartModal] = useState(false);
   const [checkoutSuccess, setCheckoutSuccess] = useState(false);
@@ -31,7 +95,29 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
   const [depositSuccess, setDepositSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const categories = ['All', ...Array.from(new Set(['Fashion', 'Tech', 'Lifestyle', ...products.map(p => p.category)]))];
+  const { categories, categoryCounts } = useMemo(() => {
+    const labelByKey = new Map<string, string>();
+    const counts = new Map<string, number>();
+
+    DEFAULT_CATEGORIES.forEach(cat => {
+      labelByKey.set(cat.toLowerCase(), cat);
+    });
+
+    products.forEach(p => {
+      const raw = (p.category || '').trim();
+      if (!raw) return;
+      const key = raw.toLowerCase();
+      if (!labelByKey.has(key)) {
+        labelByKey.set(key, raw);
+      }
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+
+    return {
+      categories: ['All', ...Array.from(labelByKey.values())],
+      categoryCounts: counts,
+    };
+  }, [products]);
 
   const loadMarketData = async () => {
     setLoading(true);
@@ -61,13 +147,44 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
     setTimeout(() => setStatusMessage(null), 3500);
   };
 
-  const filtered = products.filter(p => {
-    const matchCat = selectedCategory === 'All' || p.category === selectedCategory;
-    const matchSearch =
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.description.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCat && matchSearch;
-  });
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const activeKey = selectedCategory.trim().toLowerCase();
+
+    const matches = products.filter(p => {
+      const prodCatKey = (p.category || '').trim().toLowerCase();
+      const matchCat = activeKey === 'all' || prodCatKey === activeKey;
+      const matchSearch =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q) ||
+        prodCatKey.includes(q);
+      return matchCat && matchSearch;
+    });
+
+    if (sortBy === 'price-asc') {
+      return [...matches].sort((a, b) => a.price - b.price);
+    }
+    if (sortBy === 'price-desc') {
+      return [...matches].sort((a, b) => b.price - a.price);
+    }
+    if (sortBy === 'rating') {
+      return [...matches].sort((a, b) => b.rating - a.rating || b.salesCount - a.salesCount);
+    }
+    if (sortBy === 'bestselling') {
+      return [...matches].sort((a, b) => b.salesCount - a.salesCount || b.rating - a.rating);
+    }
+    return matches;
+  }, [products, selectedCategory, searchQuery, sortBy]);
+
+  const hasActiveFilters =
+    selectedCategory !== 'All' || searchQuery.trim().length > 0 || sortBy !== 'featured';
+
+  const resetFilters = () => {
+    setSelectedCategory('All');
+    setSearchQuery('');
+    setSortBy('featured');
+  };
 
   const handleAddToCart = async (product: Product) => {
     if (!currentUser) {
@@ -152,8 +269,8 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
   };
 
   return (
-    <div className="min-h-[100dvh] momi-shell">
-      {onBack && (
+    <div className={embedded ? 'momi-shell' : 'min-h-[100dvh] momi-shell'}>
+      {onBack && !embedded && (
         <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b px-3 sm:px-4 py-2.5">
           <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
             <button
@@ -313,32 +430,119 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
         </div>
       )}
 
-      {/* Search & Categories */}
-      <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-1">
-          {categories.map(cat => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                selectedCategory === cat ? 'momi-btn-primary' : 'momi-btn-secondary'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
+      {/* Category Tabs, Search & Price Sorting */}
+      <div className="space-y-3">
+        <div
+          role="tablist"
+          aria-label="Marketplace categories"
+          className="flex items-center gap-2 overflow-x-auto pb-1.5"
+        >
+          {categories.map(cat => {
+            const Icon = getCategoryIcon(cat);
+            const isActive = selectedCategory.toLowerCase() === cat.toLowerCase();
+            const count =
+              cat === 'All' ? products.length : categoryCounts.get(cat.toLowerCase()) || 0;
+
+            return (
+              <button
+                key={cat}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setSelectedCategory(cat)}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-2 ${
+                  isActive
+                    ? 'mc-btn-copper'
+                    : 'mc-btn-raised momi-text hover:border-[var(--momi-gold)]'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#1b080d]' : 'momi-gold'}`} />
+                <span>{cat}</span>
+                {!loading && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-tabular leading-none ${
+                      isActive
+                        ? 'bg-[#1b080d]/15 text-[#1b080d]'
+                        : 'bg-black/25 momi-muted'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="relative w-full md:w-72">
-          <Search className="absolute left-3.5 top-3 w-4 h-4 momi-muted" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search atelier products..."
-            className="w-full momi-input rounded-xl pl-10 pr-4 py-2.5 text-xs"
-          />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+          <div className="relative flex-1 sm:max-w-sm">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 momi-muted pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search merch, digital goods, studios..."
+              className="w-full momi-input rounded-xl pl-10 pr-9 py-2.5 text-xs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg momi-muted hover:momi-text transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5 sm:justify-end">
+            <div className="relative flex-1 sm:flex-none sm:w-56">
+              <ArrowUpDown className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 momi-gold pointer-events-none" />
+              <select
+                aria-label="Sort products"
+                value={sortBy}
+                onChange={e => setSortBy(e.target.value as SortOption)}
+                className="w-full momi-input rounded-xl pl-9 pr-8 py-2.5 text-xs font-medium cursor-pointer"
+              >
+                {(Object.keys(SORT_LABELS) as SortOption[]).map(option => (
+                  <option key={option} value={option}>
+                    {SORT_LABELS[option]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="min-h-[40px] px-3 rounded-xl text-[11px] font-semibold momi-btn-secondary whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Reset</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {!loading && !loadError && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] momi-muted px-0.5">
+            <span>
+              Showing <strong className="momi-text font-mono-tabular">{filtered.length}</strong> of{' '}
+              <strong className="momi-text font-mono-tabular">{products.length}</strong>{' '}
+              {products.length === 1 ? 'item' : 'items'}
+              {selectedCategory !== 'All' && (
+                <>
+                  {' '}in <strong className="momi-gold">{selectedCategory}</strong>
+                </>
+              )}
+            </span>
+            {sortBy !== 'featured' && (
+              <span className="momi-gold font-medium">Sorted by {SORT_LABELS[sortBy]}</span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Product Grid */}
@@ -354,8 +558,22 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
           <p className="opacity-80">{loadError}</p>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="momi-card rounded-2xl p-10 text-center text-xs momi-muted">
-          No products found in Supabase for this filter.
+        <div className="momi-card rounded-2xl p-10 text-center text-xs momi-muted space-y-3">
+          <p>
+            {hasActiveFilters
+              ? `No products match ${selectedCategory !== 'All' ? `"${selectedCategory}"` : 'your current filters'}.`
+              : 'No products found in Supabase yet.'}
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="min-h-[38px] px-4 py-2 mc-btn-raised momi-gold rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Show All Products</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 md:gap-5">
@@ -391,15 +609,33 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
                     )}
                   </div>
 
-                  <button
-                    onClick={e => {
-                      e.stopPropagation();
-                      handleAddToCart(product);
-                    }}
-                    className="min-h-[38px] px-4 py-2 momi-btn-primary text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0"
-                  >
-                    Add to Cart
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {onAskSeller && (
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          onAskSeller(product);
+                        }}
+                        aria-label={`Chat about ${product.name}`}
+                        title="Chat with seller"
+                        className="min-h-[38px] px-2.5 py-2 mc-btn-raised momi-gold text-xs font-semibold rounded-xl transition-all flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Chat</span>
+                      </button>
+                    )}
+
+                    <button
+                      onClick={e => {
+                        e.stopPropagation();
+                        handleAddToCart(product);
+                      }}
+                      className="min-h-[38px] px-3.5 py-2 momi-btn-primary text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0"
+                    >
+                      Add to Cart
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -510,15 +746,31 @@ export const MarketView: React.FC<MarketViewProps> = ({ currentUser, onUpdateUse
                 <span className="text-2xl font-bold momi-gold">${activeProduct.price.toFixed(2)}</span>
                 <span className="text-xs momi-muted line-through ml-2">${activeProduct.oldPrice.toFixed(2)}</span>
               </div>
-              <button
-                onClick={() => {
-                  handleAddToCart(activeProduct);
-                  setActiveProduct(null);
-                }}
-                className="min-h-[44px] px-6 py-3 momi-btn-primary text-xs font-semibold rounded-xl"
-              >
-                Add to Cart
-              </button>
+              <div className="flex items-center gap-2">
+                {onAskSeller && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prod = activeProduct;
+                      setActiveProduct(null);
+                      onAskSeller(prod);
+                    }}
+                    className="min-h-[44px] px-4 py-3 mc-btn-raised momi-gold text-xs font-semibold rounded-xl flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Chat Seller</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    handleAddToCart(activeProduct);
+                    setActiveProduct(null);
+                  }}
+                  className="min-h-[44px] px-6 py-3 momi-btn-primary text-xs font-semibold rounded-xl whitespace-nowrap"
+                >
+                  Add to Cart
+                </button>
+              </div>
             </div>
           </div>
         </div>

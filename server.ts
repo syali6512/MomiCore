@@ -4278,6 +4278,12 @@ async function startServer(): Promise<void> {
     const lastSeg = path.basename(reqPath);
     return !lastSeg.includes('.');
   };
+  const isTradeHtmlRequest = (reqPath: string): boolean => {
+    if (reqPath === '/trade' || reqPath === '/trade/') return true;
+    if (!reqPath.startsWith('/trade/')) return false;
+    const lastSeg = path.basename(reqPath);
+    return !lastSeg.includes('.');
+  };
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -4317,11 +4323,26 @@ async function startServer(): Promise<void> {
       }
     });
 
+    app.get(/^\/trade(?:\/.*)?$/, async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        if (!isTradeHtmlRequest(req.path || '')) {
+          next();
+          return;
+        }
+        const rawHtml = fs.readFileSync(path.resolve(process.cwd(), 'trade.html'), 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     const distLiteHtml = path.join(distDir, 'lite.html');
     const distMessengerHtml = path.join(distDir, 'messenger.html');
+    const distTradeHtml = path.join(distDir, 'trade.html');
     const distIndexHtml = path.join(distDir, 'index.html');
 
     // Handle /lite and /lite/* HTML routes BEFORE express.static so dist/lite/ directory never triggers a redirect
@@ -4345,6 +4366,19 @@ async function startServer(): Promise<void> {
       }
       if (fs.existsSync(distMessengerHtml)) {
         res.status(200).sendFile(distMessengerHtml);
+        return;
+      }
+      res.status(200).sendFile(distIndexHtml);
+    });
+
+    // Handle /trade and /trade/* HTML routes BEFORE express.static so dist/trade/ directory never triggers a redirect
+    app.get(/^\/trade(?:\/.*)?$/, (req: Request, res: Response, next: NextFunction) => {
+      if (!isTradeHtmlRequest(req.path || '')) {
+        next();
+        return;
+      }
+      if (fs.existsSync(distTradeHtml)) {
+        res.status(200).sendFile(distTradeHtml);
         return;
       }
       res.status(200).sendFile(distIndexHtml);

@@ -58,6 +58,7 @@ import {
   Reply,
   Search,
   Send,
+  ShoppingBag,
   Star,
   Trash2,
   UserPlus,
@@ -66,11 +67,22 @@ import {
   X,
 } from 'lucide-react';
 
+export interface TradeInquiryProduct {
+  id: string;
+  name: string;
+  price: number;
+  category: string;
+}
+
 interface MomiMessengerViewProps {
   currentUser: User | null;
   hasAuthSession?: boolean;
   initialPeerUserId?: string | null;
   isStandalone?: boolean;
+  tradeMode?: boolean;
+  inquiryProduct?: TradeInquiryProduct | null;
+  onClearInquiry?: () => void;
+  onOpenMarket?: () => void;
   onClearInitialPeer?: () => void;
   onRequireAuth: () => void;
   onLogout?: () => Promise<void> | void;
@@ -178,6 +190,10 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   hasAuthSession = true,
   initialPeerUserId,
   isStandalone = false,
+  tradeMode = false,
+  inquiryProduct = null,
+  onClearInquiry,
+  onOpenMarket,
   onClearInitialPeer,
   onRequireAuth,
   onLogout,
@@ -188,6 +204,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
 }) => {
   const isOnlineNet = useOnlineStatus();
   const { isInstalled, isInstallable, isIOS, isInAppBrowser, install } = usePWAInstall();
+  const [copiedInquiry, setCopiedInquiry] = useState(false);
 
   const [listTab, setListTab] = useState<InboxFilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -1133,7 +1150,14 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   };
 
   const renderBrandMark = (size = 28) =>
-    isStandalone ? (
+    tradeMode ? (
+      <img
+        src="/trade-pwa-192x192.png"
+        alt="Momi Trade"
+        style={{ width: size, height: size }}
+        className="rounded-lg border border-[#d89756]/65 shadow-sm shrink-0 object-cover"
+      />
+    ) : isStandalone ? (
       <img
         src="/messenger-pwa-192x192.png"
         alt="Momi Messenger"
@@ -1144,12 +1168,62 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
       <MomiLogo size={size} />
     );
 
+  const renderInquiryBanner = () => {
+    if (!inquiryProduct) return null;
+    const inquiryText = `Hi! I'm interested in "${inquiryProduct.name}" ($${inquiryProduct.price.toFixed(2)}, ${inquiryProduct.category}) from Momi Trade. Is it available?`;
+    return (
+      <div className="max-w-lg mx-auto w-full px-3 pt-2.5">
+        <div className="rounded-xl p-2.5 bg-[linear-gradient(135deg,rgba(6,51,38,0.88),rgba(71,8,25,0.88))] border border-[#d89756]/55 flex items-start justify-between gap-2.5">
+          <div className="flex items-start gap-2 min-w-0">
+            <ShoppingBag className="w-4 h-4 momi-gold shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold momi-gold truncate">
+                Product Inquiry · ${inquiryProduct.price.toFixed(2)}
+              </p>
+              <p className="text-[10.5px] text-emerald-100/90 leading-snug line-clamp-2">
+                {inquiryProduct.name} ({inquiryProduct.category})
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(inquiryText);
+                  setCopiedInquiry(true);
+                  setTimeout(() => setCopiedInquiry(false), 2000);
+                } catch {
+                  // Ignore clipboard errors
+                }
+              }}
+              className="mc-btn-copper min-h-[26px] px-2.5 rounded-lg text-[10px] font-bold flex items-center gap-1"
+            >
+              {copiedInquiry ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              <span>{copiedInquiry ? 'Copied' : 'Copy'}</span>
+            </button>
+            {onClearInquiry && (
+              <button
+                type="button"
+                onClick={onClearInquiry}
+                aria-label="Dismiss product inquiry"
+                className="mc-btn-raised w-[26px] h-[26px] rounded-lg flex items-center justify-center"
+              >
+                <X className="w-3 h-3 momi-gold" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // Guest / Signed-out state
   if (!currentUser) {
     return (
       <div
         className={`min-h-[100dvh] momi-shell flex flex-col ${
-          isStandalone ? 'pb-6' : 'pb-24'
+          tradeMode ? 'pb-24' : isStandalone ? 'pb-6' : 'pb-24'
         }`}
       >
         <header className="sticky top-0 z-20 bg-[linear-gradient(180deg,#470819_0%,#063326_100%)] border-b border-[#d89756]/40 backdrop-blur-xl">
@@ -1158,21 +1232,26 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
               {renderBrandMark(28)}
               <div>
                 <h1 className="font-display text-sm font-bold momi-gold leading-tight">
-                  Momi Messenger
+                  {tradeMode ? 'Momi Trade Chat' : 'Momi Messenger'}
                 </h1>
                 <p className="text-[10px] text-emerald-200/80 leading-none">
-                  {isStandalone ? 'Standalone Chat App' : 'Studio & Audience Chat'}
+                  {tradeMode
+                    ? 'Buyer & Seller Messaging'
+                    : isStandalone
+                    ? 'Standalone Chat App'
+                    : 'Studio & Audience Chat'}
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
-              {renderInstallButton()}
+              {!tradeMode && renderInstallButton()}
               <AppSwitcherButton
-                currentApp="messenger"
+                currentApp={tradeMode ? 'trade' : 'messenger'}
                 compact
                 onOpenCore={onOpenMainApp}
+                onOpenMarket={onOpenMarket}
               />
-              {isStandalone && onOpenMainApp && (
+              {!tradeMode && isStandalone && onOpenMainApp && (
                 <button
                   type="button"
                   onClick={onOpenMainApp}
@@ -1186,23 +1265,25 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           </div>
         </header>
 
+        {renderInquiryBanner()}
+
         <main className="flex-1 max-w-lg w-full mx-auto px-4 flex items-center justify-center">
           <div className="w-full momi-card rounded-2xl p-5 text-center space-y-3 border border-[#d89756]/45">
             <div className="w-14 h-14 mx-auto rounded-2xl overflow-hidden border border-[#d89756]/70 shadow-lg">
               <img
-                src="/messenger-pwa-192x192.png"
-                alt="Momi Messenger"
+                src={tradeMode ? '/trade-pwa-192x192.png' : '/messenger-pwa-192x192.png'}
+                alt={tradeMode ? 'Momi Trade' : 'Momi Messenger'}
                 className="w-full h-full object-cover"
               />
             </div>
             <div className="space-y-1">
               <h2 className="font-display text-lg font-bold momi-gold">
-                Momi Messenger
+                {tradeMode ? 'Buyer & Seller Chat' : 'Momi Messenger'}
               </h2>
               <p className="text-xs momi-muted leading-relaxed">
-                Fast WhatsApp-style 1-to-1 chat with any Studio or Audience member. Send text,
-                voice notes, Beauty Cam photos, replies, and Shorts links with live Online,
-                typing &amp; Seen ticks.
+                {tradeMode
+                  ? 'Sign in with your Momi account to message buyers or sellers, share product inquiries, send photos and voice notes, and close deals smoothly.'
+                  : 'Fast WhatsApp-style 1-to-1 chat with any Studio or Audience member. Send text, voice notes, Beauty Cam photos, replies, and Shorts links with live Online, typing & Seen ticks.'}
               </p>
             </div>
             <div className="flex flex-col items-center gap-2">
@@ -1214,7 +1295,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
                 <MessageCircle className="w-3.5 h-3.5" />
                 <span>Sign In to Chat</span>
               </button>
-              {isStandalone && !isInstalled && (
+              {!tradeMode && isStandalone && !isInstalled && (
                 <button
                   type="button"
                   onClick={() => void handleInstallMessenger()}
@@ -2049,7 +2130,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   return (
     <div
       className={`min-h-[100dvh] momi-shell flex flex-col ${
-        isStandalone ? 'pb-6' : 'pb-24'
+        tradeMode ? 'pb-24' : isStandalone ? 'pb-6' : 'pb-24'
       }`}
     >
       {/* Compact Maroon + Copper Header */}
@@ -2060,13 +2141,13 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
               {renderBrandMark(28)}
               <div className="min-w-0">
                 <h1 className="font-display text-sm font-bold momi-gold leading-tight truncate">
-                  Momi Messenger
+                  {tradeMode ? 'Momi Trade Chat' : 'Momi Messenger'}
                 </h1>
                 <p className="text-[10px] text-emerald-300/90 leading-none flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
                   <span>
                     {onlineMembersCount} online
-                    {isStandalone ? ' · Standalone' : ''}
+                    {tradeMode ? ' · Buyer/Seller' : isStandalone ? ' · Standalone' : ''}
                   </span>
                 </p>
               </div>
@@ -2081,13 +2162,14 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
               >
                 <Star className="w-3.5 h-3.5 momi-gold" />
               </button>
-              {renderInstallButton()}
+              {!tradeMode && renderInstallButton()}
               <AppSwitcherButton
-                currentApp="messenger"
+                currentApp={tradeMode ? 'trade' : 'messenger'}
                 compact
                 onOpenCore={onOpenMainApp}
+                onOpenMarket={onOpenMarket}
               />
-              {isStandalone && onOpenMainApp && (
+              {!tradeMode && isStandalone && onOpenMainApp && (
                 <button
                   type="button"
                   onClick={onOpenMainApp}
@@ -2178,6 +2260,8 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           </div>
         </div>
       </header>
+
+      {renderInquiryBanner()}
 
       {!isOnlineNet && (
         <div className="bg-amber-950/90 border-b border-amber-500/40 px-3 py-1 text-[10px] font-semibold text-amber-200 flex items-center justify-center gap-1.5">

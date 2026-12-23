@@ -58,6 +58,9 @@ const MomiMessengerView = lazy(() =>
 const MarketView = lazy(() =>
   import('./components/MarketView').then(m => ({ default: m.MarketView }))
 );
+const MomiCoreAssistant = lazy(() =>
+  import('./components/assistant/MomiCoreAssistant').then(m => ({ default: m.MomiCoreAssistant }))
+);
 
 export type AppRoute =
   | '/'
@@ -80,6 +83,7 @@ export type AppRoute =
   | '/market'
   | '/music'
   | '/notifications'
+  | '/assistant'
   | '/admin'
   | '/admin/slides';
 
@@ -183,6 +187,7 @@ export default function App() {
   const isMusicRoute = pathname === '/music' || pathname.startsWith('/music/');
   const isNotificationsRoute =
     pathname === '/notifications' || pathname.startsWith('/notifications/');
+  const isAssistantRoute = pathname === '/assistant' || pathname.startsWith('/assistant/');
   const isShortsRoute = pathname === '/shorts' || pathname.startsWith('/shorts/');
   const isChatRoute = pathname === '/chat' || pathname.startsWith('/chat/');
   const isMessengerRoute = pathname === '/messenger' || pathname.startsWith('/messenger/');
@@ -659,6 +664,7 @@ export default function App() {
     !isLiteRoute &&
     !isMessengerRoute &&
     !isAuthRoute &&
+    !isAssistantRoute &&
     !isJanuary13Route &&
     !isAdminRoute &&
     !isAdminSlidesRoute &&
@@ -668,6 +674,7 @@ export default function App() {
     isLiteRoute ||
     isMessengerRoute ||
     isAuthRoute ||
+    isAssistantRoute ||
     isAdminRoute ||
     isAdminSlidesRoute ||
     isShortsRoute ||
@@ -703,7 +710,11 @@ export default function App() {
       )}
 
       {/* 4 Core Pages + Auth / Explore / Profile / Owner Console */}
-      {isSignupRoute || isLoginRoute ? (
+      {isAssistantRoute ? (
+        <Suspense fallback={<div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">Loading MomiCore AI...</div>}>
+          <MomiCoreAssistant onBack={() => navigateTo('/shorts')} />
+        </Suspense>
+      ) : isSignupRoute || isLoginRoute ? (
         <AuthScreen
           initialTab={isSignupRoute ? 'signup' : 'signin'}
           themeMode={themeMode}

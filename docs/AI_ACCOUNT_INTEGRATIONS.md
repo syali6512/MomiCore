@@ -34,8 +34,8 @@ These links are displayed in the assistant's Accounts panel as shortcuts only. T
 ## Implementation sequence
 
 1. Finish and verify the assistant chat route and CI build.
-2. Create a server-side integration registry with per-user ownership and encrypted token storage.
-3. Implement Instagram Business Login first for @razishah572, then Facebook Page Login separately. Validate OAuth state, exchange codes server-side, encrypt tokens at rest, and support disconnect/revocation.
+2. Create the server-side integration registry with per-user ownership and encrypted token storage. (Implemented in `supabase/migrations/20261224000100_integration_connections.sql`.)
+3. Implement Instagram Business Login first for @razishah572, then Facebook Page Login separately. The first Instagram OAuth endpoints, state validation, server-side code exchange, AES-256-GCM token encryption, connection status, and disconnect route are implemented; configure deployment secrets and apply the migration before testing.
 4. Implement YouTube OAuth and read-only channel/video insights.
 5. Implement TikTok Login Kit and only the approved scopes/products available to the MomiCore app.
 6. Add approved publishing and moderation actions one at a time, each behind a user confirmation.
@@ -56,7 +56,9 @@ These links are displayed in the assistant's Accounts panel as shortcuts only. T
 - TIKTOK_CLIENT_KEY
 - TIKTOK_CLIENT_SECRET
 - TIKTOK_REDIRECT_URI
-- INTEGRATION_TOKEN_ENCRYPTION_KEY
+- SUPABASE_SERVICE_ROLE_KEY (server only; never expose as a VITE_ variable)
+- SUPABASE_URL (or the existing VITE_SUPABASE_URL)
+- INTEGRATION_TOKEN_ENCRYPTION_KEY (base64-encoded 32-byte key; generate with `openssl rand -base64 32`)
 
 Do not commit secret values to GitHub. Provider credentials must be stored in the server deployment's secret manager.
 
@@ -72,3 +74,21 @@ Do not commit secret values to GitHub. Provider credentials must be stored in th
 - The OAuth callback must never return access tokens to the browser or write them to logs.
 
 Official Meta reference: https://developers.facebook.com/docs/instagram/platform/instagram-api/changelog/
+
+
+## Instagram OAuth implementation status
+
+Implemented server routes:
+- `POST /api/integrations/instagram/connect` — authenticated; returns the Meta authorization URL with a one-time state value.
+- `GET /api/integrations/instagram/callback` — validates state, exchanges the authorization code server-side, obtains a long-lived token, verifies the profile, encrypts the token using AES-256-GCM, and stores it.
+- `GET /api/integrations/instagram/status` — returns only non-secret account metadata.
+- `DELETE /api/integrations/instagram` — disconnects and deletes the stored credential.
+
+Before enabling the connection:
+1. Apply the SQL migration above to the existing Supabase project.
+2. Add `META_IG_APP_ID`, `META_IG_APP_SECRET`, and the exact registered HTTPS `META_IG_REDIRECT_URI` to the server secret manager.
+3. Add `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and a base64-encoded 32-byte `INTEGRATION_TOKEN_ENCRYPTION_KEY` to the server secret manager.
+4. In the Meta app dashboard, configure Instagram API with Instagram Login and register the exact redirect URI.
+5. Deploy the branch's server code, then use Accounts → Connect Instagram.
+
+The OAuth state is short-lived and single-use in the running server process. Deploy this flow on a single persistent server instance (or move state storage to a shared one-time store before scaling horizontally/serverlessly). Token refresh scheduling and platform webhook subscriptions are not included yet; the stored expiry is exposed to the status endpoint. Do not treat a successful connection as permission to publish or message.

@@ -358,7 +358,7 @@ export const supabaseService = {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select('id, user_id, email, name, full_name, role, created_at, avatar, avatar_url, bio, display_name, username, is_verified, is_admin, is_active, is_suspended, channel_art_url, channel_dp_url, profile_art_url, updated_at, is_confirmed')
         .eq('id', authUser.id)
         .maybeSingle();
 
@@ -388,7 +388,7 @@ export const supabaseService = {
       const { data: created } = await supabase
         .from('profiles')
         .upsert(payload, { onConflict: 'id' })
-        .select()
+        .select('id, user_id, email, name, full_name, role, created_at, avatar, avatar_url, bio, display_name, username, is_verified, is_admin, is_active, is_suspended, channel_art_url, channel_dp_url, profile_art_url, updated_at, is_confirmed')
         .maybeSingle();
 
       if (created) {
@@ -975,7 +975,7 @@ export const supabaseService = {
     }
     const { data, error } = await supabase
       .from('profiles')
-      .select('*')
+      .select('id, user_id, email, name, full_name, role, created_at, avatar, avatar_url, bio, display_name, username, is_verified, is_admin, is_active, is_suspended, channel_art_url, channel_dp_url, profile_art_url, updated_at, is_confirmed')
       .order('created_at', { ascending: false });
 
     if (error) {

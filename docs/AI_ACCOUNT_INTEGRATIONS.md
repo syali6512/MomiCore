@@ -16,7 +16,7 @@ This document tracks the first-party, permission-based account integrations for 
 
 | Provider | Official route | First useful capability | Important constraints |
 | --- | --- | --- | --- |
-| Facebook + Instagram | Meta developer app and OAuth | Read authorized Page/Professional account metadata; later publish or manage eligible content | Instagram API access depends on account type and product/permission approval. Facebook Login requires a linked Page and Professional Instagram account; Instagram Login is a separate supported route. |
+| Facebook + Instagram | Meta Instagram Login for Instagram Professional accounts; Facebook Login for Facebook Pages | Start with authorized Instagram Business profile/media metadata; add publishing, comments, and messaging only after separate approval | The founder confirmed @razishah572 is an Instagram Business account. Instagram Login does not require a linked Facebook Page. The Instagram Login API uses graph.instagram.com and scopes such as instagram_business_basic; publishing, comments, and messaging require their corresponding permissions and app review/approval. |
 | TikTok | TikTok Login Kit + approved APIs | Authorized profile and video display; later content publishing where approved | App registration, redirect URI, approved products and scopes are required. Some scopes require pre-approval. |
 | YouTube | Google Cloud OAuth 2.0 + YouTube Data API v3 | Read channel details and video metadata; later upload/manage videos | Enable API, create OAuth web client, configure consent screen, and request least-privilege scopes. Quota and verification requirements apply. |
 | CollabsCafe | No verified public API contract recorded | Assistant-assisted workflow: profile review, creator research, outreach drafts, and tracking | Do not automate private dashboard actions until CollabsCafe confirms an API or authorized automation method. |
@@ -35,7 +35,7 @@ These links are displayed in the assistant's Accounts panel as shortcuts only. T
 
 1. Finish and verify the assistant chat route and CI build.
 2. Create a server-side integration registry with per-user ownership and encrypted token storage.
-3. Implement Meta OAuth first (Facebook Page + eligible Instagram account), with callback validation and disconnect.
+3. Implement Instagram Business Login first for @razishah572, then Facebook Page Login separately. Validate OAuth state, exchange codes server-side, encrypt tokens at rest, and support disconnect/revocation.
 4. Implement YouTube OAuth and read-only channel/video insights.
 5. Implement TikTok Login Kit and only the approved scopes/products available to the MomiCore app.
 6. Add approved publishing and moderation actions one at a time, each behind a user confirmation.
@@ -44,7 +44,10 @@ These links are displayed in the assistant's Accounts panel as shortcuts only. T
 ## Required deployment secrets (names only; values must be configured privately)
 
 - GEMINI_API_KEY
-- META_APP_ID
+- META_IG_APP_ID
+- META_IG_APP_SECRET
+- META_IG_REDIRECT_URI (absolute HTTPS URL ending in /api/integrations/instagram/callback)
+- META_APP_ID (for the separate Facebook integration)
 - META_APP_SECRET
 - META_REDIRECT_URI
 - GOOGLE_CLIENT_ID
@@ -56,3 +59,16 @@ These links are displayed in the assistant's Accounts panel as shortcuts only. T
 - INTEGRATION_TOKEN_ENCRYPTION_KEY
 
 Do not commit secret values to GitHub. Provider credentials must be stored in the server deployment's secret manager.
+
+## Confirmed Instagram setup
+
+- Account: @razishah572
+- Account type: Business (confirmed by the founder on 2026-12-24)
+- Integration route: Meta's Instagram API with Instagram Login
+- No Facebook Page is required for this Instagram Login route.
+- Start with the least-privilege profile scope: instagram_business_basic.
+- Add instagram_business_content_publishing, instagram_business_manage_comments, or instagram_business_manage_messages only when the matching feature is built and Meta grants the required access.
+- The Meta app must be configured with the exact redirect URI used by the deployed MomiCore server. Do not guess a production domain or register a localhost callback for production.
+- The OAuth callback must never return access tokens to the browser or write them to logs.
+
+Official Meta reference: https://developers.facebook.com/docs/instagram/platform/instagram-api/changelog/

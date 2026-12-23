@@ -68,7 +68,7 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
             </div>
             {[
               { name: 'Facebook', detail: 'MomiCore Facebook profile', url: 'https://www.facebook.com/share/1J2vET8tDT/', access: 'Profile reference saved' },
-              { name: 'Instagram', detail: '@razishah572', url: 'https://www.instagram.com/razishah572?bqrl=bGl6NmNya2ZlNXFy', access: 'Profile reference saved' },
+              { name: 'Instagram', detail: '@razishah572 · Business account', url: 'https://www.instagram.com/razishah572?bqrl=bGl6NmNya2ZlNXFy', access: 'Profile reference saved' },
               { name: 'TikTok', detail: '@momicoreofficial', url: 'https://www.tiktok.com/@momicoreofficial?_r=1&_t=ZS-9CTatlUEUTu', access: 'Profile reference saved' },
               { name: 'YouTube', detail: 'Channel not supplied yet', url: '', access: 'Not configured' },
               { name: 'CollabsCafe', detail: 'Creator collaboration dashboard', url: 'https://collabscafe.com/dashboard', access: 'Dashboard reference saved' },

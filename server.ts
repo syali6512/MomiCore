@@ -605,7 +605,7 @@ async function startServer(): Promise<void> {
   }
 
   async function instagramStoreRequest(userId: string, method: 'GET' | 'POST' | 'DELETE', body?: Record<string, unknown>) {
-    const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\\/+$/, '');
+    const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
     const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
     if (!url || !serviceKey) throw new Error('Instagram storage is not configured.');
     const response = await fetch(url + '/rest/v1/integration_connections?on_conflict=user_id,provider', {
@@ -624,7 +624,7 @@ async function startServer(): Promise<void> {
 
   app.get('/api/integrations/instagram/status', requireAuthenticatedUser, async (req: Request, res: Response) => {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
-    const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\\/+$/, '');
+    const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
     const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
     if (!url || !serviceKey || !process.env.META_IG_APP_ID || !process.env.META_IG_APP_SECRET || !INSTAGRAM_REDIRECT_URI || !instagramEncryptionKey()) { res.status(503).json({ connected: false, configured: false }); return; }
     try {
@@ -721,7 +721,7 @@ async function startServer(): Promise<void> {
 
   app.delete('/api/integrations/instagram', requireAuthenticatedUser, async (req: Request, res: Response) => {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
-    const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\\/+$/, '');
+    const url = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
     const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
     if (!url || !serviceKey) { res.status(503).json({ error: 'Secure integration storage is not configured.' }); return; }
     try {

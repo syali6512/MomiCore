@@ -383,10 +383,6 @@ export const supabaseService = {
         username: fallbackUsername,
         name: fallbackName,
         avatar: authUser.user_metadata?.avatar || '',
-        banner_url: '',
-        is_admin: isOwner,
-        is_verified: isOwner,
-        coins: isOwner ? 999999999 : 1000,
       };
 
       const { data: created } = await supabase

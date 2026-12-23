@@ -466,6 +466,7 @@ async function startServer(): Promise<void> {
 
   const publicHeartbeatLimiter = createRateLimiter(60_000, 120);
   const publicFormLimiter = createRateLimiter(60_000, 20);
+  const assistantLimiter = createRateLimiter(60_000, 20);
 
   // Server-side Owner authentication via verified Supabase Auth JWT
   const OWNER_EMAIL = (process.env.OWNER_EMAIL || 'syali6512@gmail.com').trim().toLowerCase();
@@ -578,6 +579,78 @@ async function startServer(): Promise<void> {
     (req as Request & { authUser?: VerifiedSupabaseUser }).authUser = verifiedUser;
     next();
   }
+
+  // Authenticated MomiCore AI assistant. Provider credentials remain server-side.
+  app.post('/api/assistant/chat', assistantLimiter, requireAuthenticatedUser, async (req: Request, res: Response) => {
+    const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      res.status(503).json({ error: 'AI is not configured yet. Add GEMINI_API_KEY to the server environment to enable chat.' });
+      return;
+    }
+
+    const rawMessages = Array.isArray(req.body?.messages) ? req.body.messages.slice(-16) : [];
+    const contents = rawMessages
+      .filter((item: any) =>
+        item &&
+        (item.role === 'user' || item.role === 'model') &&
+        typeof item.text === 'string' &&
+        item.text.trim().length > 0
+      )
+      .map((item: any) => ({
+        role: item.role,
+        parts: [{ text: item.text.trim().slice(0, 4000) }],
+      }));
+
+    if (contents.length === 0 || contents[contents.length - 1].role !== 'user') {
+      res.status(400).json({ error: 'Send a message to start the conversation.' });
+      return;
+    }
+
+    const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser;
+    const systemInstruction = [
+      'You are the MomiCore AI assistant: a capable personal assistant and operations partner for the MomiCore founder.',
+      'Help with research, planning, writing, creator collaboration strategy, product development, and practical everyday tasks.',
+      'MomiCore is a creator collaboration platform: creators should be collaborators, not merely uploaders. Its brand uses a premium dark interface with maroon, emerald green, and gold accents.',
+      'The user is building with a near-zero budget. Prioritize free tiers, low-cost steps, and honest cost limits.',
+      'Never claim you accessed, changed, posted to, messaged from, or connected an external account unless a real integration action confirmed it.',
+      'Social account integrations and external actions require explicit authorization. Draft and recommend first; never imply that a draft was sent.',
+      'Be concise, concrete, and transparent about uncertainty. Do not expose secrets or ask the user to paste API keys into chat.',
+      'The signed-in MomiCore account belongs to ' + String(authUser?.name || authUser?.username || 'the account owner') + '.'
+    ].join(' ');
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45_000);
+    try {
+      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
+      const aiResponse = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents,
+          generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
+        }),
+      });
+      const payload = await aiResponse.json().catch(() => ({})) as any;
+      if (!aiResponse.ok) {
+        res.status(502).json({ error: 'The AI provider is temporarily unavailable. Please try again later.' });
+        return;
+      }
+      const reply = Array.isArray(payload?.candidates?.[0]?.content?.parts)
+        ? payload.candidates[0].content.parts.map((part: any) => typeof part.text === 'string' ? part.text : '').join('').trim()
+        : '';
+      if (!reply) {
+        res.status(502).json({ error: 'The AI provider returned an empty response. Please try again.' });
+        return;
+      }
+      res.json({ reply });
+    } catch {
+      res.status(504).json({ error: 'The AI request timed out. Please try again.' });
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, serverTime: new Date().toISOString() });

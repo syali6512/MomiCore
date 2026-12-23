@@ -103,7 +103,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       }
       savePendingAuth({
         email: cleanEmail,
-        mode: 'signup',
+        mode: tab,
         fullName: tab === 'signup' ? resolvedPersonName : undefined,
         studioName: tab === 'signup' ? resolvedStudioName : undefined,
         username: tab === 'signup' ? resolvedHandle : undefined,
@@ -287,26 +287,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               placeholder="Email"
               className="w-full min-h-[44px] rounded-xl momi-input pl-10 pr-4 py-2 text-sm"
             />
-          </div>
-
-          <button
-              type="button"
-              onClick={() => setShowPassword(p => !p)}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              className="absolute right-1 top-0.5 min-w-[44px] min-h-[44px] flex items-center justify-center momi-muted hover:momi-text"
-            >
-              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => onNavigate('/forgot-password')}
-              className="text-xs font-medium momi-gold hover:underline py-0.5"
-            >
-              Forgot Password?
-            </button>
           </div>
 
           <button

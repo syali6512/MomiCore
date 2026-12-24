@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { User, LongVideo, Transaction, EasypaisaDeposit, Note } from '../types';
 import { supabaseService } from '../services/supabaseService';
 import { FEATURES } from '../config/features';
@@ -8,6 +8,10 @@ import { VerifiedBadge } from './VerifiedBadge';
 import { CountdownBanner } from './CountdownBanner';
 import { LiveVisitorsWidget } from './LiveVisitorsWidget';
 import { CreatorAnalyticsPanel } from './CreatorAnalyticsPanel';
+
+const AdminToolsSection = lazy(() =>
+  import('./admin/tools/AdminToolsSection').then(m => ({ default: m.AdminToolsSection }))
+);
 import {
   ShieldAlert,
   CheckCircle,
@@ -31,6 +35,7 @@ import {
   Clock,
   FileText,
   BarChart3,
+  Wrench,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -39,7 +44,7 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onRefresh }) => {
-  const [adminTab, setAdminTab] = useState<'audit_log' | 'visitors' | 'analytics' | 'deposits' | 'credits' | 'videos' | 'notes' | 'countdown' | 'users'>('audit_log');
+  const [adminTab, setAdminTab] = useState<'audit_log' | 'visitors' | 'analytics' | 'tools' | 'deposits' | 'credits' | 'videos' | 'notes' | 'countdown' | 'users'>('audit_log');
   const [longVideos, setLongVideos] = useState<LongVideo[]>([]);
   const [allNotes, setAllNotes] = useState<Note[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -425,6 +430,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
       <div className="flex items-center gap-2 border-b momi-border pb-3 overflow-x-auto max-w-full">
         {[
           { id: 'audit_log', label: `Audit Ledger (${transactions.length})`, icon: History },
+          { id: 'tools', label: 'Tools', icon: Wrench },
           { id: 'analytics', label: 'Creator Analytics', icon: BarChart3 },
           { id: 'visitors', label: 'Daily Visitors', icon: Users },
           { id: 'countdown', label: 'Countdown', icon: Timer },
@@ -447,7 +453,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onR
         ))}
       </div>
 
-      {loading ? (
+      {adminTab === 'tools' ? (
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-16 momi-muted text-xs gap-2">
+              <Loader2 className="w-5 h-5 animate-spin momi-gold" />
+              <span>Loading Admin Tools...</span>
+            </div>
+          }
+        >
+          <AdminToolsSection />
+        </Suspense>
+      ) : loading ? (
         <div className="flex items-center justify-center py-16 momi-muted text-xs gap-2">
           <Loader2 className="w-5 h-5 animate-spin momi-gold" />
           <span>Loading platform ledger from Supabase...</span>

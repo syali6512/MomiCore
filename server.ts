@@ -5,7 +5,24 @@ import crypto from 'node:crypto';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
+import { GoogleGenAI } from '@google/genai';
 import 'dotenv/config';
+
+let sharedGeminiClient: GoogleGenAI | null = null;
+let sharedGeminiKey = '';
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+  if (!sharedGeminiClient || sharedGeminiKey !== apiKey) {
+    sharedGeminiKey = apiKey;
+    sharedGeminiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return sharedGeminiClient;
+}
 
 interface DayVisitorRecord {
   date: string;
@@ -734,28 +751,34 @@ async function startServer(): Promise<void> {
     } catch { res.status(503).json({ error: 'Could not disconnect Instagram right now.' }); }
   });
 
-  // Owner-only MomiCore action performer. Provider credentials remain server-side.
+  // Owner-only MomiCore action performer using the @google/genai Interactions API.
   app.post('/api/assistant/chat', assistantLimiter, requireOwner, async (req: Request, res: Response) => {
-    const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-    if (!apiKey) {
-      res.status(503).json({ error: 'AI is not configured yet. Add GEMINI_API_KEY to the server environment to enable chat.' });
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Gemini AI is not ready yet. Please check your API key in Settings > Secrets.',
+      });
       return;
     }
 
     const rawMessages = Array.isArray(req.body?.messages) ? req.body.messages.slice(-16) : [];
-    const contents = rawMessages
-      .filter((item: any) =>
-        item &&
-        (item.role === 'user' || item.role === 'model') &&
-        typeof item.text === 'string' &&
-        item.text.trim().length > 0
+    const normalizedMessages = rawMessages
+      .filter(
+        (item: any) =>
+          item &&
+          (item.role === 'user' || item.role === 'model') &&
+          typeof item.text === 'string' &&
+          item.text.trim().length > 0
       )
       .map((item: any) => ({
-        role: item.role,
-        parts: [{ text: item.text.trim().slice(0, 4000) }],
+        role: item.role as 'user' | 'model',
+        text: item.text.trim().slice(0, 4000),
       }));
 
-    if (contents.length === 0 || contents[contents.length - 1].role !== 'user') {
+    if (
+      normalizedMessages.length === 0 ||
+      normalizedMessages[normalizedMessages.length - 1].role !== 'user'
+    ) {
       res.status(400).json({ error: 'Send a message to start the conversation.' });
       return;
     }
@@ -771,78 +794,288 @@ async function startServer(): Promise<void> {
       'Never claim you accessed, changed, posted to, messaged from, or connected an external account unless a real integration action confirmed it.',
       'Social account integrations and external actions require explicit authorization. Draft and recommend first; never imply that a draft was sent.',
       'Be concise, concrete, and transparent about uncertainty. Do not expose secrets or ask the user to paste API keys into chat.',
-      'The signed-in MomiCore account belongs to ' + String(authUser?.name || authUser?.username || 'the account owner') + '.'
+      'The signed-in MomiCore account belongs to ' +
+        String(authUser?.name || authUser?.username || 'the account owner') +
+        '.',
     ].join(' ');
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 45_000);
+    const tools = [
+      { type: 'google_search' as const },
+      {
+        type: 'function' as const,
+        name: 'get_platform_overview',
+        description:
+          'Execute a read-only live overview of MomiCore website visitor and traffic metrics.',
+        parameters: { type: 'object', properties: {}, required: [] },
+      },
+    ];
+
     try {
-      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
-      const functionTools = [{ googleSearch: {} }, {
-        functionDeclarations: [{
-          name: 'get_platform_overview',
-          description: 'Execute a read-only live overview of MomiCore website visitor and traffic metrics.',
-          parameters: { type: 'OBJECT', properties: {}, required: [] },
-        }],
-      }];
-      let requestContents: any[] = contents;
+      let conversationInput: any[] = normalizedMessages.map((msg: { role: 'user' | 'model'; text: string }) =>
+        msg.role === 'user'
+          ? { type: 'user_input' as const, content: [{ type: 'text' as const, text: msg.text }] }
+          : { type: 'model_output' as const, content: [{ type: 'text' as const, text: msg.text }] }
+      );
+
       let reply = '';
       const executedActions: Array<{ action: string; status: string; result?: unknown }> = [];
-      let researchSources: Array<{ title: string; uri: string }> = [];
+      const sourcesByUri = new Map<string, { title: string; uri: string }>();
+
       for (let round = 0; round < 3; round += 1) {
-        const aiResponse = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents: requestContents,
-            tools: functionTools,
-            toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-            generationConfig: { temperature: 0.4, maxOutputTokens: 1200 },
-          }),
+        const interaction = await ai.interactions.create({
+          model: 'gemini-helium',
+          system_instruction: systemInstruction,
+          input: conversationInput,
+          tools,
+          store: false,
         });
-        const payload = await aiResponse.json().catch(() => ({})) as any;
-        if (!aiResponse.ok) {
-          res.status(502).json({ error: 'The AI provider is temporarily unavailable. Please try again later.' });
-          return;
+
+        const steps = Array.isArray(interaction.steps) ? interaction.steps : [];
+
+        for (const step of steps) {
+          if (step.type === 'model_output') {
+            for (const block of step.content ?? []) {
+              if (block.type === 'text') {
+                for (const ann of block.annotations ?? []) {
+                  if (ann.type === 'url_citation' && ann.url && /^https?:\/\//i.test(ann.url)) {
+                    sourcesByUri.set(ann.url, {
+                      title: String(ann.title || ann.url).slice(0, 180),
+                      uri: ann.url,
+                    });
+                  }
+                }
+              }
+            }
+          }
         }
-        const candidate = payload?.candidates?.[0]?.content;
-        const groundingChunks = Array.isArray(payload?.candidates?.[0]?.groundingMetadata?.groundingChunks)
-          ? payload.candidates[0].groundingMetadata.groundingChunks
-          : [];
-        researchSources = groundingChunks
-          .map((chunk: any) => ({ title: String(chunk?.web?.title || chunk?.web?.uri || '').slice(0, 180), uri: String(chunk?.web?.uri || '') }))
-          .filter((source: { title: string; uri: string }) => /^https?:\/\//i.test(source.uri))
-          .slice(0, 8);
-        const parts = Array.isArray(candidate?.parts) ? candidate.parts : [];
-        const calls = parts.filter((part: any) => part?.functionCall?.name);
+
+        const calls = steps.filter(
+          (step): step is Extract<typeof step, { type: 'function_call' }> =>
+            step.type === 'function_call'
+        );
+
         if (calls.length === 0) {
-          reply = parts.map((part: any) => typeof part.text === 'string' ? part.text : '').join('').trim();
+          reply = String(interaction.output_text ?? '').trim();
           break;
         }
-        requestContents = [...requestContents, candidate];
-        const functionResponses = calls.map((part: any) => {
-          const name = String(part.functionCall.name);
+
+        const resultSteps = calls.map(call => {
+          const name = String(call.name || '');
           if (name === 'get_platform_overview') {
             const snapshot = getSnapshot();
             executedActions.push({ action: name, status: 'completed', result: snapshot });
-            return { functionResponse: { name, response: { ok: true, overview: snapshot } } };
+            return {
+              type: 'function_result' as const,
+              call_id: call.id,
+              name,
+              result: JSON.stringify({ ok: true, overview: snapshot }),
+            };
           }
           executedActions.push({ action: name, status: 'rejected' });
-          return { functionResponse: { name, response: { ok: false, error: 'This action is not enabled.' } } };
+          return {
+            type: 'function_result' as const,
+            call_id: call.id,
+            name,
+            result: JSON.stringify({ ok: false, error: 'This action is not enabled.' }),
+          };
         });
-        requestContents.push({ role: 'user', parts: functionResponses });
+
+        conversationInput = [...conversationInput, ...steps, ...resultSteps];
       }
+
       if (!reply) {
-        res.status(502).json({ error: 'The AI did not return a final response. Please try again.', actions: executedActions });
+        res.status(502).json({
+          error: 'The AI did not return a final response. Please try again.',
+          actions: executedActions,
+        });
         return;
       }
-      res.json({ reply, actions: executedActions, sources: researchSources });
-    } catch {
-      res.status(504).json({ error: 'The AI request timed out. Please try again.' });
-    } finally {
-      clearTimeout(timeout);
+
+      res.json({
+        reply,
+        actions: executedActions,
+        sources: Array.from(sourcesByUri.values()).slice(0, 8),
+      });
+    } catch (err: any) {
+      const status = Number(err?.status || err?.code || 0);
+      const msg = String(err?.message || '');
+      if (
+        status === 400 && /API_KEY_INVALID|invalid.*api.?key/i.test(msg) ||
+        status === 403 || /PERMISSION_DENIED/i.test(msg)
+      ) {
+        res.status(403).json({
+          error: 'Please check your attached Gemini API key in the Settings > Secrets panel.',
+        });
+        return;
+      }
+      if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+        res.status(429).json({
+          error: 'Gemini quota reached. You can select a billing-enabled API key in Settings > Secrets.',
+        });
+        return;
+      }
+      res.status(502).json({
+        error: msg || 'The AI provider is temporarily unavailable. Please try again later.',
+      });
+    }
+  });
+
+  // Owner-only Creator Map Finder powered by Gemini Interactions API + Google Maps grounding.
+  app.post('/api/admin/tools/maps-find', assistantLimiter, requireOwner, async (req: Request, res: Response) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Gemini AI is not ready yet. Please check your API key in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const query = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 500) : '';
+    if (!query) {
+      res.status(400).json({ error: 'Enter a city, neighborhood, or studio type to search.' });
+      return;
+    }
+
+    const rawLat = req.body?.latitude;
+    const rawLng = req.body?.longitude;
+    const hasCoords =
+      typeof rawLat === 'number' &&
+      typeof rawLng === 'number' &&
+      Number.isFinite(rawLat) &&
+      Number.isFinite(rawLng) &&
+      rawLat >= -90 &&
+      rawLat <= 90 &&
+      rawLng >= -180 &&
+      rawLng <= 180;
+
+    const mapsTool: { type: 'google_maps'; latitude?: number; longitude?: number } = hasCoords
+      ? { type: 'google_maps', latitude: rawLat, longitude: rawLng }
+      : { type: 'google_maps' };
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction:
+          'You are a location scout for MomiCore creators. Use the Google Maps tool to find real production studios, creator meetup spots, coworking venues, coffee shops with outlets, or filming locations matching the request. Summarize top grounded matches concisely with why they suit creators. Never invent addresses, coordinates, ratings, or venues not returned by Google Maps.',
+        input: query,
+        tools: [mapsTool],
+        store: false,
+      });
+
+      const steps = Array.isArray(interaction.steps) ? interaction.steps : [];
+      const placesByKey = new Map<
+        string,
+        {
+          name: string;
+          placeId?: string;
+          url?: string;
+          reviewSnippets: string[];
+        }
+      >();
+      const sourcesByUri = new Map<string, { title: string; uri: string }>();
+
+      const addPlace = (item: any) => {
+        if (!item || typeof item !== 'object') return;
+        const name = typeof item.name === 'string' ? item.name.trim() : '';
+        const rawPlaceId = typeof item.place_id === 'string' ? item.place_id.trim() : '';
+        const placeId = rawPlaceId ? rawPlaceId.replace(/^places\//, '') : undefined;
+        const url =
+          typeof item.url === 'string' && /^https?:\/\//i.test(item.url) ? item.url : undefined;
+        if (!name && !url && !placeId) return;
+
+        const key = placeId || url || name.toLowerCase();
+        const existing: {
+          name: string;
+          placeId?: string;
+          url?: string;
+          reviewSnippets: string[];
+        } = placesByKey.get(key) || {
+          name: name || 'Google Maps Place',
+          placeId,
+          url,
+          reviewSnippets: [],
+        };
+        if (!existing.name && name) existing.name = name;
+        if (!existing.placeId && placeId) existing.placeId = placeId;
+        if (!existing.url && url) existing.url = url;
+
+        const rawSnippets = Array.isArray(item.review_snippets) ? item.review_snippets : [];
+        for (const snippet of rawSnippets) {
+          const text: string =
+            typeof snippet === 'string'
+              ? snippet.trim()
+              : typeof snippet?.title === 'string'
+                ? snippet.title.trim()
+                : typeof snippet?.text === 'string'
+                  ? snippet.text.trim()
+                  : '';
+          if (text && !existing.reviewSnippets.includes(text) && existing.reviewSnippets.length < 3) {
+            existing.reviewSnippets.push(text.slice(0, 240));
+          }
+        }
+        placesByKey.set(key, existing);
+      };
+
+      for (const step of steps) {
+        if (step.type === 'google_maps_result' && Array.isArray(step.result)) {
+          for (const group of step.result) {
+            if (group && Array.isArray(group.places)) {
+              for (const place of group.places) {
+                addPlace(place);
+              }
+            }
+          }
+        } else if (step.type === 'model_output') {
+          for (const block of step.content ?? []) {
+            if (block.type === 'text') {
+              for (const ann of block.annotations ?? []) {
+                if (ann.type === 'place_citation') {
+                  addPlace(ann);
+                } else if (
+                  ann.type === 'url_citation' &&
+                  ann.url &&
+                  /^https?:\/\//i.test(ann.url)
+                ) {
+                  sourcesByUri.set(ann.url, {
+                    title: String(ann.title || ann.url).slice(0, 180),
+                    uri: ann.url,
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+
+      const summary = String(interaction.output_text ?? '').trim();
+      res.json({
+        summary: summary || 'No matching grounded places were returned for this query.',
+        places: Array.from(placesByKey.values()).slice(0, 16),
+        sources: Array.from(sourcesByUri.values()).slice(0, 8),
+      });
+    } catch (err: any) {
+      const status = Number(err?.status || err?.code || 0);
+      const msg = String(err?.message || '');
+      if (
+        (status === 400 && /API_KEY_INVALID|invalid.*api.?key/i.test(msg)) ||
+        status === 403 ||
+        /PERMISSION_DENIED/i.test(msg)
+      ) {
+        res.status(403).json({
+          error: 'Please check your attached Gemini API key in the Settings > Secrets panel.',
+        });
+        return;
+      }
+      if (status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg)) {
+        res.status(429).json({
+          error: 'Maps grounding quota reached. Please try again later or upgrade your key.',
+          code: 'RESOURCE_EXHAUSTED',
+        });
+        return;
+      }
+      res.status(502).json({
+        error: msg || 'Location search is temporarily unavailable. Please try again later.',
+      });
     }
   });
 

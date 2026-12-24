@@ -3,6 +3,32 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
+if (typeof window !== 'undefined') {
+  const dispatchQuotaExceeded = () => {
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  };
+  (window as any).gm_authFailure = () => {
+    dispatchQuotaExceeded();
+  };
+  const originalConsoleError = console.error.bind(console);
+  console.error = (...args: any[]) => {
+    originalConsoleError(...args);
+    if (
+      args.some(arg => {
+        const text =
+          typeof arg === 'string'
+            ? arg
+            : arg instanceof Error
+              ? `${arg.name} ${arg.message}`
+              : String(arg ?? '');
+        return /OverQuotaMapError|QuotaExceededError/i.test(text);
+      })
+    ) {
+      dispatchQuotaExceeded();
+    }
+  };
+}
+
 const isLitePath =
   typeof window !== 'undefined' &&
   (window.location.pathname === '/lite' || window.location.pathname.startsWith('/lite/'));

@@ -170,6 +170,14 @@ export default function App() {
       : null;
 
   const isOwner = checkIsOwner(currentUser);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
   const isAdminAuthVerified = Boolean(
     isOwner && (!isSupabaseConfigured || hasSupabaseAuthSession)
   );
@@ -682,15 +690,42 @@ export default function App() {
 
   return (
     <div className="min-h-[100dvh] flex flex-col momi-shell antialiased">
-      {currentUser && !isAssistantRoute && !isAuthRoute && !isAdminRoute && !isAdminSlidesRoute && (
+      {gmpQuotaExceeded && (
+        <div
+          role="alert"
+          className="sticky top-0 z-[90] flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/45 bg-amber-950/95 px-4 py-2.5 text-xs text-amber-100"
+        >
+          <span>
+            Google Maps demo key quota reached or authorization failed.{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold underline hover:text-white"
+            >
+              Learn how to switch to your own API key
+            </a>
+            .
+          </span>
+          <button
+            type="button"
+            onClick={() => setGmpQuotaExceeded(false)}
+            aria-label="Dismiss Google Maps notice"
+            className="rounded-md p-1 text-amber-200 hover:bg-amber-900 hover:text-white"
+          >
+            <CloseIcon className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      {isAdminAuthVerified && !isAssistantRoute && !isAuthRoute && !isAdminRoute && !isAdminSlidesRoute && (
         <button
           type="button"
           onClick={() => navigateTo('/assistant')}
           aria-label="Open MomiCore AI"
-          className={`fixed right-4 z-[60] flex items-center gap-2 rounded-full border border-[#eeb97a]/55 bg-gradient-to-r from-[#4b091a] to-[#07513a] px-4 py-3 text-xs font-bold text-[#fff4df] shadow-2xl shadow-black/40 ${showBottomNav ? 'bottom-24' : 'bottom-5'}`}
+          className={`fixed right-4 z-[60] flex min-h-[44px] items-center gap-2 rounded-full border border-[#eeb97a]/55 bg-gradient-to-r from-[#4b091a] to-[#07513a] px-4 py-2.5 text-xs font-bold text-[#fff4df] shadow-2xl shadow-black/40 transition hover:brightness-110 ${showBottomNav ? 'bottom-24' : 'bottom-5'}`}
         >
           <Sparkles className="h-4 w-4 text-[#eeb97a]" />
-          MomiCore AI
+          <span>MomiCore AI</span>
         </button>
       )}
       {/* Web App Update Notification */}
@@ -722,9 +757,43 @@ export default function App() {
 
       {/* 4 Core Pages + Auth / Explore / Profile / Owner Console */}
       {isAssistantRoute ? (
-        <Suspense fallback={<div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">Loading MomiCore AI...</div>}>
-          <MomiCoreAssistant onBack={() => navigateTo('/shorts')} />
-        </Suspense>
+        isAdminAuthVerified ? (
+          <Suspense fallback={<div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">Loading MomiCore AI...</div>}>
+            <MomiCoreAssistant onBack={() => navigateTo('/shorts')} />
+          </Suspense>
+        ) : (
+          <div className="min-h-[100dvh] momi-shell flex items-center justify-center p-6">
+            <div className="max-w-md w-full rounded-3xl border border-[#d89756]/35 bg-[#19050b]/95 p-7 text-center space-y-4 shadow-2xl">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#eeb97a]/40 bg-[#470819]/60 text-[#eeb97a]">
+                <Lock className="h-5 w-5" />
+              </div>
+              <h1 className="text-lg font-bold text-[#fff4df]" style={{ fontFamily: 'Cinzel, serif' }}>
+                Admin Access Required
+              </h1>
+              <p className="text-xs leading-relaxed text-[#cbbba2]">
+                MomiCore AI and lab tools are currently restricted to the verified admin account. Public feeds, Marketplace, Momi Lite, Messenger, and Momi Trade remain open.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/shorts')}
+                  className="mc-btn-copper min-h-[40px] rounded-xl px-4 py-2 text-xs font-bold"
+                >
+                  Back to Shorts
+                </button>
+                {!currentUser && (
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('/login')}
+                    className="momi-btn-secondary min-h-[40px] rounded-xl px-4 py-2 text-xs font-semibold"
+                  >
+                    Sign In
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )
       ) : isSignupRoute || isLoginRoute ? (
         <AuthScreen
           initialTab={isSignupRoute ? 'signup' : 'signin'}
@@ -1141,19 +1210,6 @@ export default function App() {
           initialVibeId={initialVibeId}
           onClearInitialVibeId={() => setInitialVibeId(null)}
         />
-      )}
-
-      {/* Floating MomiCore AI shortcut for signed-in users */}
-      {currentUser && !isAssistantRoute && (
-        <button
-          type="button"
-          onClick={() => navigateTo('/assistant')}
-          aria-label="Open MomiCore AI assistant"
-          className="fixed right-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[70] inline-flex min-h-[48px] items-center gap-2 rounded-full border border-[#c99b55]/70 bg-[#3b101c] px-4 text-sm font-bold text-[#f2d49a] shadow-xl shadow-black/30 transition hover:bg-[#511626] focus:outline-none focus:ring-2 focus:ring-[#c99b55]"
-        >
-          <Sparkles className="h-4 w-4" />
-          <span>MomiCore AI</span>
-        </button>
       )}
 
       {/* Persistent Bottom Music Player (stays visible across all pages while playing) */}

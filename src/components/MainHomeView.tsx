@@ -151,6 +151,7 @@ interface MainHomeViewProps {
   onOpenMarket?: () => void;
   onOpenMusic: () => void;
   onOpenGames?: () => void;
+  onOpenMomiSphere?: () => void;
   currentMusicTrack?: AudiusTrack | null;
   isMusicPlaying?: boolean;
   onPlayMusicTrack?: (track: AudiusTrack, playlist: AudiusTrack[]) => void;
@@ -205,6 +206,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   onOpenMarket,
   onOpenMusic,
   onOpenGames,
+  onOpenMomiSphere,
   currentMusicTrack = null,
   isMusicPlaying = false,
   onPlayMusicTrack,
@@ -1998,6 +2000,18 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               >
                 <Gamepad2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Games</span>
+              </button>
+            )}
+
+            {onOpenMomiSphere && (
+              <button
+                type="button"
+                onClick={onOpenMomiSphere}
+                aria-label="MomiSphere"
+                className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">MomiSphere</span>
               </button>
             )}
 

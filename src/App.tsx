@@ -905,9 +905,9 @@ export default function App() {
             }}
             onOpenMainApp={() => {
               if (typeof window !== 'undefined') {
-                window.location.assign('/shorts');
+                window.location.assign('/');
               } else {
-                navigateTo('/shorts');
+                navigateTo('/');
               }
             }}
             onUnreadChange={setUnreadChatCount}

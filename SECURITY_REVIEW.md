@@ -101,3 +101,11 @@ A read-only inspection of the connected Supabase project (project ref `gwwhdxpjx
 - The profile table grants returned DELETE, REFERENCES, TRIGGER and TRUNCATE for anon/authenticated, but did not return SELECT in that grant query; the public SELECT exposure is currently through the permissive RLS policy. Review all effective privileges before rollout.
 
 No production DDL or Auth settings were changed during this inspection. The migration was deliberately not applied: it has not passed staging, the safe public views are absent in production, and applying it now could break the currently deployed client or auth flows. A paid Supabase development branch was not created. Resolve the branch migration failure and establish a no-cost staging validation path before applying the privacy migration.
+
+## Messenger identity hardening and latest CI — 2026-12-25
+
+- Messenger room creation now derives creator name and username from the verified Supabase Auth user object, not caller-supplied request fields.
+- Messenger message creation now derives sender name, username and avatar from the verified Auth user object, preventing a caller from impersonating another display identity in message records.
+- The server's `VerifiedSupabaseUser` type explicitly defines these fields; source inspection confirms the updated routes use declared properties.
+- GitHub Actions run #160 passed on latest branch head `6084ae5c5874b4db35389037d2f52a547a34c105`: dependency installation, TypeScript type-check and production build.
+- This does not resolve the separate Messenger local-JSON durability and global WebSocket room-ID metadata concerns described above. The PR remains draft and production deployment remains blocked.

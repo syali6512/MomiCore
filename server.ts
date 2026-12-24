@@ -2680,10 +2680,14 @@ async function startServer(): Promise<void> {
   }
 
   function writeMessengerRoomsStore(store: MessengerRoomsStore): void {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+    // Tighten existing directories/files too; mode only applies when a path is first created.
+    fs.chmodSync(DATA_DIR, 0o700);
     const tmpPath = `${MESSENGER_ROOMS_STORE_PATH}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), { mode: 0o600 });
+    fs.chmodSync(tmpPath, 0o600);
     fs.renameSync(tmpPath, MESSENGER_ROOMS_STORE_PATH);
+    fs.chmodSync(MESSENGER_ROOMS_STORE_PATH, 0o600);
   }
 
   function sanitizeRoomId(raw: unknown): string {

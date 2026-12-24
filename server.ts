@@ -784,7 +784,7 @@ async function startServer(): Promise<void> {
     const timeout = setTimeout(() => controller.abort(), 45_000);
     try {
       const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
-      const functionTools = [{
+      const functionTools = [{ googleSearch: {} }, {
         functionDeclarations: [{
           name: 'get_platform_overview',
           description: 'Execute a read-only live overview of MomiCore website visitor and traffic metrics.',
@@ -794,6 +794,7 @@ async function startServer(): Promise<void> {
       let requestContents: any[] = contents;
       let reply = '';
       const executedActions: Array<{ action: string; status: string; result?: unknown }> = [];
+      let researchSources: Array<{ title: string; uri: string }> = [];
       for (let round = 0; round < 3; round += 1) {
         const aiResponse = await fetch(endpoint, {
           method: 'POST',
@@ -813,6 +814,13 @@ async function startServer(): Promise<void> {
           return;
         }
         const candidate = payload?.candidates?.[0]?.content;
+        const groundingChunks = Array.isArray(payload?.candidates?.[0]?.groundingMetadata?.groundingChunks)
+          ? payload.candidates[0].groundingMetadata.groundingChunks
+          : [];
+        researchSources = groundingChunks
+          .map((chunk: any) => ({ title: String(chunk?.web?.title || chunk?.web?.uri || '').slice(0, 180), uri: String(chunk?.web?.uri || '') }))
+          .filter((source: { title: string; uri: string }) => /^https?:\/\//i.test(source.uri))
+          .slice(0, 8);
         const parts = Array.isArray(candidate?.parts) ? candidate.parts : [];
         const calls = parts.filter((part: any) => part?.functionCall?.name);
         if (calls.length === 0) {
@@ -836,7 +844,7 @@ async function startServer(): Promise<void> {
         res.status(502).json({ error: 'The AI did not return a final response. Please try again.', actions: executedActions });
         return;
       }
-      res.json({ reply, actions: executedActions });
+      res.json({ reply, actions: executedActions, sources: researchSources });
     } catch {
       res.status(504).json({ error: 'The AI request timed out. Please try again.' });
     } finally {

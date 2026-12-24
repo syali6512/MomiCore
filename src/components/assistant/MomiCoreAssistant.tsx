@@ -2,13 +2,25 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bot, Send, ShieldCheck, Sparkles, User, Loader2, Link2, ExternalLink } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
-type ChatMessage = { role: 'user' | 'model'; text: string };
+type ActionReceipt = { action: string; status: string; result?: unknown };
+type ResearchSource = { title: string; uri: string };
+type ChatMessage = { role: 'user' | 'model'; text: string; actions?: ActionReceipt[]; sources?: ResearchSource[] };
 
 const starters = [
   'Help me grow MomiCore with no budget.',
+  'Show me live MomiCore visitor and traffic metrics.',
   'Find a practical way to approach creators in Abbottabad.',
   'Help me improve my CollabsCafe profile.',
   'Plan the next development steps for MomiCore.',
+];
+
+
+const launchPosts = [
+  { title: 'Meet MomiCore', text: "Your creativity deserves a bigger stage.\n\nWelcome to MomiCore — a home for creators, original ideas, and extraordinary content. Whether you create animation, film, photography, music, or something completely different, there is a place for your creativity here.\n\nWe are building something different, and we would love you to be part of it.\n\nBe among our first creators. Join MomiCore.\n\n#MomiCore #CreatorsWelcome #CreativeCommunity" },
+  { title: 'Calling All Creators', text: "We are not looking for followers. We are looking for talent.\n\nAnimators, filmmakers, artists, storytellers, photographers, and digital creators: if you have something original to share, MomiCore wants to discover you.\n\nYour work deserves recognition, opportunity, and an audience that appreciates it.\n\nIntroduce yourself. Let us put your creativity in the spotlight.\n\n#CreatorCall #MomiCore #CreativeTalent" },
+  { title: 'Your Spotlight Starts Here', text: "You create it. We help the world discover it.\n\nMomiCore is opening two doors for creators: join as a Creator to submit original work for consideration, or become a Collaborator and work with us on creative projects and special features.\n\nYou do not need to be famous. Let your work speak.\n\n#CreatorSpotlight #MomiCore #EmergingCreators" },
+  { title: 'Originality Matters', text: "Your work. Your identity. Your rights.\n\nWe believe creators should receive credit for what they create. MomiCore is building a creator-first community where original work, proper attribution, and creator rights matter.\n\nBecause your creativity belongs to you.\n\n#CreatorRights #OriginalContent #MomiCore" },
+  { title: 'The First Five', text: "Every big creative community starts somewhere.\n\nWe are opening the door to our first wave of MomiCore creators. We are especially excited to discover extraordinary animation, storytelling, and visual creativity.\n\nYour first feature could be our next Creator Spotlight. Do not wait until everyone knows your name. Give them a reason to remember you.\n\nSend us your work. Let us build something remarkable together.\n\n#MomiCoreLaunch #CreatorSpotlight #JoinTheMovement" },
 ];
 
 export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
@@ -19,6 +31,7 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [showConnections, setShowConnections] = useState(false);
+  const [showCampaign, setShowCampaign] = useState(false);
   const [instagramStatus, setInstagramStatus] = useState<{ connected: boolean; configured?: boolean; account?: { username?: string; expiresAt?: string } | null }>({ connected: false, configured: false });
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [connectionError, setConnectionError] = useState('');
@@ -94,7 +107,7 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'The assistant could not respond. Please try again.');
-      setMessages(current => [...current, { role: 'model', text: payload.reply }]);
+      setMessages(current => [...current, { role: 'model', text: payload.reply, actions: Array.isArray(payload.actions) ? payload.actions : [], sources: Array.isArray(payload.sources) ? payload.sources : [] }]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong.');
     } finally {
@@ -108,11 +121,28 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
         <button onClick={onBack} aria-label="Back" className="p-2 rounded-xl hover:bg-white/5"><ArrowLeft size={19}/></button>
         <div className="w-10 h-10 rounded-2xl flex items-center justify-center border border-[#d89756]/50 bg-gradient-to-br from-[#5a1027] to-[#07513a]"><Bot className="text-[#f1c27d]" size={22}/></div>
         <div className="min-w-0 flex-1"><div className="font-bold text-sm">MomiCore AI</div><div className="text-[11px] text-emerald-300 flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400"/> Assistant workspace</div></div>
-        <button type="button" onClick={() => setShowConnections(v => !v)} className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[11px] font-semibold ${showConnections ? 'border-[#eeb97a]/60 bg-[#eeb97a]/10 text-[#f5d6a8]' : 'border-white/10 text-[#d2c1ab]'}`}><Link2 size={14}/> Accounts</button>
+        <button type="button" onClick={() => { setShowCampaign(false); setShowConnections(v => !v); }} className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[11px] font-semibold ${showConnections ? 'border-[#eeb97a]/60 bg-[#eeb97a]/10 text-[#f5d6a8]' : 'border-white/10 text-[#d2c1ab]'}`}><Link2 size={14}/> Accounts</button>
+        <button type="button" onClick={() => { setShowConnections(false); setShowCampaign(v => !v); }} className="rounded-xl border border-white/10 px-3 py-2 text-[11px] font-semibold text-[#d2c1ab]">Launch posts</button>
         <ShieldCheck size={18} className="text-[#eeb97a]" />
       </header>
       <section className="flex-1 w-full max-w-3xl mx-auto px-3 sm:px-5 py-5">
-        {showConnections ? (
+        {showCampaign ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-[#d89756]/25 bg-white/[0.035] p-4">
+              <div className="text-xs font-bold tracking-wide text-[#eeb97a]">MOMICORE · FIRST FIVE POSTS</div>
+              <p className="mt-2 text-xs leading-5 text-[#d2c1ab]">Five launch drafts prepared for review. Nothing is published or scheduled from this screen. Copy a draft, review it, then approve the exact content and destination before any future publishing action.</p>
+            </div>
+            {launchPosts.map((post, index) => (
+              <article key={post.title} className="rounded-2xl border border-white/10 bg-white/[0.035] p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div><div className="text-[10px] font-bold tracking-widest text-[#eeb97a]">POST 0{index + 1}</div><h2 className="mt-1 text-sm font-bold text-[#f5eadb]">{post.title}</h2></div>
+                  <button type="button" onClick={() => void navigator.clipboard.writeText(post.text)} className="shrink-0 rounded-lg border border-emerald-400/25 px-3 py-2 text-[11px] font-semibold text-emerald-200">Copy draft</button>
+                </div>
+                <p className="mt-3 whitespace-pre-wrap text-xs leading-6 text-[#d2c1ab]">{post.text}</p>
+              </article>
+            ))}
+          </div>
+        ) : showConnections ? (
           <div className="space-y-4">
             <div className="rounded-2xl border border-[#d89756]/20 bg-white/[0.035] p-4">
               <div className="flex items-center gap-2 text-[#eeb97a] text-xs font-bold tracking-wide"><ShieldCheck size={14}/> ACCOUNT CONNECTIONS</div>
@@ -161,7 +191,10 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
           {messages.map((message, index) => (
             <div key={index} className={`flex gap-2.5 ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               {message.role === 'model' && <div className="shrink-0 w-8 h-8 rounded-xl bg-[#4b1026] border border-[#d89756]/30 flex items-center justify-center"><Bot size={16} className="text-[#eeb97a]"/></div>}
-              <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 whitespace-pre-wrap ${message.role === 'user' ? 'bg-[#0c503a] border border-emerald-400/20 text-white rounded-br-md' : 'bg-white/[0.06] border border-white/[0.08] text-[#f5eadb] rounded-bl-md'}`}>{message.text}</div>
+              <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 whitespace-pre-wrap ${message.role === 'user' ? 'bg-[#0c503a] border border-emerald-400/20 text-white rounded-br-md' : 'bg-white/[0.06] border border-white/[0.08] text-[#f5eadb] rounded-bl-md'}`}>{message.text}
+                {message.actions && message.actions.length > 0 && <div className="mt-3 border-t border-white/10 pt-2 space-y-1.5">{message.actions.map((action, actionIndex) => <div key={actionIndex} className="flex items-center gap-2 text-[11px] text-emerald-200"><ShieldCheck size={13}/><span>{action.action.replace(/_/g, ' ')} · {action.status}</span></div>)}</div>}
+                {message.sources && message.sources.length > 0 && <div className="mt-3 border-t border-white/10 pt-2 space-y-1.5"><div className="text-[10px] font-bold tracking-wide text-[#eeb97a]">RESEARCH SOURCES</div>{message.sources.map((source, sourceIndex) => <a key={sourceIndex} href={source.uri} target="_blank" rel="noreferrer" className="block truncate text-[11px] text-emerald-200 underline underline-offset-2">{source.title || source.uri}</a>)}</div>}
+              </div>
               {message.role === 'user' && <div className="shrink-0 w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center"><User size={16}/></div>}
             </div>
           ))}

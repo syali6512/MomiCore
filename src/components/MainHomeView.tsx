@@ -53,6 +53,7 @@ import {
   ChevronRight,
   Eye,
   Film,
+  Gamepad2,
   Heart,
   Loader2,
   MessageCircle,
@@ -149,6 +150,8 @@ interface MainHomeViewProps {
   onOpenAnime?: () => void;
   onOpenMarket?: () => void;
   onOpenMusic: () => void;
+  onOpenGames?: () => void;
+  onOpenMomiSphere?: () => void;
   currentMusicTrack?: AudiusTrack | null;
   isMusicPlaying?: boolean;
   onPlayMusicTrack?: (track: AudiusTrack, playlist: AudiusTrack[]) => void;
@@ -202,6 +205,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   onOpenAnime,
   onOpenMarket,
   onOpenMusic,
+  onOpenGames,
+  onOpenMomiSphere,
   currentMusicTrack = null,
   isMusicPlaying = false,
   onPlayMusicTrack,
@@ -226,6 +231,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [animeShelf, setAnimeShelf] = useState<HomeAnimeCard[]>([]);
   const [loadingAnimeShelf, setLoadingAnimeShelf] = useState(false);
 
+  const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [followedStudios, setFollowedStudios] = useState<Record<string, boolean>>(() => {
@@ -1964,75 +1970,53 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             </div>
           </button>
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setSearchOpen(v => !v)}
               aria-label="Search MomiCore"
-              className="mc-btn-raised w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center"
+              className="mc-btn-raised w-9 h-9 rounded-full flex items-center justify-center"
             >
-              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 momi-gold" />
+              <Search className="w-4 h-4 momi-gold" />
             </button>
-
-            {onOpenMarket && (
+            {onOpenMomiSphere && (
               <button
                 type="button"
-                onClick={onOpenMarket}
-                aria-label="Marketplace"
-                className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+                onClick={onOpenMomiSphere}
+                className="mc-btn-copper h-9 px-3 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Market</span>
+                <Sparkles className="w-4 h-4" />
+                <span>MomiSphere</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={onOpenMusic}
-              aria-label="Music"
-              className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
-            >
-              <Music className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Music</span>
-            </button>
-
-            {isAdminVerified && onOpenAnime && (
-              <button
-                type="button"
-                onClick={onOpenAnime}
-                aria-label="Anime"
-                className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Anime</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onOpenJanuary13}
-              className="mc-btn-copper h-8 sm:h-9 px-2 sm:px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
-            >
-              <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-              <span>Jan 13</span>
-            </button>
-
             <ThemeMenuButton
               themeMode={themeMode}
               onSelectTheme={onSelectTheme}
               onCycleTheme={onCycleTheme}
               compactOnXs
             />
-
-            {!currentUser && (
+            <div className="relative">
               <button
                 type="button"
-                onClick={onOpenAuth}
-                className="mc-btn-raised h-8 sm:h-9 px-2 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold whitespace-nowrap"
+                onClick={() => setQuickMenuOpen(v => !v)}
+                aria-expanded={quickMenuOpen}
+                aria-label="More MomiCore destinations"
+                className="mc-btn-raised h-9 px-3 rounded-full text-xs font-bold momi-text"
               >
-                Sign In
+                More
               </button>
-            )}
+              {quickMenuOpen && (
+                <div className="absolute right-0 top-11 z-40 w-52 rounded-2xl momi-modal border p-2 shadow-2xl space-y-1">
+                  {onOpenMarket && <button type="button" onClick={() => { setQuickMenuOpen(false); onOpenMarket(); }} className="w-full text-left rounded-xl px-3 py-2.5 text-sm momi-text hover:bg-black/5">Marketplace</button>}
+                  {onOpenGames && <button type="button" onClick={() => { setQuickMenuOpen(false); onOpenGames(); }} className="w-full text-left rounded-xl px-3 py-2.5 text-sm momi-text hover:bg-black/5">Games</button>}
+                  <button type="button" onClick={() => { setQuickMenuOpen(false); onOpenMusic(); }} className="w-full text-left rounded-xl px-3 py-2.5 text-sm momi-text hover:bg-black/5">Music</button>
+                  {isAdminVerified && onOpenAnime && <button type="button" onClick={() => { setQuickMenuOpen(false); onOpenAnime(); }} className="w-full text-left rounded-xl px-3 py-2.5 text-sm momi-text hover:bg-black/5">Anime</button>}
+                  <button type="button" onClick={() => { setQuickMenuOpen(false); onOpenJanuary13(); }} className="w-full text-left rounded-xl px-3 py-2.5 text-sm momi-text hover:bg-black/5">Events</button>
+                  {!currentUser && <button type="button" onClick={() => { setQuickMenuOpen(false); onOpenAuth(); }} className="w-full text-left rounded-xl px-3 py-2.5 text-sm momi-text hover:bg-black/5">Sign in</button>}
+                  {currentUser && <button type="button" onClick={() => { setQuickMenuOpen(false); onOpenProfile(); }} className="w-full text-left rounded-xl px-3 py-2.5 text-sm momi-text hover:bg-black/5">My profile</button>}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

@@ -84,10 +84,10 @@ export const ThemeMenuButton: React.FC<ThemeMenuButtonProps> = ({
         <div
           role="menu"
           aria-label="Theme options"
-          className="absolute right-0 mt-1.5 w-48 rounded-2xl momi-modal p-1.5 z-50 border border-[#d89756]/45"
+          className="absolute right-0 mt-1.5 w-64 max-h-[72vh] overflow-y-auto rounded-2xl momi-modal p-1.5 z-50 border border-[#d89756]/45"
         >
           <p className="px-2.5 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] momi-muted">
-            Theme Options
+            Theme Studio
           </p>
           <div className="space-y-1">
             {THEME_OPTIONS.map(opt => {

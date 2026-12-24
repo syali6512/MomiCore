@@ -109,3 +109,10 @@ No production DDL or Auth settings were changed during this inspection. The migr
 - The server's `VerifiedSupabaseUser` type explicitly defines these fields; source inspection confirms the updated routes use declared properties.
 - GitHub Actions run #160 passed on latest branch head `6084ae5c5874b4db35389037d2f52a547a34c105`: dependency installation, TypeScript type-check and production build.
 - This does not resolve the separate Messenger local-JSON durability and global WebSocket room-ID metadata concerns described above. The PR remains draft and production deployment remains blocked.
+
+## Additional Messenger authorization cleanup — 2026-12-25
+
+- Removed the Messenger room-update broadcaster from the public visitor WebSocket endpoint and removed its route call sites. This prevents global disclosure of private room IDs. A source search found no client listener for the removed event, so no existing client subscription was identified as dependent on it.
+- Added a group-membership check to message deletion. A user who has left a group cannot delete messages from that group merely because they originally authored them.
+- These changes are on the PR branch at commit `1b1acbc0e05bc653323f7f74ea3ff4cc6d44032b`. CI for this exact commit has not yet been confirmed. The earlier CI run #160 passed on the preceding commit.
+- The local JSON file persistence remains a production concern; it still needs durable shared storage, backup/recovery, concurrency and multi-instance validation. No database migration was attempted.

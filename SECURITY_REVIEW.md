@@ -116,3 +116,9 @@ No production DDL or Auth settings were changed during this inspection. The migr
 - Added a group-membership check to message deletion. A user who has left a group cannot delete messages from that group merely because they originally authored them.
 - These changes are on the PR branch at commit `1b1acbc0e05bc653323f7f74ea3ff4cc6d44032b`. CI for this exact commit has not yet been confirmed. The earlier CI run #160 passed on the preceding commit.
 - The local JSON file persistence remains a production concern; it still needs durable shared storage, backup/recovery, concurrency and multi-instance validation. No database migration was attempted.
+
+## Messenger filesystem permission hardening — 2026-12-25
+
+- Messenger store writes now create/tighten the application data directory to mode `0700`, the temporary JSON file to `0600`, and the final store file to `0600`. This also corrects permissions on paths that already existed; the `mode` option alone would only apply on first creation.
+- Change committed as `da0b49cd9db9a42fee55ed8b52384e4deb2cd8cb`. CI for this exact commit is pending/not yet visible.
+- This protects local filesystem access on supported POSIX deployments but does not solve ephemeral disk, backup, concurrent multi-instance, or database durability concerns. Messenger is still not cleared for production private-chat use.

@@ -12,6 +12,7 @@ import {
 import { useRealtimeVisitors } from './lib/visitorTracker';
 import { supabaseService, isOwnerEmail } from './services/supabaseService';
 import { MainHomeView } from './components/MainHomeView';
+import { MomiSphereView } from './components/MomiSphereView';
 import { ExploreStudiosView } from './components/ExploreStudiosView';
 import { ShortsView } from './components/ShortsView';
 import { StudioProfileView, StudioTargetInfo } from './components/StudioProfileView';
@@ -68,6 +69,7 @@ const MomiCoreAssistant = lazy(() =>
 export type AppRoute =
   | '/'
   | '/explore'
+  | '/sphere'
   | '/shorts'
   | '/chat'
   | '/messenger'
@@ -205,6 +207,7 @@ export default function App() {
   const isChatRoute = pathname === '/chat' || pathname.startsWith('/chat/');
   const isMessengerRoute = pathname === '/messenger' || pathname.startsWith('/messenger/');
   const isExploreRoute = pathname === '/explore' || pathname.startsWith('/explore/');
+  const isSphereRoute = pathname === '/sphere' || pathname.startsWith('/sphere/');
   const isStudioRoute = pathname === '/studio' || pathname.startsWith('/studio/');
   const isProfileRoute = pathname === '/profile' || pathname.startsWith('/profile/');
   const isJanuary13Route =
@@ -918,6 +921,19 @@ export default function App() {
             onUnreadChange={setUnreadChatCount}
           />
         </Suspense>
+      ) : isSphereRoute ? (
+        <MomiSphereView
+          themeMode={themeMode}
+          onSelectTheme={handleSelectTheme}
+          onCycleTheme={handleCycleTheme}
+          onBackHome={() => navigateTo('/shorts')}
+          onExplore={() => navigateTo('/explore')}
+          onMarket={() => navigateTo('/market')}
+          onMusic={() => navigateTo('/music')}
+          onGames={() => navigateTo('/games')}
+          onMessenger={() => navigateTo('/messenger')}
+          onShorts={() => navigateTo('/shorts')}
+        />
       ) : isExploreRoute ? (
         <ExploreStudiosView
           currentUser={currentUser}

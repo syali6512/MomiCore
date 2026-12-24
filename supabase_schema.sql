@@ -165,7 +165,7 @@ revoke all on public.profiles from anon, authenticated;
 grant select, insert, update, delete on public.profiles to authenticated;
 grant select on public.public_profiles, public.members to anon, authenticated;
 
-do $$
+do $
 declare policy_row record;
 begin
   for policy_row in

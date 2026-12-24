@@ -3078,7 +3078,8 @@ async function startServer(): Promise<void> {
 
       const fileId = `media_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${spec.ext}`;
       const diskPath = path.join(SHORTS_MEDIA_DIR, fileId);
-      fs.writeFileSync(diskPath, buf, { mode: 0o644 });
+      // Files remain readable by this server process but not by other local OS users.
+      fs.writeFileSync(diskPath, buf, { mode: 0o600 });
       res.status(201).json({
         mediaUrl: `/shorts-media/${fileId}`,
         mediaType: spec.mediaType,

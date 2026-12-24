@@ -165,7 +165,7 @@ revoke all on public.profiles from anon, authenticated;
 grant select, insert, update, delete on public.profiles to authenticated;
 grant select on public.public_profiles, public.members to anon, authenticated;
 
-do $
+do $$
 declare policy_row record;
 begin
   for policy_row in
@@ -616,7 +616,7 @@ create policy "Receivers mark messages as seen"
   with check (auth.uid() = receiver_id);
 
 -- Enable Realtime updates for Momi Messenger (safe if already added)
-do $
+do $$
 begin
   alter publication supabase_realtime add table public.messages;
 exception

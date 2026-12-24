@@ -8,7 +8,7 @@ export type MomiThemeMode =
   | 'ruby'
   | 'obsidian-teal';
 
-export const DEFAULT_THEME_MODE: MomiThemeMode = 'momi';
+export const DEFAULT_THEME_MODE: MomiThemeMode = 'ruby';
 
 const PERSISTENT_THEME_KEY = 'momicore_theme_preference_v1';
 const LEGACY_LOCAL_KEYS = ['momicore_theme_mode', 'momi_theme', 'theme'];
@@ -26,7 +26,7 @@ export const THEME_OPTIONS: ThemeOptionItem[] = [
   { mode: 'silk', label: 'Silk Blue', shortLabel: 'Silk Blue', hint: 'Silk blue · Off-white · Gold', swatch: 'linear-gradient(135deg, #173e70, #79a9d2, #f6f1e7)' },
   { mode: 'amethyst', label: 'Royal Amethyst', shortLabel: 'Amethyst', hint: 'Amethyst · Pearl · Gold', swatch: 'linear-gradient(135deg, #35104f, #9658bd, #f4e8f2)' },
   { mode: 'sapphire', label: 'Sapphire Teal', shortLabel: 'Sapphire', hint: 'Deep teal · Icy white · Gold', swatch: 'linear-gradient(135deg, #063d49, #078d91, #d9f1e9)' },
-  { mode: 'ruby', label: 'Ruby Signature', shortLabel: 'Ruby', hint: 'Ruby · Warm ivory · Gold', swatch: 'linear-gradient(135deg, #650d2b, #b51e48, #f7eee2)' },
+  { mode: 'ruby', label: 'Ruby Signature', shortLabel: 'Ruby', hint: 'Ruby · Plum · Butter · White', swatch: 'linear-gradient(135deg, #650d2b, #b51e48, #f7eee2)' },
   { mode: 'dark', label: 'Obsidian Gold', shortLabel: 'Obsidian Gold', hint: 'Black · Metallic gold', swatch: 'linear-gradient(135deg, #050505, #292018, #d8a64d)' },
   { mode: 'obsidian-teal', label: 'Obsidian Teal', shortLabel: 'Obsidian Teal', hint: 'Black · Electric teal', swatch: 'linear-gradient(135deg, #05090b, #063b40, #22d3c5)' },
   { mode: 'light', label: 'Ivory Lagoon', shortLabel: 'Ivory Lagoon', hint: 'Off-white · Teal · Gold', swatch: 'linear-gradient(135deg, #fffaf0, #dff2ed, #0b7777)' },

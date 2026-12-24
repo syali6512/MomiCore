@@ -551,19 +551,13 @@ async function startServer(): Promise<void> {
       res.status(401).json({ error: 'Owner authentication required.' });
       return;
     }
-    const verifiedEmail = await verifyOwnerToken(token);
-    if (!verifiedEmail) {
-      res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
-      return;
-    }
-    if (verifiedEmail !== OWNER_EMAIL) {
-      res.status(403).json({ error: 'Restricted strictly to the MomiCore Founder & Owner account.' });
-      return;
-    }
-    const authHeaderToken = match?.[1]?.trim() || '';
-    const verifiedOwner = authHeaderToken ? await verifySupabaseUser(authHeaderToken) : null;
+    const verifiedOwner = await verifySupabaseUser(token);
     if (!verifiedOwner) {
       res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+      return;
+    }
+    if (verifiedOwner.email !== OWNER_EMAIL) {
+      res.status(403).json({ error: 'Restricted strictly to the MomiCore Founder & Owner account.' });
       return;
     }
     (req as Request & { authUser?: VerifiedSupabaseUser }).authUser = verifiedOwner;

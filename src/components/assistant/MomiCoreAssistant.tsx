@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bot, Send, ShieldCheck, Sparkles, User, Loader2, Link2, ExternalLink } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
-type ActionReceipt = { action: string; status: string; result?: unknown };\ntype ResearchSource = { title: string; uri: string };
+type ActionReceipt = { action: string; status: string; result?: unknown };
+type ResearchSource = { title: string; uri: string };
 type ChatMessage = { role: 'user' | 'model'; text: string; actions?: ActionReceipt[]; sources?: ResearchSource[] };
 
 const starters = [

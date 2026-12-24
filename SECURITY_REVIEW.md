@@ -89,3 +89,15 @@ The current client discovery reads in Home, Explore, Studio Profile and Messenge
 - Corrected the remaining malformed anonymous PostgreSQL DO-block delimiters in both `supabase_schema.sql` and `security/migrations/20261223_security_hardening.sql`. These files still require execution and validation against a staging Supabase project; no live database was changed.
 
 **Current conclusion:** this work reduces several known risks but does not complete security sign-off. Production deployment remains blocked pending staging SQL/RLS tests, payment and wallet flow review, Messenger privacy/storage redesign or explicit acceptance, live storage-policy verification, and automated security testing.
+
+## Live project inspection — 2026-12-25
+
+A read-only inspection of the connected Supabase project (project ref `gwwhdxpjxtjquluemldq`) confirmed these production blockers:
+
+- `public.profiles` still has a SELECT policy named `profiles_read` with predicate `true` and role `public`.
+- Neither `public.public_profiles` nor `public.members` currently exists in the live public schema.
+- The connected database migration inventory lists seven prior migrations, but the Supabase main branch reports `MIGRATIONS_FAILED`; the preview project reports healthy but is not a provisioned staging database with data.
+- The Supabase security advisor currently flags leaked-password protection as disabled and five callable SECURITY DEFINER functions: `is_admin()`, `is_verified_active()`, `set_pin(text)`, `toggle_post_like(uuid,text)`, and `verify_pin(text)`. These require usage review before changing grants.
+- The profile table grants returned DELETE, REFERENCES, TRIGGER and TRUNCATE for anon/authenticated, but did not return SELECT in that grant query; the public SELECT exposure is currently through the permissive RLS policy. Review all effective privileges before rollout.
+
+No production DDL or Auth settings were changed during this inspection. The migration was deliberately not applied: it has not passed staging, the safe public views are absent in production, and applying it now could break the currently deployed client or auth flows. A paid Supabase development branch was not created. Resolve the branch migration failure and establish a no-cost staging validation path before applying the privacy migration.

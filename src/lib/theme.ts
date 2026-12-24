@@ -1,4 +1,12 @@
-export type MomiThemeMode = 'momi' | 'dark' | 'light';
+export type MomiThemeMode =
+  | 'momi'
+  | 'dark'
+  | 'light'
+  | 'silk'
+  | 'amethyst'
+  | 'sapphire'
+  | 'ruby'
+  | 'obsidian-teal';
 
 export const DEFAULT_THEME_MODE: MomiThemeMode = 'momi';
 
@@ -14,40 +22,24 @@ export interface ThemeOptionItem {
 }
 
 export const THEME_OPTIONS: ThemeOptionItem[] = [
-  {
-    mode: 'momi',
-    label: 'Momi (Default)',
-    shortLabel: 'Momi',
-    hint: 'Maroon & Emerald',
-    swatch: 'linear-gradient(135deg, #5e0c21 0%, #093b2d 100%)',
-  },
-  {
-    mode: 'dark',
-    label: 'Dark',
-    shortLabel: 'Dark',
-    hint: 'Deep Obsidian',
-    swatch: 'linear-gradient(135deg, #1b1b24 0%, #0b0c10 100%)',
-  },
-  {
-    mode: 'light',
-    label: 'Light',
-    shortLabel: 'Light',
-    hint: 'Warm Ivory',
-    swatch: 'linear-gradient(135deg, #faf4ee 0%, #e4f2eb 100%)',
-  },
+  { mode: 'momi', label: 'Emerald Royal', shortLabel: 'Emerald', hint: 'Emerald · Off-white · Gold', swatch: 'linear-gradient(135deg, #064b36, #0d8b65, #f2e9d8)' },
+  { mode: 'silk', label: 'Silk Blue', shortLabel: 'Silk Blue', hint: 'Silk blue · Off-white · Gold', swatch: 'linear-gradient(135deg, #173e70, #79a9d2, #f6f1e7)' },
+  { mode: 'amethyst', label: 'Royal Amethyst', shortLabel: 'Amethyst', hint: 'Amethyst · Pearl · Gold', swatch: 'linear-gradient(135deg, #35104f, #9658bd, #f4e8f2)' },
+  { mode: 'sapphire', label: 'Sapphire Teal', shortLabel: 'Sapphire', hint: 'Deep teal · Icy white · Gold', swatch: 'linear-gradient(135deg, #063d49, #078d91, #d9f1e9)' },
+  { mode: 'ruby', label: 'Ruby Signature', shortLabel: 'Ruby', hint: 'Ruby · Warm ivory · Gold', swatch: 'linear-gradient(135deg, #650d2b, #b51e48, #f7eee2)' },
+  { mode: 'dark', label: 'Obsidian Gold', shortLabel: 'Obsidian Gold', hint: 'Black · Metallic gold', swatch: 'linear-gradient(135deg, #050505, #292018, #d8a64d)' },
+  { mode: 'obsidian-teal', label: 'Obsidian Teal', shortLabel: 'Obsidian Teal', hint: 'Black · Electric teal', swatch: 'linear-gradient(135deg, #05090b, #063b40, #22d3c5)' },
+  { mode: 'light', label: 'Ivory Lagoon', shortLabel: 'Ivory Lagoon', hint: 'Off-white · Teal · Gold', swatch: 'linear-gradient(135deg, #fffaf0, #dff2ed, #0b7777)' },
 ];
+
+const THEME_MODES = THEME_OPTIONS.map(option => option.mode);
 
 export function getInitialThemeMode(): MomiThemeMode {
   if (typeof window === 'undefined') return DEFAULT_THEME_MODE;
   try {
-    // Clear any legacy permanent theme overrides so every fresh entry starts in Momi theme
-    for (const key of LEGACY_LOCAL_KEYS) {
-      window.localStorage.removeItem(key);
-    }
+    for (const key of LEGACY_LOCAL_KEYS) window.localStorage.removeItem(key);
     const raw = window.sessionStorage.getItem(SESSION_THEME_KEY);
-    if (raw === 'momi' || raw === 'dark' || raw === 'light') {
-      return raw;
-    }
+    if (THEME_MODES.includes(raw as MomiThemeMode)) return raw as MomiThemeMode;
   } catch {
     // Ignore storage errors
   }
@@ -60,17 +52,22 @@ export function applyThemeMode(mode: MomiThemeMode): MomiThemeMode {
   if (typeof document !== 'undefined') {
     const root = document.documentElement;
     root.setAttribute('data-theme', mode);
-    if (mode === 'light') {
-      root.classList.remove('dark');
-    } else {
-      root.classList.add('dark');
-    }
+    const lightModes: MomiThemeMode[] = ['light', 'silk', 'amethyst', 'sapphire', 'ruby'];
+    if (lightModes.includes(mode)) root.classList.remove('dark');
+    else root.classList.add('dark');
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute(
-        'content',
-        mode === 'light' ? '#faf6ef' : mode === 'dark' ? '#0d0e13' : '#4b091a'
-      );
+      const colors: Record<MomiThemeMode, string> = {
+        momi: '#073d2e',
+        dark: '#080808',
+        light: '#fffaf0',
+        silk: '#eaf2f8',
+        amethyst: '#f5edf7',
+        sapphire: '#eaf7f4',
+        ruby: '#fbf1eb',
+        'obsidian-teal': '#061416',
+      };
+      meta.setAttribute('content', colors[mode]);
     }
   }
   return mode;
@@ -79,11 +76,8 @@ export function applyThemeMode(mode: MomiThemeMode): MomiThemeMode {
 export function saveThemeOption(mode: MomiThemeMode): MomiThemeMode {
   if (typeof window !== 'undefined') {
     try {
-      if (mode === DEFAULT_THEME_MODE) {
-        window.sessionStorage.removeItem(SESSION_THEME_KEY);
-      } else {
-        window.sessionStorage.setItem(SESSION_THEME_KEY, mode);
-      }
+      if (mode === DEFAULT_THEME_MODE) window.sessionStorage.removeItem(SESSION_THEME_KEY);
+      else window.sessionStorage.setItem(SESSION_THEME_KEY, mode);
     } catch {
       // Ignore storage errors
     }
@@ -92,13 +86,10 @@ export function saveThemeOption(mode: MomiThemeMode): MomiThemeMode {
 }
 
 export function nextThemeMode(current: MomiThemeMode): MomiThemeMode {
-  if (current === 'momi') return 'dark';
-  if (current === 'dark') return 'light';
-  return 'momi';
+  const index = THEME_MODES.indexOf(current);
+  return THEME_MODES[(index + 1) % THEME_MODES.length];
 }
 
 export function formatThemeModeLabel(mode: MomiThemeMode): string {
-  if (mode === 'light') return 'Light';
-  if (mode === 'dark') return 'Dark';
-  return 'Momi';
+  return THEME_OPTIONS.find(option => option.mode === mode)?.shortLabel || 'Emerald';
 }

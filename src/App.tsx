@@ -85,7 +85,7 @@ function checkIsOwner(user: User | null): boolean {
 }
 
 function getInitialStartupPathname(): string {
-  if (typeof window === 'undefined') return '/shorts';
+  if (typeof window === 'undefined') return '/';
   const rawPath = window.location.pathname || '/';
   const params = new URLSearchParams(window.location.search);
   const hash = window.location.hash || '';
@@ -105,8 +105,9 @@ function getInitialStartupPathname(): string {
     search.includes('type=recovery') ||
     search.includes('access_token=');
 
+  // The main app opens on Home. Preserve explicit deep links and auth callbacks.
   if (rawPath === '/' && !hasHomeOrAuthDeepLink) {
-    return '/shorts';
+    return '/';
   }
   return rawPath;
 }
@@ -311,15 +312,7 @@ export default function App() {
   }, [applyUrlDeepLinks]);
 
   useEffect(() => {
-    if (
-      typeof window !== 'undefined' &&
-      window.location.pathname === '/' &&
-      !window.location.search &&
-      !window.location.hash
-    ) {
-      window.history.replaceState({}, '', '/shorts');
-      setPathname('/shorts');
-    }
+    // Keep '/' as the Home entry point; deep-link handling runs independently.
     applyUrlDeepLinks();
   }, [applyUrlDeepLinks]);
 

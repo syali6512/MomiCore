@@ -541,12 +541,15 @@ async function startServer(): Promise<void> {
           },
         }
       );
-      if (profileRes.ok) {
-        const profileRows = await profileRes.json();
-        const profileRow = Array.isArray(profileRows) ? profileRows[0] : null;
-        isAdmin = Boolean(profileRow?.is_admin);
-        isBanned = Boolean(profileRow?.is_banned);
-      }
+      // Fail closed if the caller's profile cannot be read. Treating a failed
+      // profile lookup as "not banned" would let suspended accounts through
+      // during database/RLS/network failures.
+      if (!profileRes.ok) return null;
+      const profileRows = await profileRes.json();
+      const profileRow = Array.isArray(profileRows) ? profileRows[0] : null;
+      if (!profileRow) return null;
+      isAdmin = Boolean(profileRow.is_admin);
+      isBanned = Boolean(profileRow.is_banned);
 
       const verifiedUser: VerifiedSupabaseUser = {
         id,

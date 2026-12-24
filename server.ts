@@ -2744,14 +2744,9 @@ async function startServer(): Promise<void> {
     const description =
       typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 220) : '';
     const avatar = sanitizeSafeMediaUrl(req.body?.avatar, '');
-    const creatorName =
-      typeof req.body?.creatorName === 'string' && req.body.creatorName.trim()
-        ? req.body.creatorName.trim().slice(0, 60)
-        : authUser.email?.split('@')[0] || 'Creator';
-    const creatorUsername =
-      typeof req.body?.creatorUsername === 'string' && req.body.creatorUsername.trim()
-        ? req.body.creatorUsername.trim().replace(/^@+/, '').slice(0, 40)
-        : 'creator';
+    // Display identity comes from the verified session, never caller-controlled request fields.
+    const creatorName = authUser.name || authUser.email?.split('@')[0] || 'Creator';
+    const creatorUsername = authUser.username || 'creator';
 
     if (name.length < 2) {
       res.status(400).json({ error: 'Please enter a name (at least 2 characters).' });
@@ -2855,15 +2850,10 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const senderName =
-      typeof req.body?.senderName === 'string' && req.body.senderName.trim()
-        ? req.body.senderName.trim().slice(0, 60)
-        : authUser.email?.split('@')[0] || 'Member';
-    const senderUsername =
-      typeof req.body?.senderUsername === 'string' && req.body.senderUsername.trim()
-        ? req.body.senderUsername.trim().replace(/^@+/, '').slice(0, 40)
-        : 'member';
-    const senderAvatar = sanitizeSafeMediaUrl(req.body?.senderAvatar, '');
+    // Prevent sender impersonation by deriving identity from the verified session.
+    const senderName = authUser.name || authUser.email?.split('@')[0] || 'Member';
+    const senderUsername = authUser.username || 'member';
+    const senderAvatar = sanitizeSafeMediaUrl(authUser.avatar, '');
 
     const msg: MessengerRoomMessageRecord = {
       id: `rm_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,

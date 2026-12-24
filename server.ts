@@ -408,17 +408,6 @@ async function startServer(): Promise<void> {
     }
   };
 
-  const broadcastMessengerRoomsUpdate = (roomId?: string): void => {
-    const message = JSON.stringify({
-      type: 'messenger:rooms:update',
-      roomId: roomId || null,
-    });
-    for (const client of wss.clients) {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(message);
-      }
-    }
-  };
 
   // Prune stale sockets & HTTP heartbeats periodically
   setInterval(() => {
@@ -2782,7 +2771,6 @@ async function startServer(): Promise<void> {
     const store = readMessengerRoomsStore();
     store.rooms.push(room);
     writeMessengerRoomsStore(store);
-    broadcastMessengerRoomsUpdate(room.id);
 
     res.status(201).json({
       room: summarizeRoomForUser(room, authUser.id, store.messages),
@@ -2880,7 +2868,6 @@ async function startServer(): Promise<void> {
     }
     room.updatedAt = msg.createdAt;
     writeMessengerRoomsStore(store);
-    broadcastMessengerRoomsUpdate(roomId);
 
     res.status(201).json({ message: msg });
   });
@@ -2921,7 +2908,7 @@ async function startServer(): Promise<void> {
     }
 
     writeMessengerRoomsStore(store);
-    broadcastMessengerRoomsUpdate(roomId);
+
     res.json({ reactions: msg.reactions });
   });
 
@@ -2948,7 +2935,7 @@ async function startServer(): Promise<void> {
     }
     store.messages.splice(idx, 1);
     writeMessengerRoomsStore(store);
-    broadcastMessengerRoomsUpdate(roomId);
+
     res.json({ ok: true });
   });
 
@@ -2969,7 +2956,7 @@ async function startServer(): Promise<void> {
       room.memberIds.push(authUser.id);
       room.updatedAt = new Date().toISOString();
       writeMessengerRoomsStore(store);
-      broadcastMessengerRoomsUpdate(roomId);
+
     }
     res.json({ room: summarizeRoomForUser(room, authUser.id, store.messages) });
   });
@@ -2991,7 +2978,7 @@ async function startServer(): Promise<void> {
     room.adminIds = room.adminIds.filter(id => id !== authUser.id);
     room.updatedAt = new Date().toISOString();
     writeMessengerRoomsStore(store);
-    broadcastMessengerRoomsUpdate(roomId);
+
     res.json({ ok: true });
   });
 
@@ -3019,7 +3006,7 @@ async function startServer(): Promise<void> {
     room.memberIds = Array.from(set);
     room.updatedAt = new Date().toISOString();
     writeMessengerRoomsStore(store);
-    broadcastMessengerRoomsUpdate(roomId);
+
     res.json({ room: summarizeRoomForUser(room, authUser.id, store.messages) });
   });
 
@@ -3039,7 +3026,7 @@ async function startServer(): Promise<void> {
     store.rooms.splice(idx, 1);
     store.messages = store.messages.filter(m => m.roomId !== roomId);
     writeMessengerRoomsStore(store);
-    broadcastMessengerRoomsUpdate(roomId);
+
     res.json({ ok: true });
   });
 

@@ -122,3 +122,9 @@ No production DDL or Auth settings were changed during this inspection. The migr
 - Messenger store writes now create/tighten the application data directory to mode `0700`, the temporary JSON file to `0600`, and the final store file to `0600`. This also corrects permissions on paths that already existed; the `mode` option alone would only apply on first creation.
 - Change committed as `da0b49cd9db9a42fee55ed8b52384e4deb2cd8cb`. CI for this exact commit is pending/not yet visible.
 - This protects local filesystem access on supported POSIX deployments but does not solve ephemeral disk, backup, concurrent multi-instance, or database durability concerns. Messenger is still not cleared for production private-chat use.
+
+## CI confirmation for Messenger hardening — 2026-12-25
+
+- GitHub Actions run #166 passed on code commit `da0b49cd9db9a42fee55ed8b52384e4deb2cd8cb`: dependency installation, TypeScript type-check and production build.
+- GitHub Actions run #163 passed on `1b1acbc0e05bc653323f7f74ea3ff4cc6d44032b` with the same checks.
+- The branch documentation head `3cfe1ec9cb7134cdc6399d72cc08f234647a42ff` is undergoing its own workflow run; this is documentation-only after the code commit.

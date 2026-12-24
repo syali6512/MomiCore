@@ -560,6 +560,13 @@ async function startServer(): Promise<void> {
       res.status(403).json({ error: 'Restricted strictly to the MomiCore Founder & Owner account.' });
       return;
     }
+    const authHeaderToken = match?.[1]?.trim() || '';
+    const verifiedOwner = authHeaderToken ? await verifySupabaseUser(authHeaderToken) : null;
+    if (!verifiedOwner) {
+      res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+      return;
+    }
+    (req as Request & { authUser?: VerifiedSupabaseUser }).authUser = verifiedOwner;
     next();
   }
 
@@ -733,8 +740,8 @@ async function startServer(): Promise<void> {
     } catch { res.status(503).json({ error: 'Could not disconnect Instagram right now.' }); }
   });
 
-  // Authenticated MomiCore AI assistant. Provider credentials remain server-side.
-  app.post('/api/assistant/chat', assistantLimiter, requireAuthenticatedUser, async (req: Request, res: Response) => {
+  // Owner-only MomiCore action performer. Provider credentials remain server-side.
+  app.post('/api/assistant/chat', assistantLimiter, requireOwner, async (req: Request, res: Response) => {
     const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
     if (!apiKey) {
       res.status(503).json({ error: 'AI is not configured yet. Add GEMINI_API_KEY to the server environment to enable chat.' });
@@ -765,6 +772,8 @@ async function startServer(): Promise<void> {
       'Help with research, planning, writing, creator collaboration strategy, product development, and practical everyday tasks.',
       'MomiCore is a creator collaboration platform: creators should be collaborators, not merely uploaders. Its brand uses a premium dark interface with maroon, emerald green, and gold accents.',
       'The user is building with a near-zero budget. Prioritize free tiers, low-cost steps, and honest cost limits.',
+      'You are an action performer: use available tools to execute real, explicitly supported MomiCore tasks; do not merely describe an action when a tool can perform it.',
+      'Posting and publishing are absolutely approval-gated: NEVER publish, schedule, or send a post unless the owner explicitly approves that exact final content and destination immediately before execution. A prior general instruction is not approval. If no publishing tool is available, say so and do not claim it was posted.',
       'Never claim you accessed, changed, posted to, messaged from, or connected an external account unless a real integration action confirmed it.',
       'Social account integrations and external actions require explicit authorization. Draft and recommend first; never imply that a draft was sent.',
       'Be concise, concrete, and transparent about uncertainty. Do not expose secrets or ask the user to paste API keys into chat.',
@@ -775,29 +784,59 @@ async function startServer(): Promise<void> {
     const timeout = setTimeout(() => controller.abort(), 45_000);
     try {
       const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
-      const aiResponse = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 1200 },
-        }),
-      });
-      const payload = await aiResponse.json().catch(() => ({})) as any;
-      if (!aiResponse.ok) {
-        res.status(502).json({ error: 'The AI provider is temporarily unavailable. Please try again later.' });
-        return;
+      const functionTools = [{
+        functionDeclarations: [{
+          name: 'get_platform_overview',
+          description: 'Execute a read-only live overview of MomiCore website visitor and traffic metrics.',
+          parameters: { type: 'OBJECT', properties: {}, required: [] },
+        }],
+      }];
+      let requestContents: any[] = contents;
+      let reply = '';
+      const executedActions: Array<{ action: string; status: string; result?: unknown }> = [];
+      for (let round = 0; round < 3; round += 1) {
+        const aiResponse = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: requestContents,
+            tools: functionTools,
+            toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+            generationConfig: { temperature: 0.4, maxOutputTokens: 1200 },
+          }),
+        });
+        const payload = await aiResponse.json().catch(() => ({})) as any;
+        if (!aiResponse.ok) {
+          res.status(502).json({ error: 'The AI provider is temporarily unavailable. Please try again later.' });
+          return;
+        }
+        const candidate = payload?.candidates?.[0]?.content;
+        const parts = Array.isArray(candidate?.parts) ? candidate.parts : [];
+        const calls = parts.filter((part: any) => part?.functionCall?.name);
+        if (calls.length === 0) {
+          reply = parts.map((part: any) => typeof part.text === 'string' ? part.text : '').join('').trim();
+          break;
+        }
+        requestContents = [...requestContents, candidate];
+        const functionResponses = calls.map((part: any) => {
+          const name = String(part.functionCall.name);
+          if (name === 'get_platform_overview') {
+            const snapshot = getSnapshot();
+            executedActions.push({ action: name, status: 'completed', result: snapshot });
+            return { functionResponse: { name, response: { ok: true, overview: snapshot } } };
+          }
+          executedActions.push({ action: name, status: 'rejected' });
+          return { functionResponse: { name, response: { ok: false, error: 'This action is not enabled.' } } };
+        });
+        requestContents.push({ role: 'user', parts: functionResponses });
       }
-      const reply = Array.isArray(payload?.candidates?.[0]?.content?.parts)
-        ? payload.candidates[0].content.parts.map((part: any) => typeof part.text === 'string' ? part.text : '').join('').trim()
-        : '';
       if (!reply) {
-        res.status(502).json({ error: 'The AI provider returned an empty response. Please try again.' });
+        res.status(502).json({ error: 'The AI did not return a final response. Please try again.', actions: executedActions });
         return;
       }
-      res.json({ reply });
+      res.json({ reply, actions: executedActions });
     } catch {
       res.status(504).json({ error: 'The AI request timed out. Please try again.' });
     } finally {

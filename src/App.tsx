@@ -1274,23 +1274,6 @@ export default function App() {
           }}
           onGoStudio={() => navigateTo('/creator-studio')}
           onGoCommunities={() => navigateTo('/sphere')}
-          onCreate={() => {
-            if (!currentUser) {
-              openUploadAuth(isShortsRoute ? 'shorts' : 'home');
-              return;
-            }
-            if (isShortsRoute) {
-              setOpenUploadNonce(n => n + 1);
-            } else {
-              navigateTo('/');
-              setHomeCreateNonce(n => n + 1);
-            }
-          }}
-          onGoShorts={() => {
-            setShortsProfileOpen(false);
-            setCloseProfileNonce(n => n + 1);
-            navigateTo('/shorts');
-          }}
           onGoChat={() => {
             setShortsProfileOpen(false);
             setCloseProfileNonce(n => n + 1);

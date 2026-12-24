@@ -1,4 +1,4 @@
-name: Build and typecheck
+name: Build and typecheck MomiCore redesign
 
 on:
   pull_request:

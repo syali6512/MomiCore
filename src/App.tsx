@@ -682,7 +682,7 @@ export default function App() {
 
   return (
     <div className="min-h-[100dvh] flex flex-col momi-shell antialiased">
-      {currentUser && !isAssistantRoute && !isAuthRoute && !isAdminRoute && !isAdminSlidesRoute && (
+      {!isAssistantRoute && !isAuthRoute && !isAdminRoute && !isAdminSlidesRoute && (
         <button
           type="button"
           onClick={() => navigateTo('/assistant')}

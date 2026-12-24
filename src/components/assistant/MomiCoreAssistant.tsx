@@ -2,11 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bot, Send, ShieldCheck, Sparkles, User, Loader2, Link2, ExternalLink } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
-type ChatMessage = { role: 'user' | 'model'; text: string };
+type ActionReceipt = { action: string; status: string; result?: unknown };\ntype ChatMessage = { role: 'user' | 'model'; text: string; actions?: ActionReceipt[] };
 
 const starters = [
   'Help me grow MomiCore with no budget.',
-  'Find a practical way to approach creators in Abbottabad.',
+  'Show me live MomiCore visitor and traffic metrics.',\n  'Find a practical way to approach creators in Abbottabad.',
   'Help me improve my CollabsCafe profile.',
   'Plan the next development steps for MomiCore.',
 ];
@@ -94,7 +94,7 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'The assistant could not respond. Please try again.');
-      setMessages(current => [...current, { role: 'model', text: payload.reply }]);
+      setMessages(current => [...current, { role: 'model', text: payload.reply, actions: Array.isArray(payload.actions) ? payload.actions : [] }]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong.');
     } finally {
@@ -161,7 +161,9 @@ export function MomiCoreAssistant({ onBack }: { onBack: () => void }) {
           {messages.map((message, index) => (
             <div key={index} className={`flex gap-2.5 ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               {message.role === 'model' && <div className="shrink-0 w-8 h-8 rounded-xl bg-[#4b1026] border border-[#d89756]/30 flex items-center justify-center"><Bot size={16} className="text-[#eeb97a]"/></div>}
-              <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 whitespace-pre-wrap ${message.role === 'user' ? 'bg-[#0c503a] border border-emerald-400/20 text-white rounded-br-md' : 'bg-white/[0.06] border border-white/[0.08] text-[#f5eadb] rounded-bl-md'}`}>{message.text}</div>
+              <div className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-6 whitespace-pre-wrap ${message.role === 'user' ? 'bg-[#0c503a] border border-emerald-400/20 text-white rounded-br-md' : 'bg-white/[0.06] border border-white/[0.08] text-[#f5eadb] rounded-bl-md'}`}>{message.text}
+                {message.actions && message.actions.length > 0 && <div className="mt-3 border-t border-white/10 pt-2 space-y-1.5">{message.actions.map((action, actionIndex) => <div key={actionIndex} className="flex items-center gap-2 text-[11px] text-emerald-200"><ShieldCheck size={13}/><span>{action.action.replace(/_/g, ' ')} · {action.status}</span></div>)}</div>}
+              </div>
               {message.role === 'user' && <div className="shrink-0 w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center"><User size={16}/></div>}
             </div>
           ))}

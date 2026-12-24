@@ -616,7 +616,7 @@ create policy "Receivers mark messages as seen"
   with check (auth.uid() = receiver_id);
 
 -- Enable Realtime updates for Momi Messenger (safe if already added)
-do $$$
+do $
 begin
   alter publication supabase_realtime add table public.messages;
 exception

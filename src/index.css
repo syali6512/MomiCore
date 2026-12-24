@@ -79,6 +79,75 @@
   --momi-shadow: 0 12px 28px -10px rgba(48, 22, 28, 0.14);
 }
 
+
+/* MomiCore Theme Studio palettes */
+[data-theme="silk"] {
+  --momi-bg: linear-gradient(160deg, #edf4fa 0%, #f8f6ef 55%, #e4eef7 100%);
+  --momi-aurora: radial-gradient(ellipse 75% 45% at 80% 0%, rgba(69, 135, 190, .16), transparent 70%);
+  --momi-surface: rgba(255,255,255,.88); --momi-surface-elevated: #fff; --momi-surface-solid: #fdfcf8;
+  --momi-header: rgba(248,251,254,.94); --momi-nav: rgba(248,251,254,.97);
+  --momi-border: rgba(43,91,139,.18); --momi-border-strong: rgba(43,91,139,.42);
+  --momi-text: #142b43; --momi-text-muted: #5c7185; --momi-accent: #397bb2;
+  --momi-accent-gradient: linear-gradient(135deg,#244f80,#6da5d2); --momi-accent-contrast: #fff;
+  --momi-gold: #a87931; --momi-copper: #397bb2;
+  --momi-card-gradient: linear-gradient(145deg,#fff 0%,#edf4fa 100%);
+  --momi-hero-gradient: linear-gradient(125deg,#173d69 0%,#4f8dbb 100%);
+  --momi-shadow: 0 12px 28px -12px rgba(26,61,96,.16);
+}
+[data-theme="amethyst"] {
+  --momi-bg: linear-gradient(160deg,#f7eff8 0%,#fffaf3 55%,#eee5f5 100%);
+  --momi-aurora: radial-gradient(ellipse 75% 45% at 80% 0%,rgba(139,76,174,.14),transparent 70%);
+  --momi-surface: rgba(255,255,255,.9); --momi-surface-elevated:#fff; --momi-surface-solid:#fffaff;
+  --momi-header:rgba(253,248,254,.95); --momi-nav:rgba(250,245,251,.97);
+  --momi-border:rgba(111,55,145,.2); --momi-border-strong:rgba(111,55,145,.45);
+  --momi-text:#321d3d; --momi-text-muted:#705d78; --momi-accent:#8549a8;
+  --momi-accent-gradient:linear-gradient(135deg,#51266d,#a66bc3); --momi-accent-contrast:#fff;
+  --momi-gold:#a87931; --momi-copper:#8549a8;
+  --momi-card-gradient:linear-gradient(145deg,#fff 0%,#f4eaf7 100%);
+  --momi-hero-gradient:linear-gradient(125deg,#3b1b50 0%,#8b54a8 100%);
+  --momi-shadow:0 12px 28px -12px rgba(67,35,83,.16);
+}
+[data-theme="sapphire"] {
+  --momi-bg:linear-gradient(160deg,#eaf7f5 0%,#fffdf6 55%,#dff0ef 100%);
+  --momi-aurora:radial-gradient(ellipse 75% 45% at 80% 0%,rgba(8,137,139,.15),transparent 70%);
+  --momi-surface:rgba(255,255,255,.9); --momi-surface-elevated:#fff; --momi-surface-solid:#fbfffd;
+  --momi-header:rgba(247,253,251,.95); --momi-nav:rgba(245,252,250,.97);
+  --momi-border:rgba(7,111,117,.2); --momi-border-strong:rgba(7,111,117,.46);
+  --momi-text:#12383b; --momi-text-muted:#547477; --momi-accent:#087d83;
+  --momi-accent-gradient:linear-gradient(135deg,#07505a,#13a4a2); --momi-accent-contrast:#fff;
+  --momi-gold:#a87931; --momi-copper:#087d83;
+  --momi-card-gradient:linear-gradient(145deg,#fff 0%,#e6f5f1 100%);
+  --momi-hero-gradient:linear-gradient(125deg,#063e49 0%,#078d91 100%);
+  --momi-shadow:0 12px 28px -12px rgba(12,76,78,.16);
+}
+[data-theme="ruby"] {
+  --momi-bg:linear-gradient(160deg,#fbf0eb 0%,#fffaf4 55%,#f6e6e7 100%);
+  --momi-aurora:radial-gradient(ellipse 75% 45% at 80% 0%,rgba(167,27,65,.12),transparent 70%);
+  --momi-surface:rgba(255,255,255,.9); --momi-surface-elevated:#fff; --momi-surface-solid:#fffaf7;
+  --momi-header:rgba(255,249,245,.95); --momi-nav:rgba(255,249,245,.97);
+  --momi-border:rgba(143,25,57,.18); --momi-border-strong:rgba(143,25,57,.42);
+  --momi-text:#421c28; --momi-text-muted:#795b60; --momi-accent:#a51d43;
+  --momi-accent-gradient:linear-gradient(135deg,#710f2e,#c52b55); --momi-accent-contrast:#fff;
+  --momi-gold:#a87931; --momi-copper:#a51d43;
+  --momi-card-gradient:linear-gradient(145deg,#fff 0%,#f9ece8 100%);
+  --momi-hero-gradient:linear-gradient(125deg,#650d2b 0%,#b51e48 100%);
+  --momi-shadow:0 12px 28px -12px rgba(91,24,43,.15);
+}
+[data-theme="obsidian-teal"] {
+  --momi-bg:linear-gradient(160deg,#05090b 0%,#071a1c 52%,#061012 100%);
+  --momi-aurora:radial-gradient(ellipse 75% 45% at 70% 0%,rgba(21,211,196,.2),transparent 70%);
+  --momi-surface:rgba(9,22,24,.9); --momi-surface-elevated:rgba(13,34,36,.96); --momi-surface-solid:#081719;
+  --momi-header:rgba(5,15,17,.94); --momi-nav:rgba(5,18,20,.97);
+  --momi-border:rgba(37,214,199,.28); --momi-border-strong:rgba(37,214,199,.62);
+  --momi-text:#e9fffc; --momi-text-muted:#9cc9c5; --momi-accent:#22cfc2;
+  --momi-accent-gradient:linear-gradient(135deg,#087c7b,#31e0cf); --momi-accent-contrast:#05201f;
+  --momi-gold:#d8b56b; --momi-copper:#22cfc2;
+  --momi-card-gradient:linear-gradient(145deg,rgba(5,36,38,.96),rgba(7,18,22,.98));
+  --momi-hero-gradient:linear-gradient(125deg,#062f35 0%,#087f80 100%);
+  --momi-shadow:0 16px 36px -12px rgba(0,0,0,.55);
+}
+/* Emerald Royal default, Obsidian Gold dark, and Ivory Lagoon light retain their own palette tokens. */
+
 @layer base {
   html,
   body,

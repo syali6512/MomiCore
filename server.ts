@@ -2922,6 +2922,10 @@ async function startServer(): Promise<void> {
       res.status(404).json({ error: 'Room not found.' });
       return;
     }
+    if (room.type === 'group' && !room.memberIds.includes(authUser.id) && room.creatorId !== authUser.id) {
+      res.status(403).json({ error: 'You are not a member of this group.' });
+      return;
+    }
     const idx = store.messages.findIndex(m => m.id === msgId && m.roomId === roomId);
     if (idx < 0) {
       res.status(404).json({ error: 'Message not found.' });

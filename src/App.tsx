@@ -58,6 +58,9 @@ const MomiMessengerView = lazy(() =>
 const MarketView = lazy(() =>
   import('./components/MarketView').then(m => ({ default: m.MarketView }))
 );
+const GamesView = lazy(() =>
+  import('./components/GamesView').then(m => ({ default: m.GamesView }))
+);
 const MomiCoreAssistant = lazy(() =>
   import('./components/assistant/MomiCoreAssistant').then(m => ({ default: m.MomiCoreAssistant }))
 );
@@ -82,6 +85,7 @@ export type AppRoute =
   | '/anime'
   | '/market'
   | '/music'
+  | '/games'
   | '/notifications'
   | '/assistant'
   | '/admin'
@@ -193,6 +197,7 @@ export default function App() {
   const isAnimeRoute = pathname === '/anime' || pathname.startsWith('/anime/');
   const isMarketRoute = pathname === '/market' || pathname.startsWith('/market/');
   const isMusicRoute = pathname === '/music' || pathname.startsWith('/music/');
+  const isGamesRoute = pathname === '/games' || pathname.startsWith('/games/');
   const isNotificationsRoute =
     pathname === '/notifications' || pathname.startsWith('/notifications/');
   const isAssistantRoute = pathname === '/assistant' || pathname.startsWith('/assistant/');
@@ -991,6 +996,10 @@ export default function App() {
             navigateTo('/');
           }}
         />
+      ) : isGamesRoute ? (
+        <Suspense fallback={<div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">Loading MomiCore Games...</div>}>
+          <GamesView onBackHome={() => navigateTo('/')} />
+        </Suspense>
       ) : isAnimeRoute && isAdminAuthVerified ? (
         <PrivateAnimeView
           currentUser={currentUser}
@@ -1190,6 +1199,7 @@ export default function App() {
           onOpenAnime={isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
           onOpenMarket={() => navigateTo('/market')}
           onOpenMusic={() => navigateTo('/music')}
+          onOpenGames={() => navigateTo('/games')}
           currentMusicTrack={currentMusicTrack}
           isMusicPlaying={isMusicPlaying}
           onPlayMusicTrack={handlePlayMusicTrack}

@@ -10,7 +10,7 @@ export type MomiThemeMode =
 
 export const DEFAULT_THEME_MODE: MomiThemeMode = 'momi';
 
-const SESSION_THEME_KEY = 'momicore_session_theme_v1';
+const PERSISTENT_THEME_KEY = 'momicore_theme_preference_v1';
 const LEGACY_LOCAL_KEYS = ['momicore_theme_mode', 'momi_theme', 'theme'];
 
 export interface ThemeOptionItem {
@@ -38,7 +38,7 @@ export function getInitialThemeMode(): MomiThemeMode {
   if (typeof window === 'undefined') return DEFAULT_THEME_MODE;
   try {
     for (const key of LEGACY_LOCAL_KEYS) window.localStorage.removeItem(key);
-    const raw = window.sessionStorage.getItem(SESSION_THEME_KEY);
+    const raw = window.localStorage.getItem(PERSISTENT_THEME_KEY);
     if (THEME_MODES.includes(raw as MomiThemeMode)) return raw as MomiThemeMode;
   } catch {
     // Ignore storage errors
@@ -76,8 +76,8 @@ export function applyThemeMode(mode: MomiThemeMode): MomiThemeMode {
 export function saveThemeOption(mode: MomiThemeMode): MomiThemeMode {
   if (typeof window !== 'undefined') {
     try {
-      if (mode === DEFAULT_THEME_MODE) window.sessionStorage.removeItem(SESSION_THEME_KEY);
-      else window.sessionStorage.setItem(SESSION_THEME_KEY, mode);
+      if (mode === DEFAULT_THEME_MODE) window.localStorage.removeItem(PERSISTENT_THEME_KEY);
+      else window.localStorage.setItem(PERSISTENT_THEME_KEY, mode);
     } catch {
       // Ignore storage errors
     }

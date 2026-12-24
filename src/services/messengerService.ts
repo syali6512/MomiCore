@@ -162,7 +162,7 @@ export async function fetchMessengerMembers(
     supabase.from('studios').select('*').limit(150),
     supabase
       .from('public_profiles')
-      .select('id, username, name, avatar, is_verified, is_banned')
+      .select('id, username, name, avatar, is_verified')
       .limit(150),
     supabase
       .from('studio_follows')
@@ -198,7 +198,6 @@ export async function fetchMessengerMembers(
   const membersById = new Map<string, MessengerMember>();
   const addOrMerge = (uid: string, prof?: any, studio?: any) => {
     if (!uid || uid === currentUser.id) return;
-    if (prof?.is_banned) return;
     const identity = resolveCreatorIdentity({
       studio,
       profile: prof,

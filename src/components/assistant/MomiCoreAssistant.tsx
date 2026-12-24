@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bot, Send, ShieldCheck, Sparkles, User, Loader2, Link2, ExternalLink } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
-type ActionReceipt = { action: string; status: string; result?: unknown };\ntype ChatMessage = { role: 'user' | 'model'; text: string; actions?: ActionReceipt[] };
+type ActionReceipt = { action: string; status: string; result?: unknown };
+type ChatMessage = { role: 'user' | 'model'; text: string; actions?: ActionReceipt[] };
 
 const starters = [
   'Help me grow MomiCore with no budget.',
-  'Show me live MomiCore visitor and traffic metrics.',\n  'Find a practical way to approach creators in Abbottabad.',
+  'Show me live MomiCore visitor and traffic metrics.',
+  'Find a practical way to approach creators in Abbottabad.',
   'Help me improve my CollabsCafe profile.',
   'Plan the next development steps for MomiCore.',
 ];

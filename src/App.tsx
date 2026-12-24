@@ -1216,6 +1216,7 @@ export default function App() {
           onOpenMarket={() => navigateTo('/market')}
           onOpenMusic={() => navigateTo('/music')}
           onOpenGames={() => navigateTo('/games')}
+          onOpenMomiSphere={() => navigateTo('/sphere')}
           currentMusicTrack={currentMusicTrack}
           isMusicPlaying={isMusicPlaying}
           onPlayMusicTrack={handlePlayMusicTrack}

@@ -53,6 +53,7 @@ import {
   ChevronRight,
   Eye,
   Film,
+  Gamepad2,
   Heart,
   Loader2,
   MessageCircle,
@@ -149,6 +150,7 @@ interface MainHomeViewProps {
   onOpenAnime?: () => void;
   onOpenMarket?: () => void;
   onOpenMusic: () => void;
+  onOpenGames?: () => void;
   currentMusicTrack?: AudiusTrack | null;
   isMusicPlaying?: boolean;
   onPlayMusicTrack?: (track: AudiusTrack, playlist: AudiusTrack[]) => void;
@@ -202,6 +204,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   onOpenAnime,
   onOpenMarket,
   onOpenMusic,
+  onOpenGames,
   currentMusicTrack = null,
   isMusicPlaying = false,
   onPlayMusicTrack,
@@ -1983,6 +1986,18 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               >
                 <ShoppingBag className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Market</span>
+              </button>
+            )}
+
+            {onOpenGames && (
+              <button
+                type="button"
+                onClick={onOpenGames}
+                aria-label="Games"
+                className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+              >
+                <Gamepad2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Games</span>
               </button>
             )}
 

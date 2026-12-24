@@ -379,7 +379,7 @@ begin
     execute format('drop policy %I on public.profiles', policy_row.policyname);
   end loop;
 end;
-$;
+$$;
 create policy "Profile owner or admin can read private profile"
   on public.profiles for select
   using (auth.uid() = id or public.is_admin());

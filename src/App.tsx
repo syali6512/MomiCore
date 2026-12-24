@@ -918,7 +918,7 @@ export default function App() {
           themeMode={themeMode}
           onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
-          onBackHome={() => navigateTo('/shorts')}
+          onBackHome={() => navigateTo('/')}
           onExplore={() => navigateTo('/explore')}
           onMarket={() => navigateTo('/market')}
           onMusic={() => navigateTo('/music')}

@@ -12,6 +12,8 @@ import {
 import { useRealtimeVisitors } from './lib/visitorTracker';
 import { supabaseService, isOwnerEmail } from './services/supabaseService';
 import { MainHomeView } from './components/MainHomeView';
+import { MomiSphereView } from './components/MomiSphereView';
+import { CreatorStudioHub } from './components/CreatorStudioHub';
 import { ExploreStudiosView } from './components/ExploreStudiosView';
 import { ShortsView } from './components/ShortsView';
 import { StudioProfileView, StudioTargetInfo } from './components/StudioProfileView';
@@ -68,6 +70,8 @@ const MomiCoreAssistant = lazy(() =>
 export type AppRoute =
   | '/'
   | '/explore'
+  | '/sphere'
+  | '/creator-studio'
   | '/shorts'
   | '/chat'
   | '/messenger'
@@ -102,7 +106,7 @@ function checkIsOwner(user: User | null): boolean {
 }
 
 function getInitialStartupPathname(): string {
-  if (typeof window === 'undefined') return '/shorts';
+  if (typeof window === 'undefined') return '/';
   const rawPath = window.location.pathname || '/';
   const params = new URLSearchParams(window.location.search);
   const hash = window.location.hash || '';
@@ -123,7 +127,7 @@ function getInitialStartupPathname(): string {
     search.includes('access_token=');
 
   if (rawPath === '/' && !hasHomeOrAuthDeepLink) {
-    return '/shorts';
+    return '/';
   }
   return rawPath;
 }
@@ -205,6 +209,8 @@ export default function App() {
   const isChatRoute = pathname === '/chat' || pathname.startsWith('/chat/');
   const isMessengerRoute = pathname === '/messenger' || pathname.startsWith('/messenger/');
   const isExploreRoute = pathname === '/explore' || pathname.startsWith('/explore/');
+  const isSphereRoute = pathname === '/sphere' || pathname.startsWith('/sphere/');
+  const isCreatorStudioRoute = pathname === '/creator-studio' || pathname.startsWith('/creator-studio/');
   const isStudioRoute = pathname === '/studio' || pathname.startsWith('/studio/');
   const isProfileRoute = pathname === '/profile' || pathname.startsWith('/profile/');
   const isJanuary13Route =
@@ -341,15 +347,6 @@ export default function App() {
   }, [applyUrlDeepLinks]);
 
   useEffect(() => {
-    if (
-      typeof window !== 'undefined' &&
-      window.location.pathname === '/' &&
-      !window.location.search &&
-      !window.location.hash
-    ) {
-      window.history.replaceState({}, '', '/shorts');
-      setPathname('/shorts');
-    }
     applyUrlDeepLinks();
   }, [applyUrlDeepLinks]);
 
@@ -657,20 +654,18 @@ export default function App() {
     setCurrentTrackIndex(-1);
   }, []);
 
-  const activeBottomTab: BottomNavTab = isShortsRoute
-    ? shortsProfileOpen
-      ? 'profile'
-      : 'shorts'
-    : isChatRoute
-    ? 'chat'
-    : isMusicRoute
-    ? 'music'
-    : isAnimeRoute
-    ? 'anime'
-    : isExploreRoute || (isStudioRoute && studioReturnPath === '/explore')
+  const activeBottomTab: BottomNavTab = isCreatorStudioRoute
+    ? 'studio'
+    : isSphereRoute
+    ? 'communities'
+    : isChatRoute || isMessengerRoute
+    ? 'chats'
+    : isExploreRoute || (isStudioRoute && studioReturnPath === '/explore') || isMusicRoute || isAnimeRoute
     ? 'explore'
-    : isProfileRoute
-    ? 'profile'
+    : isProfileRoute || (isShortsRoute && shortsProfileOpen)
+    ? 'me'
+    : isStudioRoute
+    ? 'studio'
     : 'home';
 
   const showBottomNav =
@@ -910,14 +905,36 @@ export default function App() {
             }}
             onOpenMainApp={() => {
               if (typeof window !== 'undefined') {
-                window.location.assign('/shorts');
+                window.location.assign('/');
               } else {
-                navigateTo('/shorts');
+                navigateTo('/');
               }
             }}
             onUnreadChange={setUnreadChatCount}
           />
         </Suspense>
+      ) : isSphereRoute ? (
+        <MomiSphereView
+          themeMode={themeMode}
+          onSelectTheme={handleSelectTheme}
+          onCycleTheme={handleCycleTheme}
+          onBackHome={() => navigateTo('/')}
+          onExplore={() => navigateTo('/explore')}
+          onMarket={() => navigateTo('/market')}
+          onMusic={() => navigateTo('/music')}
+          onGames={() => navigateTo('/games')}
+          onMessenger={() => navigateTo('/messenger')}
+          onShorts={() => navigateTo('/shorts')}
+        />
+      ) : isCreatorStudioRoute ? (
+        <CreatorStudioHub
+          onCreate={() => {
+            navigateTo('/');
+            setHomeCreateNonce(n => n + 1);
+          }}
+          onOpenAssistant={() => navigateTo('/assistant')}
+          onOpenOpportunities={() => navigateTo('/market')}
+        />
       ) : isExploreRoute ? (
         <ExploreStudiosView
           currentUser={currentUser}
@@ -1200,6 +1217,7 @@ export default function App() {
           onOpenMarket={() => navigateTo('/market')}
           onOpenMusic={() => navigateTo('/music')}
           onOpenGames={() => navigateTo('/games')}
+          onOpenMomiSphere={() => navigateTo('/sphere')}
           currentMusicTrack={currentMusicTrack}
           isMusicPlaying={isMusicPlaying}
           onPlayMusicTrack={handlePlayMusicTrack}
@@ -1254,23 +1272,8 @@ export default function App() {
             setCloseProfileNonce(n => n + 1);
             navigateTo('/explore');
           }}
-          onCreate={() => {
-            if (!currentUser) {
-              openUploadAuth(isShortsRoute ? 'shorts' : 'home');
-              return;
-            }
-            if (isShortsRoute) {
-              setOpenUploadNonce(n => n + 1);
-            } else {
-              navigateTo('/');
-              setHomeCreateNonce(n => n + 1);
-            }
-          }}
-          onGoShorts={() => {
-            setShortsProfileOpen(false);
-            setCloseProfileNonce(n => n + 1);
-            navigateTo('/shorts');
-          }}
+          onGoStudio={() => navigateTo('/creator-studio')}
+          onGoCommunities={() => navigateTo('/sphere')}
           onGoChat={() => {
             setShortsProfileOpen(false);
             setCloseProfileNonce(n => n + 1);

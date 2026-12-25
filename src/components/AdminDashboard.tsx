@@ -44,7 +44,13 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onRefresh }) => {
-  const [adminTab, setAdminTab] = useState<'audit_log' | 'visitors' | 'analytics' | 'tools' | 'deposits' | 'credits' | 'videos' | 'notes' | 'countdown' | 'users'>('audit_log');
+  const [adminTab, setAdminTab] = useState<'audit_log' | 'visitors' | 'analytics' | 'tools' | 'deposits' | 'credits' | 'videos' | 'notes' | 'countdown' | 'users'>(() => {
+    if (typeof window !== 'undefined') {
+      const param = new URLSearchParams(window.location.search).get('tab');
+      if (param === 'tools') return 'tools';
+    }
+    return 'audit_log';
+  });
   const [longVideos, setLongVideos] = useState<LongVideo[]>([]);
   const [allNotes, setAllNotes] = useState<Note[]>([]);
   const [users, setUsers] = useState<User[]>([]);

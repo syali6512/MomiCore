@@ -4559,6 +4559,674 @@ async function startServer(): Promise<void> {
     return !lastSeg.includes('.');
   };
 
+  // ── Public-Domain Royalty-Free Ebooks Library (Project Gutenberg OPDS + Gutendex) ──
+  const publicEbooksCatalogCache = new Map<string, { expiresAt: number; payload: any }>();
+  const publicEbookContentCache = new Map<string, { expiresAt: number; payload: any }>();
+  const EBOOKS_CATALOG_TTL_MS = 15 * 60 * 1000;
+  const EBOOKS_CONTENT_TTL_MS = 60 * 60 * 1000;
+  const GUTENBERG_UA = 'MomiCoreReader/1.0';
+
+  const formatAuthorName = (raw: string): string => {
+    const clean = String(raw || '').trim();
+    if (!clean) return 'Unknown Author';
+    // Gutendex uses "Last, First" — flip cleanly for readability
+    if (clean.includes(',')) {
+      const [last, first] = clean.split(',').map(s => s.trim());
+      if (first && last) return `${first} ${last}`;
+    }
+    return clean;
+  };
+
+  const decodeXmlEntities = (str: string): string =>
+    String(str || '')
+      .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(Number(dec)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .trim();
+
+  const parseGutenbergOpdsCatalog = (xml: string, pageNum: number, topicLabel: string) => {
+    const rawEntries = xml.match(/<entry>[\s\S]*?<\/entry>/g) || [];
+    const books: Array<{
+      id: number;
+      title: string;
+      author: string;
+      summary: string;
+      coverUrl: string;
+      downloadCount: number;
+      subjects: string[];
+    }> = [];
+
+    for (const entry of rawEntries) {
+      const idMatch = entry.match(/\/ebooks\/(\d+)\.opds/);
+      if (!idMatch) continue;
+      const numId = Number(idMatch[1]);
+      if (!Number.isFinite(numId) || numId <= 0) continue;
+
+      const titleMatch = entry.match(/<title>([\s\S]*?)<\/title>/);
+      const authorMatch = entry.match(/<content[^>]*>([\s\S]*?)<\/content>/);
+      const title = decodeXmlEntities(titleMatch?.[1] || 'Untitled Book').replace(/\s+/g, ' ');
+      const rawAuthor = decodeXmlEntities(authorMatch?.[1] || 'Unknown Author').replace(/\s+/g, ' ');
+
+      books.push({
+        id: numId,
+        title,
+        author: rawAuthor || 'Unknown Author',
+        summary: topicLabel && topicLabel !== 'Popular'
+          ? `Free public-domain ${topicLabel.toLowerCase()} classic from Project Gutenberg.`
+          : 'Free public-domain classic book from Project Gutenberg.',
+        coverUrl: `https://www.gutenberg.org/cache/epub/${numId}/pg${numId}.cover.medium.jpg`,
+        downloadCount: 0,
+        subjects: topicLabel && topicLabel !== 'Popular' ? [topicLabel] : ['Classic'],
+      });
+    }
+
+    const hasNext = /rel="next"/.test(xml);
+    return {
+      count: hasNext ? pageNum * 25 + 100 : (pageNum - 1) * 25 + books.length,
+      page: pageNum,
+      hasNext,
+      books,
+    };
+  };
+
+  const stripGutenbergBoilerplate = (rawText: string): string => {
+    let text = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const startMatch = text.match(/\*\*\*\s*START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*\*\*/i);
+    if (startMatch && startMatch.index !== undefined) {
+      text = text.slice(startMatch.index + startMatch[0].length);
+    }
+    const endMatch = text.match(/\*\*\*\s*END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK[^\n]*\*\*\*/i);
+    if (endMatch && endMatch.index !== undefined) {
+      text = text.slice(0, endMatch.index);
+    }
+    // Strip ASCII [Illustration: ...] tags that clutter plain-text classic openings
+    text = text.replace(/\[Illustration:[\s\S]*?\]/gi, '');
+    return text.replace(/^\s*\n+/g, '').trim();
+  };
+
+  const extractHeaderField = (rawText: string, field: string): string => {
+    const header = rawText.slice(0, 4000);
+    const re = new RegExp(`^${field}:\\s*(.+)$`, 'im');
+    const m = header.match(re);
+    return m?.[1] ? m[1].trim() : '';
+  };
+
+  const splitBookIntoChapters = (body: string): Array<{ title: string; content: string }> => {
+    const cleaned = body.trim();
+    if (!cleaned) return [{ title: 'Full Book', content: '' }];
+
+    // Match classic chapter/part/letter/act headings at line start
+    const headingRegex =
+      /^(?:CHAPTER|CHAP\.|BOOK|PART|LETTER|ACT|SECTION|CANTO|STAVE|VOLUME)\s+(?:[IVXLCDM\d]+|[A-Z][a-z]+)(?:[.\s:—–-][^\n]{0,70})?$/gim;
+
+    const matches: Array<{ index: number; end: number; title: string }> = [];
+    let m: RegExpExecArray | null;
+    while ((m = headingRegex.exec(cleaned)) !== null) {
+      const prevChar = m.index > 0 ? cleaned[m.index - 1] : '\n';
+      if (prevChar !== '\n') continue;
+      matches.push({
+        index: m.index,
+        end: m.index + m[0].length,
+        title: m[0].replace(/\s+/g, ' ').trim(),
+      });
+    }
+
+    const chapters: Array<{ title: string; content: string }> = [];
+    // Filter out tiny Table of Contents hits by requiring meaningful content between headings
+    if (matches.length >= 2) {
+      const realMatches: typeof matches = [];
+      for (let i = 0; i < matches.length; i++) {
+        const nextStart = i + 1 < matches.length ? matches[i + 1].index : cleaned.length;
+        const bodyLen = nextStart - matches[i].end;
+        if (bodyLen >= 280) {
+          realMatches.push(matches[i]);
+        }
+      }
+      if (realMatches.length >= 2) {
+        const intro = cleaned.slice(0, realMatches[0].index).trim();
+        // Only keep Opening section when it has substantial prose (skip publisher/cover notes)
+        if (intro.length >= 900) {
+          chapters.push({ title: 'Opening', content: intro.slice(0, 60000) });
+        }
+        for (let i = 0; i < realMatches.length && chapters.length < 120; i++) {
+          const cur = realMatches[i];
+          const nextStart = i + 1 < realMatches.length ? realMatches[i + 1].index : cleaned.length;
+          const content = cleaned.slice(cur.end, nextStart).trim();
+          if (content.length > 0) {
+            chapters.push({ title: cur.title, content });
+          }
+        }
+        if (chapters.length >= 2) return chapters;
+      }
+    }
+
+    // Fallback: split cleanly into comfortable ~9,000-character reading parts on paragraph breaks
+    const paragraphs = cleaned.split(/\n{2,}/);
+    const parts: Array<{ title: string; content: string }> = [];
+    let chunk: string[] = [];
+    let chunkLen = 0;
+    const TARGET_LEN = 9000;
+
+    for (const para of paragraphs) {
+      const trimmed = para.trim();
+      if (!trimmed) continue;
+      chunk.push(trimmed);
+      chunkLen += trimmed.length + 2;
+      if (chunkLen >= TARGET_LEN) {
+        parts.push({
+          title: `Part ${parts.length + 1}`,
+          content: chunk.join('\n\n'),
+        });
+        chunk = [];
+        chunkLen = 0;
+        if (parts.length >= 120) break;
+      }
+    }
+    if (chunk.length > 0 && parts.length < 120) {
+      parts.push({
+        title: parts.length === 0 ? 'Full Text' : `Part ${parts.length + 1}`,
+        content: chunk.join('\n\n'),
+      });
+    }
+    return parts.length > 0 ? parts : [{ title: 'Full Book', content: cleaned.slice(0, 60000) }];
+  };
+
+  app.get('/api/ebooks/public', async (req: Request, res: Response) => {
+    try {
+      const search = String(req.query.search || '').trim().slice(0, 100);
+      const topic = String(req.query.topic || '').trim().slice(0, 60);
+      const pageNum = Math.max(1, Math.min(50, Number(req.query.page) || 1));
+      const isPopularBrowse =
+        !search && (!topic || topic.toLowerCase() === 'all' || topic.toLowerCase() === 'popular');
+
+      const cacheKey = `${search.toLowerCase()}|${topic.toLowerCase()}|${pageNum}`;
+      const cached = publicEbooksCatalogCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return res.json(cached.payload);
+      }
+
+      let payload: any = null;
+
+      // For popular landing pages 1–2, try Gutendex first for rich summaries & download counts
+      if (isPopularBrowse && pageNum <= 2) {
+        try {
+          const params = new URLSearchParams({
+            languages: 'en',
+            copyright: 'false',
+            page: String(pageNum),
+          });
+          const apiRes = await fetch(`https://gutendex.com/books/?${params.toString()}`, {
+            headers: { 'User-Agent': GUTENBERG_UA },
+            signal: AbortSignal.timeout(5000),
+          });
+          if (apiRes.ok) {
+            const data = (await apiRes.json()) as any;
+            const results = Array.isArray(data?.results) ? data.results : [];
+            const books = results
+              .filter((row: any) => {
+                const formats = row?.formats || {};
+                return Boolean(
+                  formats['text/plain; charset=utf-8'] ||
+                    formats['text/plain; charset=us-ascii'] ||
+                    formats['text/plain']
+                );
+              })
+              .map((row: any) => {
+                const formats = row?.formats || {};
+                const rawAuthor = row?.authors?.[0]?.name || 'Unknown Author';
+                const rawSummary =
+                  Array.isArray(row?.summaries) && row.summaries[0]
+                    ? String(row.summaries[0])
+                        .replace(/\s*\(This is an automatically generated summary\.\)\s*/i, '')
+                        .trim()
+                    : Array.isArray(row?.subjects) && row.subjects.length > 0
+                    ? row.subjects.slice(0, 2).join(' · ')
+                    : 'Public-domain classic book.';
+                const coverUrl =
+                  typeof formats['image/jpeg'] === 'string' &&
+                  formats['image/jpeg'].startsWith('https://')
+                    ? formats['image/jpeg']
+                    : `https://www.gutenberg.org/cache/epub/${Number(row.id)}/pg${Number(row.id)}.cover.medium.jpg`;
+                return {
+                  id: Number(row.id),
+                  title: String(row.title || 'Untitled Book').trim(),
+                  author: formatAuthorName(rawAuthor),
+                  summary: rawSummary,
+                  coverUrl,
+                  downloadCount: Number(row.download_count || 0),
+                  subjects: Array.isArray(row?.subjects) ? row.subjects.slice(0, 4) : [],
+                };
+              });
+            if (books.length > 0) {
+              payload = {
+                count: Number(data?.count || books.length),
+                page: pageNum,
+                hasNext: Boolean(data?.next),
+                books,
+              };
+            }
+          }
+        } catch {
+          // Fall through cleanly to Project Gutenberg OPDS below
+        }
+      }
+
+      // Project Gutenberg official OPDS feed (fast & reliable for search, topics, and pagination)
+      if (!payload) {
+        const queryParts: string[] = [];
+        if (search) queryParts.push(search);
+        if (!isPopularBrowse && topic) queryParts.push(topic.toLowerCase());
+        queryParts.push('l.en');
+
+        const pgParams = new URLSearchParams({
+          query: queryParts.join(' '),
+          sort_order: 'downloads',
+          start_index: String((pageNum - 1) * 25 + 1),
+        });
+        const pgRes = await fetch(
+          `https://www.gutenberg.org/ebooks/search.opds/?${pgParams.toString()}`,
+          {
+            headers: { 'User-Agent': GUTENBERG_UA },
+            signal: AbortSignal.timeout(10000),
+          }
+        );
+        if (!pgRes.ok) {
+          return res.status(502).json({ error: 'Could not reach the free book library right now.' });
+        }
+        const xml = await pgRes.text();
+        payload = parseGutenbergOpdsCatalog(xml, pageNum, topic || 'Popular');
+      }
+
+      publicEbooksCatalogCache.set(cacheKey, {
+        expiresAt: Date.now() + EBOOKS_CATALOG_TTL_MS,
+        payload,
+      });
+      if (publicEbooksCatalogCache.size > 40) {
+        const oldestKey = publicEbooksCatalogCache.keys().next().value;
+        if (oldestKey) publicEbooksCatalogCache.delete(oldestKey);
+      }
+      return res.json(payload);
+    } catch (err: any) {
+      return res.status(502).json({
+        error:
+          err?.name === 'TimeoutError'
+            ? 'The free book library took too long to respond.'
+            : 'Could not load free books right now.',
+      });
+    }
+  });
+
+  app.get('/api/ebooks/public/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!/^\d{1,8}$/.test(id)) {
+        return res.status(400).json({ error: 'Invalid book ID.' });
+      }
+
+      const cached = publicEbookContentCache.get(id);
+      if (cached && cached.expiresAt > Date.now()) {
+        return res.json(cached.payload);
+      }
+
+      const txtCandidates = [
+        `https://www.gutenberg.org/cache/epub/${id}/pg${id}.txt`,
+        `https://www.gutenberg.org/files/${id}/${id}-0.txt`,
+      ];
+
+      // Fetch OPDS metadata and full plain text directly from Project Gutenberg in parallel
+      const opdsPromise = fetch(`https://www.gutenberg.org/ebooks/${id}.opds`, {
+        headers: { 'User-Agent': GUTENBERG_UA },
+        signal: AbortSignal.timeout(8000),
+      })
+        .then(r => (r.ok ? r.text() : ''))
+        .catch(() => '');
+
+      let rawBookText = '';
+      for (const url of txtCandidates) {
+        try {
+          const txtRes = await fetch(url, {
+            headers: { 'User-Agent': GUTENBERG_UA },
+            signal: AbortSignal.timeout(15000),
+          });
+          if (txtRes.ok) {
+            const text = await txtRes.text();
+            if (text.length > 200) {
+              rawBookText = text;
+              break;
+            }
+          }
+        } catch {
+          // Try fallback plain-text URL
+        }
+      }
+
+      const opdsXml = await opdsPromise;
+
+      if (!rawBookText) {
+        return res.status(404).json({ error: 'Book text could not be found in the free library.' });
+      }
+
+      // Guard against non-public-domain entries if explicitly flagged copyrighted in OPDS
+      if (opdsXml && /Copyrighted\./i.test(opdsXml) && !/Public domain/i.test(opdsXml)) {
+        return res.status(403).json({ error: 'Only public-domain books can be loaded.' });
+      }
+
+      const headerTitle = extractHeaderField(rawBookText, 'Title');
+      const headerAuthor = extractHeaderField(rawBookText, 'Author');
+      const opdsTitleRaw = decodeXmlEntities(
+        opdsXml.match(/<feed[^>]*>[\s\S]*?<title>([\s\S]*?)<\/title>/)?.[1] || ''
+      );
+      let opdsTitle = opdsTitleRaw;
+      let opdsAuthor = '';
+      if (opdsTitleRaw.includes(' by ')) {
+        const splitIdx = opdsTitleRaw.lastIndexOf(' by ');
+        opdsTitle = opdsTitleRaw.slice(0, splitIdx).trim();
+        opdsAuthor = opdsTitleRaw.slice(splitIdx + 4).trim();
+      }
+
+      const MAX_BOOK_CHARS = 1_800_000;
+      const body = stripGutenbergBoilerplate(rawBookText).slice(0, MAX_BOOK_CHARS);
+      const chapters = splitBookIntoChapters(body);
+
+      const finalTitle = (headerTitle || opdsTitle || 'Untitled Book').trim();
+      const finalAuthor = formatAuthorName(headerAuthor || opdsAuthor || 'Unknown Author');
+
+      const payload = {
+        id: Number(id),
+        title: finalTitle,
+        author: finalAuthor,
+        summary: 'Public-domain classic from Project Gutenberg.',
+        coverUrl: `https://www.gutenberg.org/cache/epub/${id}/pg${id}.cover.medium.jpg`,
+        totalChapters: chapters.length,
+        chapters,
+        truncated: rawBookText.length > MAX_BOOK_CHARS,
+      };
+
+      publicEbookContentCache.set(id, {
+        expiresAt: Date.now() + EBOOKS_CONTENT_TTL_MS,
+        payload,
+      });
+      if (publicEbookContentCache.size > 12) {
+        const oldestKey = publicEbookContentCache.keys().next().value;
+        if (oldestKey) publicEbookContentCache.delete(oldestKey);
+      }
+
+      return res.json(payload);
+    } catch (err: any) {
+      return res.status(502).json({
+        error:
+          err?.name === 'TimeoutError'
+            ? 'Book download timed out. Please try again.'
+            : 'Could not open this book right now.',
+      });
+    }
+  });
+
+  // ── Free Human-Narrated Public-Domain Audiobooks (LibriVox via Internet Archive) ──
+  const audiobooksCatalogCache = new Map<string, { expiresAt: number; payload: any }>();
+  const audiobookDetailCache = new Map<string, { expiresAt: number; payload: any }>();
+  const AUDIOBOOKS_CATALOG_TTL_MS = 15 * 60 * 1000;
+  const AUDIOBOOK_DETAIL_TTL_MS = 60 * 60 * 1000;
+
+  const stripHtmlToPlain = (raw: string): string => {
+    const plain = String(raw || '')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<\/p>/gi, ' ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const boilerIdx = plain.search(/For further information,\s*including links/i);
+    return (boilerIdx > 40 ? plain.slice(0, boilerIdx) : plain).trim();
+  };
+
+  const formatDurationFromRaw = (raw: any): string => {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    if (/^\d+:\d{2}(:\d{2})?$/.test(str)) return str;
+    const secs = Number(str);
+    if (!Number.isFinite(secs) || secs <= 0) return '';
+    const total = Math.round(secs);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  };
+
+  const parseDurationSeconds = (raw: any): number => {
+    const str = String(raw || '').trim();
+    if (!str) return 0;
+    if (/^\d+(\.\d+)?$/.test(str)) return Math.round(Number(str));
+    const parts = str.split(':').map(n => Number(n));
+    if (parts.some(n => !Number.isFinite(n))) return 0;
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    return 0;
+  };
+
+  const sanitizeIaQuery = (input: string): string =>
+    String(input || '')
+      .replace(/[():"[\]{}^~*?!\\/+|&]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+
+  app.get('/api/audiobooks', async (req: Request, res: Response) => {
+    try {
+      const search = sanitizeIaQuery(String(req.query.search || ''));
+      const topic = sanitizeIaQuery(String(req.query.topic || ''));
+      const pageNum = Math.max(1, Math.min(30, Number(req.query.page) || 1));
+      const rows = 24;
+
+      const cacheKey = `${search.toLowerCase()}|${topic.toLowerCase()}|${pageNum}`;
+      const cached = audiobooksCatalogCache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return res.json(cached.payload);
+      }
+
+      const clauses = [
+        'collection:librivoxaudio',
+        'mediatype:audio',
+        '(language:English OR language:eng)',
+      ];
+      if (topic && topic.toLowerCase() !== 'popular' && topic.toLowerCase() !== 'all') {
+        clauses.push(`(subject:"${topic}" OR description:"${topic}" OR title:"${topic}")`);
+      }
+      if (search) {
+        clauses.push(`(title:(${search}) OR creator:(${search}))`);
+      }
+
+      const params = new URLSearchParams({
+        q: clauses.join(' AND '),
+        'sort[]': 'downloads desc',
+        rows: String(rows),
+        page: String(pageNum),
+        output: 'json',
+      });
+      for (const field of ['identifier', 'title', 'creator', 'downloads', 'runtime', 'description']) {
+        params.append('fl[]', field);
+      }
+
+      const apiRes = await fetch(`https://archive.org/advancedsearch.php?${params.toString()}`, {
+        headers: { 'User-Agent': GUTENBERG_UA },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!apiRes.ok) {
+        return res.status(502).json({ error: 'Could not reach the audiobook library right now.' });
+      }
+      const data = (await apiRes.json()) as any;
+      const docs = Array.isArray(data?.response?.docs) ? data.response.docs : [];
+      const total = Number(data?.response?.numFound || docs.length);
+
+      const audiobooks = docs
+        .filter((doc: any) => typeof doc?.identifier === 'string' && /^[A-Za-z0-9_.-]{2,120}$/.test(doc.identifier))
+        .map((doc: any) => {
+          const id = String(doc.identifier);
+          const creatorRaw = Array.isArray(doc.creator) ? doc.creator[0] : doc.creator;
+          const descRaw = Array.isArray(doc.description) ? doc.description[0] : doc.description;
+          return {
+            id,
+            title: String(Array.isArray(doc.title) ? doc.title[0] : doc.title || 'Untitled Audiobook').trim(),
+            author: String(creatorRaw || 'LibriVox Author').trim(),
+            description: stripHtmlToPlain(descRaw || '').slice(0, 260) || 'Free human-narrated classic audiobook.',
+            runtime: formatDurationFromRaw(doc.runtime),
+            downloads: Number(doc.downloads || 0),
+            coverUrl: `https://archive.org/services/img/${encodeURIComponent(id)}`,
+          };
+        });
+
+      const payload = {
+        count: total,
+        page: pageNum,
+        hasNext: pageNum * rows < total && audiobooks.length > 0,
+        audiobooks,
+      };
+
+      audiobooksCatalogCache.set(cacheKey, {
+        expiresAt: Date.now() + AUDIOBOOKS_CATALOG_TTL_MS,
+        payload,
+      });
+      if (audiobooksCatalogCache.size > 40) {
+        const oldestKey = audiobooksCatalogCache.keys().next().value;
+        if (oldestKey) audiobooksCatalogCache.delete(oldestKey);
+      }
+      return res.json(payload);
+    } catch (err: any) {
+      return res.status(502).json({
+        error:
+          err?.name === 'TimeoutError'
+            ? 'The audiobook library took too long to respond.'
+            : 'Could not load audiobooks right now.',
+      });
+    }
+  });
+
+  app.get('/api/audiobooks/:id', async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!/^[A-Za-z0-9_.-]{2,120}$/.test(id)) {
+        return res.status(400).json({ error: 'Invalid audiobook ID.' });
+      }
+
+      const cached = audiobookDetailCache.get(id);
+      if (cached && cached.expiresAt > Date.now()) {
+        return res.json(cached.payload);
+      }
+
+      const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(id)}`, {
+        headers: { 'User-Agent': GUTENBERG_UA },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!metaRes.ok) {
+        return res.status(404).json({ error: 'Audiobook not found.' });
+      }
+      const meta = (await metaRes.json()) as any;
+      const md = meta?.metadata || {};
+      const collectionsRaw = md.collection;
+      const collections = Array.isArray(collectionsRaw)
+        ? collectionsRaw.map((c: any) => String(c).toLowerCase())
+        : [String(collectionsRaw || '').toLowerCase()];
+
+      // Only serve verified public-domain LibriVox recordings
+      if (!collections.some((c: string) => c.includes('librivox'))) {
+        return res.status(403).json({ error: 'Only public-domain LibriVox audiobooks are supported.' });
+      }
+
+      const allFiles = Array.isArray(meta?.files) ? meta.files : [];
+      const mp3_64 = allFiles.filter(
+        (f: any) => typeof f?.name === 'string' && /\.mp3$/i.test(f.name) && f.format === '64Kbps MP3'
+      );
+      const mp3_128 = allFiles.filter(
+        (f: any) => typeof f?.name === 'string' && /\.mp3$/i.test(f.name) && f.format === '128Kbps MP3'
+      );
+      const mp3_vbr = allFiles.filter(
+        (f: any) =>
+          typeof f?.name === 'string' &&
+          /\.mp3$/i.test(f.name) &&
+          f.format === 'VBR MP3' &&
+          !/_64kb\.mp3$|_128kb\.mp3$/i.test(f.name)
+      );
+
+      const chosen = mp3_64.length > 0 ? mp3_64 : mp3_vbr.length > 0 ? mp3_vbr : mp3_128;
+      if (chosen.length === 0) {
+        return res.status(404).json({ error: 'No audio chapters were found for this audiobook.' });
+      }
+
+      const parseTrackNum = (f: any): number => {
+        const raw = String(f?.track || '').split('/')[0].trim();
+        if (/^\d+$/.test(raw)) return Number(raw);
+        return Number.MAX_SAFE_INTEGER;
+      };
+
+      const sorted = [...chosen].sort((a: any, b: any) => {
+        const ta = parseTrackNum(a);
+        const tb = parseTrackNum(b);
+        if (ta !== tb) return ta - tb;
+        return String(a.name).localeCompare(String(b.name), undefined, { numeric: true });
+      });
+
+      const tracks = sorted.slice(0, 150).map((f: any, idx: number) => {
+        const encodedPath = String(f.name)
+          .split('/')
+          .map(seg => encodeURIComponent(seg))
+          .join('/');
+        const fallbackTitle = String(f.name)
+          .replace(/^.*\//, '')
+          .replace(/(_64kb|_128kb)?\.mp3$/i, '')
+          .replace(/[_-]+/g, ' ')
+          .trim();
+        return {
+          number: idx + 1,
+          title: String(f.title || fallbackTitle || `Chapter ${idx + 1}`).trim(),
+          duration: formatDurationFromRaw(f.length),
+          durationSec: parseDurationSeconds(f.length),
+          url: `https://archive.org/download/${encodeURIComponent(id)}/${encodedPath}`,
+        };
+      });
+
+      const creatorRaw = Array.isArray(md.creator) ? md.creator[0] : md.creator;
+      const descRaw = Array.isArray(md.description) ? md.description[0] : md.description;
+
+      const payload = {
+        id,
+        title: String(Array.isArray(md.title) ? md.title[0] : md.title || 'Untitled Audiobook').trim(),
+        author: String(creatorRaw || 'LibriVox Author').trim(),
+        runtime: formatDurationFromRaw(md.runtime),
+        description: stripHtmlToPlain(descRaw || '').slice(0, 500) || 'Free public-domain human-narrated audiobook from LibriVox.',
+        coverUrl: `https://archive.org/services/img/${encodeURIComponent(id)}`,
+        totalTracks: tracks.length,
+        tracks,
+      };
+
+      audiobookDetailCache.set(id, {
+        expiresAt: Date.now() + AUDIOBOOK_DETAIL_TTL_MS,
+        payload,
+      });
+      if (audiobookDetailCache.size > 24) {
+        const oldestKey = audiobookDetailCache.keys().next().value;
+        if (oldestKey) audiobookDetailCache.delete(oldestKey);
+      }
+      return res.json(payload);
+    } catch (err: any) {
+      return res.status(502).json({
+        error:
+          err?.name === 'TimeoutError'
+            ? 'Audiobook details timed out. Please try again.'
+            : 'Could not open this audiobook right now.',
+      });
+    }
+  });
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

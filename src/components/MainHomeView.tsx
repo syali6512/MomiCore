@@ -3,6 +3,12 @@ import { User } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
 import { MomiThemeMode } from '../lib/theme';
+import { FEATURES } from '../config/features';
+import {
+  PublicEbookSummary,
+  STARTER_EBOOKS,
+  fetchPublicEbooks,
+} from '../services/ebooksService';
 import {
   fetchStudioFollows,
   toggleStudioFollowPersisted,
@@ -45,14 +51,32 @@ import {
 } from '../utils/mediaInspect';
 import { resolveCreatorIdentity } from '../utils/creatorIdentity';
 import { buildShareUrl, shareExactLink } from '../utils/shareLink';
+import { ShortsRecorderModal } from './shorts/ShortsRecorderModal';
+import { VideoEffectsPanel } from './shorts/VideoEffectsPanel';
+import { ChromaKeyCanvasOverlay } from './shorts/ChromaKeyCanvasOverlay';
+import {
+  ChromaKeyConfig,
+  DEFAULT_CHROMA_KEY,
+  SlowMoSpeed,
+  appendEffectsToMediaUrl,
+  bakeChromaKeyIntoImageFile,
+  cycleSlowMoSpeed,
+  formatSpeedLabel,
+  parseEffectsFromMediaUrl,
+  renderVideoWithEffectsToFile,
+} from './shorts/videoEffects';
+import { parseFilterFromMediaUrl } from './shorts/videoFilters';
 import {
   AlertCircle,
+  BookOpen,
   Bookmark,
   Calendar,
   CheckCircle2,
   ChevronRight,
+  Coins,
   Eye,
   Film,
+  Gauge,
   Heart,
   Loader2,
   MessageCircle,
@@ -68,6 +92,8 @@ import {
   Sparkles,
   Star,
   UploadCloud,
+  Video,
+  Wallet,
   X,
 } from 'lucide-react';
 
@@ -148,6 +174,7 @@ interface MainHomeViewProps {
   onOpenStudio: (studio: StudioTargetInfo) => void;
   onOpenAnime?: () => void;
   onOpenMarket?: () => void;
+  onOpenEbooks?: () => void;
   onOpenMusic: () => void;
   currentMusicTrack?: AudiusTrack | null;
   isMusicPlaying?: boolean;
@@ -201,6 +228,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   onOpenStudio,
   onOpenAnime,
   onOpenMarket,
+  onOpenEbooks,
   onOpenMusic,
   currentMusicTrack = null,
   isMusicPlaying = false,
@@ -225,9 +253,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [failedMusicCovers, setFailedMusicCovers] = useState<Record<string, boolean>>({});
   const [animeShelf, setAnimeShelf] = useState<HomeAnimeCard[]>([]);
   const [loadingAnimeShelf, setLoadingAnimeShelf] = useState(false);
+  const [freeBooksShelf, setFreeBooksShelf] = useState<PublicEbookSummary[]>([]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [feedFilter, setFeedFilter] = useState<'all' | 'videos' | 'photos'>('all');
   const [followedStudios, setFollowedStudios] = useState<Record<string, boolean>>(() => {
     try {
       const saved = window.localStorage.getItem('momicore_followed_studios');
@@ -300,6 +330,16 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [uploadError, setUploadError] = useState('');
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
 
+  // Vibes FX state (Slow-Mo + Chroma Key + Recorder)
+  const [vibeSpeed, setVibeSpeed] = useState<SlowMoSpeed>(1);
+  const [vibeChromaKey, setVibeChromaKey] = useState<ChromaKeyConfig>({ ...DEFAULT_CHROMA_KEY });
+  const [vibeEyedropperActive, setVibeEyedropperActive] = useState(false);
+  const [vibeBaking, setVibeBaking] = useState(false);
+  const [vibeBakeProgress, setVibeBakeProgress] = useState(0);
+  const [vibeImageChromaPreviewUrl, setVibeImageChromaPreviewUrl] = useState('');
+  const [isVibeRecorderOpen, setIsVibeRecorderOpen] = useState(false);
+  const [vibeSpeedOverrides, setVibeSpeedOverrides] = useState<Record<string, SlowMoSpeed>>({});
+
   // Sequential multi-file upload queue (used for main Upload modal; Vibes stays single-file)
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [queueRunning, setQueueRunning] = useState(false);
@@ -312,12 +352,73 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const logoTapTimerRef = useRef<number | null>(null);
   const lastHandledCreateNonceRef = useRef(0);
   const uploadVideoRef = useRef<HTMLVideoElement | null>(null);
+  const activeVibeVideoRef = useRef<HTMLVideoElement | null>(null);
   const onOpenAuthRef = useRef(onOpenAuth);
   onOpenAuthRef.current = onOpenAuth;
   const visitorIdRef = useRef(getOrCreateVisitorId());
 
-  // Fetch Audius trending music for Home Music shelf
+  // Sync Vibe upload preview playbackRate with selected Slow-Mo speed
   useEffect(() => {
+    if (!isVibeUploadOpen) return;
+    const vid = uploadVideoRef.current;
+    if (!vid) return;
+    vid.playbackRate = vibeSpeed;
+    if ('preservesPitch' in vid) {
+      (vid as HTMLVideoElement & { preservesPitch: boolean }).preservesPitch = true;
+    }
+  }, [vibeSpeed, isVibeUploadOpen, previewUrl]);
+
+  // Live debounced chroma-key preview for Vibe photo uploads
+  useEffect(() => {
+    if (!isVibeUploadOpen || mediaType !== 'image' || !selectedFile || !vibeChromaKey.enabled) {
+      setVibeImageChromaPreviewUrl(prev => {
+        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return '';
+      });
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const baked = await bakeChromaKeyIntoImageFile(selectedFile, vibeChromaKey);
+        if (cancelled) return;
+        const url = URL.createObjectURL(baked);
+        setVibeImageChromaPreviewUrl(prev => {
+          if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+          return url;
+        });
+      } catch {
+        // Keep original preview
+      }
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isVibeUploadOpen, mediaType, selectedFile, vibeChromaKey]);
+
+  // Sync fullscreen Vibe viewer playbackRate when switching Vibes or overriding speed
+  useEffect(() => {
+    if (activeVibeIndex === null) return;
+    const activeVibe = vibesList[activeVibeIndex];
+    if (!activeVibe || activeVibe.mediaType !== 'video') return;
+    const vid = activeVibeVideoRef.current;
+    if (!vid) return;
+    const parsedFx = parseEffectsFromMediaUrl(activeVibe.mediaUrl);
+    const effectiveSpeed = vibeSpeedOverrides[activeVibe.id] ?? parsedFx.speed;
+    vid.playbackRate = effectiveSpeed;
+    if ('preservesPitch' in vid) {
+      (vid as HTMLVideoElement & { preservesPitch: boolean }).preservesPitch = true;
+    }
+  }, [activeVibeIndex, vibesList, vibeSpeedOverrides]);
+
+  // Fetch Audius trending music for Home Music shelf (only when enabled)
+  useEffect(() => {
+    if (!FEATURES.MUSIC_ENABLED) {
+      setMusicShelf([]);
+      setLoadingMusicShelf(false);
+      return;
+    }
     let cancelled = false;
     setLoadingMusicShelf(true);
     fetchTrendingAudiusTracks(4)
@@ -335,9 +436,25 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     };
   }, []);
 
-  // Fetch Kitsu trending anime ONLY when verified admin is logged in
+  // Load 4 popular royalty-free classic books for the Home Ebooks shelf
   useEffect(() => {
-    if (!isAdminVerified) {
+    if (!FEATURES.EBOOKS_ENABLED) return;
+    let cancelled = false;
+    fetchPublicEbooks({ topic: 'Popular', page: 1 })
+      .then(res => {
+        if (!cancelled) setFreeBooksShelf(res.books.slice(0, 4));
+      })
+      .catch(() => {
+        if (!cancelled) setFreeBooksShelf([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Fetch Kitsu trending anime ONLY when enabled and verified admin is logged in
+  useEffect(() => {
+    if (!FEATURES.ANIME_ENABLED || !isAdminVerified) {
       setAnimeShelf([]);
       setLoadingAnimeShelf(false);
       return;
@@ -1091,6 +1208,66 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     setCustomThumbPreviewUrl('');
   };
 
+  const handleUseRecordedVibe = async (file: File) => {
+    setIsVibeRecorderOpen(false);
+    setIsVibeUploadOpen(true);
+    setUploadError('');
+    setUploadDoneLabel(null);
+    setCustomThumbBlob(null);
+    setCustomThumbPreviewUrl('');
+    setVibeSpeed(1);
+    setVibeChromaKey({ ...DEFAULT_CHROMA_KEY });
+    setVibeEyedropperActive(false);
+    setInspectingMedia(true);
+    try {
+      const info = await inspectMediaUpload(file);
+      setSelectedFile(info.normalizedFile || file);
+      setPreviewUrl(info.previewUrl);
+      setMediaType(info.mediaType);
+      setDetectedDuration(info.durationSeconds);
+      setDetectedOrientation(info.orientation);
+      setDetectedDims({ w: info.width, h: info.height });
+      setDetectedThumbBlob(info.thumbnailBlob);
+      setAutoThumbPreviewUrl(info.thumbnailPreviewUrl || '');
+    } catch (err: any) {
+      setUploadError(err?.message || 'Unable to load recorded Vibe.');
+    } finally {
+      setInspectingMedia(false);
+    }
+  };
+
+  const handleBakeVibeEffects = async () => {
+    if (!selectedFile || mediaType !== 'video') return;
+    if (vibeSpeed === 1 && !vibeChromaKey.enabled) return;
+    setUploadError('');
+    setVibeBaking(true);
+    setVibeBakeProgress(5);
+    try {
+      const bakedFile = await renderVideoWithEffectsToFile(selectedFile, {
+        speed: vibeSpeed,
+        chromaKey: vibeChromaKey,
+        onProgress: pct => setVibeBakeProgress(pct),
+      });
+      const nextUrl = URL.createObjectURL(bakedFile);
+      if (previewUrl && previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+      setSelectedFile(bakedFile);
+      setPreviewUrl(nextUrl);
+      if (detectedDuration > 0 && vibeSpeed !== 1) {
+        setDetectedDuration(Math.round((detectedDuration / vibeSpeed) * 10) / 10);
+      }
+      // Reset live FX flags so upload does not double-apply baked effects
+      setVibeSpeed(1);
+      setVibeChromaKey({ ...DEFAULT_CHROMA_KEY });
+      setVibeEyedropperActive(false);
+      showToast('Effects baked into your Vibe video');
+    } catch (err: any) {
+      setUploadError(err?.message || 'Could not bake Vibe effects.');
+    } finally {
+      setVibeBaking(false);
+      setVibeBakeProgress(0);
+    }
+  };
+
   const resetCreateForm = useCallback(() => {
     uploadQueueRef.current.forEach(revokeQueueItemUrls);
     setUploadQueue([]);
@@ -1111,6 +1288,15 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     setUploadError('');
     setUploadProgress(0);
     setUploadDoneLabel(null);
+    setVibeSpeed(1);
+    setVibeChromaKey({ ...DEFAULT_CHROMA_KEY });
+    setVibeEyedropperActive(false);
+    setVibeBaking(false);
+    setVibeBakeProgress(0);
+    setVibeImageChromaPreviewUrl(prev => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return '';
+    });
   }, []);
 
   const handleCloseCreateModal = useCallback(
@@ -1162,11 +1348,22 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         if (!accessToken) {
           throw new Error('Your session expired. Please sign in again.');
         }
+        let fileToUpload = selectedFile;
+        let effectsBaked = false;
+        if (isVibeMode && vibeChromaKey.enabled && vibeChromaKey.backgroundId === 'image') {
+          setUploadProgress(2);
+          fileToUpload = await renderVideoWithEffectsToFile(selectedFile, {
+            speed: vibeSpeed,
+            chromaKey: vibeChromaKey,
+            onProgress: pct => setUploadProgress(Math.max(2, Math.min(25, Math.round(pct * 0.25)))),
+          });
+          effectsBaked = true;
+        }
         const resumable = await uploadVideoResumable({
           bucketName: 'shorts',
           userId: sessionUser.id,
-          file: selectedFile,
-          contentType: inferVideoContentType(selectedFile),
+          file: fileToUpload,
+          contentType: inferVideoContentType(fileToUpload),
           accessToken,
           objectPathPrefix: 'uploads/studio',
           onProgress: info => {
@@ -1175,15 +1372,26 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             }
           },
         });
-        publicUrl = resumable.publicUrl;
+        publicUrl =
+          isVibeMode && !effectsBaked
+            ? appendEffectsToMediaUrl(resumable.publicUrl, {
+                speed: vibeSpeed,
+                chromaKey: vibeChromaKey,
+              })
+            : resumable.publicUrl;
       } else {
-        const ext = selectedFile.name.split('.').pop() || 'jpg';
+        let imageToUpload = selectedFile;
+        if (isVibeMode && vibeChromaKey.enabled) {
+          setUploadProgress(15);
+          imageToUpload = await bakeChromaKeyIntoImageFile(selectedFile, vibeChromaKey);
+        }
+        const ext = imageToUpload.name.split('.').pop() || 'jpg';
         const filePath = `uploads/studio_${sessionUser.id}_${Date.now()}.${ext}`;
         setUploadProgress(35);
-        const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, selectedFile, {
+        const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, imageToUpload, {
           cacheControl: '3600',
           upsert: true,
-          contentType: selectedFile.type || 'image/jpeg',
+          contentType: imageToUpload.type || 'image/jpeg',
         });
         if (upErr) throw new Error(upErr.message);
 
@@ -1732,10 +1940,10 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       <article
         key={post.id}
         id={`momi-post-${post.id}`}
-        className="momi-card rounded-2xl overflow-hidden scroll-mt-20"
+        className="momi-card rounded-3xl border border-[#E9DDD2] overflow-hidden scroll-mt-20"
       >
         {/* Card Header */}
-        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div className="px-4 py-3 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() =>
@@ -1865,58 +2073,63 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               )}
               {post.mediaType === 'video' && (
                 <>
-                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-bold tracking-wider uppercase text-white">
-                    {post.postKind === 'long_video' ? 'LONG VIDEO' : 'VIDEO'}
+                  <span className="w-14 h-14 rounded-full bg-black/60 backdrop-blur-sm border border-white/30 flex items-center justify-center absolute inset-0 m-auto pointer-events-none shadow-xl group-hover:scale-105 transition-transform duration-200">
+                    <Play className="w-6 h-6 fill-white text-white ml-0.5" />
                   </span>
-                  <span className="w-12 h-12 rounded-full bg-black/65 border border-[#d89756]/70 flex items-center justify-center absolute inset-0 m-auto pointer-events-none shadow-lg group-hover:scale-105 transition-transform">
-                    <Play className="w-5 h-5 fill-[#f9eed4] text-[#f9eed4] ml-0.5" />
-                  </span>
-                  <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[11px] font-mono-tabular font-semibold text-white flex items-center gap-1">
-                    <Play className="w-3 h-3 fill-white" />
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/75 to-transparent" />
+                  <span className="absolute bottom-3 left-3 text-[11px] font-mono-tabular font-semibold text-white/95 flex items-center gap-1.5 drop-shadow">
                     <span>{post.durationLabel}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{post.viewsLabel} views</span>
                   </span>
                 </>
               )}
-              <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[11px] font-mono-tabular font-semibold text-white flex items-center gap-1">
-                <span>{post.viewsLabel}</span>
-                <Eye className="w-3 h-3" />
-              </span>
+              {post.mediaType !== 'video' && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/55 to-transparent flex items-end justify-end px-3 pb-2.5">
+                  <span className="text-[11px] font-mono-tabular font-medium text-white/90 flex items-center gap-1 drop-shadow">
+                    <Eye className="w-3 h-3" />
+                    <span>{post.viewsLabel}</span>
+                  </span>
+                </div>
+              )}
             </button>
           )}
         </div>
 
         {/* Action Row + Caption */}
-        <div className="px-3.5 py-2.5 space-y-1.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3.5">
+        <div className="px-4 py-3.5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => void handleToggleLikePost(post)}
                 aria-label={post.isLiked ? 'Unlike post' : 'Like post'}
-                className="min-h-[36px] flex items-center gap-1.5 momi-text hover:opacity-80 active:scale-95 transition"
+                className="min-h-[38px] px-3 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1] active:translate-y-[3px] active:shadow-[0_1px_0_#D6C3B1] flex items-center gap-1.5 text-xs font-semibold transition"
               >
                 <Heart
-                  className={`w-5 h-5 ${
-                    post.isLiked ? 'text-rose-500 fill-rose-500' : ''
+                  className={`w-4 h-4 ${
+                    post.isLiked ? 'text-[#BA1D2F] fill-[#BA1D2F]' : 'text-[#1E1B18]'
                   }`}
                 />
+                <span>{post.isLiked ? 'Liked' : 'Like'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleOpenComments(post)}
                 aria-label="Comment"
-                className="min-h-[36px] flex items-center gap-1.5 momi-text hover:opacity-80 transition"
+                className="min-h-[38px] px-3 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1] active:translate-y-[3px] active:shadow-[0_1px_0_#D6C3B1] flex items-center gap-1.5 text-xs font-semibold transition"
               >
-                <MessageCircle className="w-5 h-5" />
+                <MessageCircle className="w-4 h-4 text-[#1E1B18]" />
+                <span>Comment</span>
               </button>
               <button
                 type="button"
                 onClick={() => void handleSharePost(post)}
                 aria-label="Share"
-                className="min-h-[36px] flex items-center gap-1.5 momi-text hover:opacity-80 active:scale-95 transition"
+                className="min-h-[38px] px-3 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1] active:translate-y-[3px] active:shadow-[0_1px_0_#D6C3B1] flex items-center gap-1.5 text-xs font-semibold transition"
               >
-                <Share2 className="w-5 h-5" />
-                <span className="text-xs font-semibold">Share</span>
+                <Share2 className="w-4 h-4 text-[#1E1B18]" />
+                <span>Share</span>
               </button>
             </div>
 
@@ -1924,20 +2137,22 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               type="button"
               onClick={() => handleToggleSavePost(post.id)}
               aria-label={isSaved ? 'Remove bookmark' : 'Save post'}
-              className="min-h-[36px] flex items-center justify-center momi-text hover:opacity-80 transition"
+              className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1] active:translate-y-[3px] active:shadow-[0_1px_0_#D6C3B1] flex items-center justify-center transition shrink-0"
             >
-              <Bookmark className={`w-5 h-5 ${isSaved ? 'fill-[#d89756] text-[#d89756]' : ''}`} />
+              <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-[#D68907] text-[#D68907]' : 'text-[#1E1B18]'}`} />
             </button>
           </div>
 
-          <p className="text-xs font-bold momi-text font-mono-tabular">
-            {formatCompactCount(post.likesCount)} likes
-          </p>
-          {post.caption && (
-            <p className="text-xs momi-text leading-relaxed line-clamp-2 opacity-95">
-              {post.caption}
+          <div className="space-y-1 pt-0.5">
+            <p className="text-[11px] font-bold momi-text font-mono-tabular uppercase tracking-wide">
+              {formatCompactCount(post.likesCount)} likes
             </p>
-          )}
+            {post.caption && (
+              <p className="text-sm momi-text leading-relaxed line-clamp-2">
+                {post.caption}
+              </p>
+            )}
+          </div>
         </div>
       </article>
     );
@@ -1945,76 +2160,67 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
   return (
     <div className={`min-h-[100dvh] w-full momi-shell ${currentMusicTrack ? 'pb-40' : 'pb-24'}`}>
-      {/* Top Bar (Maroon Header) */}
-      <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b px-3 sm:px-4 py-2.5">
-        <div className="max-w-lg mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
+      {/* Clean 3-Zone Top Bar */}
+      <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b momi-border px-4 sm:px-6 h-16 flex items-center">
+        <div className="max-w-6xl mx-auto w-full flex items-center justify-between gap-4">
+          {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={handleBrandLogoTap}
-            className="flex items-center gap-2 text-left min-w-0"
+            className="flex items-center gap-2 text-left shrink-0 whitespace-nowrap"
           >
-            <MomiLogo size={32} />
-            <div className="min-w-0 leading-none">
-              <span className="font-display text-base sm:text-lg font-bold tracking-tight momi-gold block truncate">
-                MomiCore.
-              </span>
-              <span className="text-[9px] tracking-[0.22em] sm:tracking-[0.26em] uppercase momi-muted block mt-0.5">
-                BE FIRST.
-              </span>
-            </div>
+            <MomiLogo size={30} />
+            <span className="font-display text-xl font-bold tracking-tight momi-text whitespace-nowrap">
+              MomiCore<span className="text-[#BA1D2F]">.</span>
+            </span>
           </button>
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {/* Zone 2: Quiet Desktop Navigation Links */}
+          <nav
+            aria-label="Desktop navigation"
+            className="hidden md:flex items-center gap-7 text-sm font-medium momi-muted"
+          >
             <button
               type="button"
-              onClick={() => setSearchOpen(v => !v)}
-              aria-label="Search MomiCore"
-              className="mc-btn-raised w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="text-[#BA1D2F] font-semibold whitespace-nowrap shrink-0 transition"
             >
-              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 momi-gold" />
+              Home
             </button>
-
+            <button
+              type="button"
+              onClick={() => onOpenExplore()}
+              className="hover:momi-text whitespace-nowrap shrink-0 transition"
+            >
+              Explore
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenShorts()}
+              className="hover:momi-text whitespace-nowrap shrink-0 transition"
+            >
+              Shorts
+            </button>
             {onOpenMarket && (
               <button
                 type="button"
                 onClick={onOpenMarket}
-                aria-label="Marketplace"
-                className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+                className="hover:momi-text whitespace-nowrap shrink-0 transition"
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Market</span>
+                Market
               </button>
             )}
+          </nav>
 
+          {/* Zone 3: Minimal Utility Controls + Upload Video */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={onOpenMusic}
-              aria-label="Music"
-              className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+              onClick={() => setSearchOpen(v => !v)}
+              aria-label="Search"
+              className="mc-btn-raised w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
             >
-              <Music className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Music</span>
-            </button>
-
-            {isAdminVerified && onOpenAnime && (
-              <button
-                type="button"
-                onClick={onOpenAnime}
-                aria-label="Anime"
-                className="mc-btn-raised h-8 sm:h-9 w-8 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Anime</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onOpenJanuary13}
-              className="mc-btn-copper h-8 sm:h-9 px-2 sm:px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
-            >
-              <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-              <span>Jan 13</span>
+              <Search className="w-4 h-4 text-[#1E1B18]" />
             </button>
 
             <ThemeMenuButton
@@ -2024,43 +2230,62 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               compactOnXs
             />
 
+            <button
+              type="button"
+              onClick={() => {
+                if (!currentUser) {
+                  onOpenAuth();
+                  return;
+                }
+                resetCreateForm();
+                setIsCreateOpen(true);
+              }}
+              className="hidden sm:inline-flex h-9 px-3.5 rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-xs font-bold items-center gap-1.5 whitespace-nowrap shrink-0 transition"
+            >
+              <UploadCloud className="w-3.5 h-3.5" />
+              <span>Upload Video</span>
+            </button>
+
             {!currentUser && (
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="mc-btn-raised h-8 sm:h-9 px-2 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold whitespace-nowrap"
+                className="h-9 px-3.5 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_4px_0_#9E6200] active:translate-y-[3px] active:shadow-[0_1px_0_#9E6200] text-xs font-bold whitespace-nowrap shrink-0 transition"
               >
                 Sign In
               </button>
             )}
           </div>
         </div>
+      </header>
 
-        {/* Optional Quick Search Input */}
-        {searchOpen && (
+      {/* Expandable Search Bar */}
+      {searchOpen && (
+        <div className="sticky top-16 z-20 momi-header backdrop-blur-xl border-b momi-border px-4 sm:px-6 py-2.5">
           <form
             onSubmit={e => {
               e.preventDefault();
               onOpenExplore(searchQuery.trim());
             }}
-            className="max-w-lg mx-auto mt-2.5 flex items-center gap-2"
+            className="max-w-2xl mx-auto flex items-center gap-2"
           >
             <input
               type="search"
+              autoFocus
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search Studios, posts, Shorts..."
-              className="flex-1 min-h-[38px] rounded-xl momi-input px-3.5 text-xs"
+              placeholder="Search creators, videos, Shorts..."
+              className="flex-1 min-h-[42px] rounded-xl momi-input px-4 text-sm"
             />
             <button
               type="submit"
-              className="mc-btn-copper min-h-[38px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap"
+              className="mc-btn-copper min-h-[42px] px-4 rounded-xl text-xs font-bold whitespace-nowrap shrink-0"
             >
-              Explore
+              Search
             </button>
           </form>
-        )}
-      </header>
+        </div>
+      )}
 
       {/* Celebratory Checkmark on Post Success */}
       {showSuccessOverlay && (
@@ -2081,505 +2306,1183 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         </div>
       )}
 
-      <main className="max-w-lg mx-auto px-3 sm:px-4 pt-3 space-y-4">
-        {/* 1. Vibes Row (Facebook Stories style: Create Vibe, Your Vibe, then other Vibes) */}
-        <section
-          aria-label="Vibes"
-          className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar py-1"
-        >
-          {(() => {
-            const activeVibes = vibesList.filter(
-              v => Date.now() - v.createdAtMs < TWENTY_FOUR_HOURS_MS
-            );
-            const currentUid = currentUser?.id || '';
-            const currentUsername = (currentUser?.username || '').toLowerCase();
+      {/* Responsive Cinematic Home Canvas */}
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6">
+        <div className="flex items-start justify-center gap-8">
+          {/* Primary Cinematic Social Column */}
+          <div className="flex-1 min-w-0 max-w-2xl space-y-6">
+            {/* 0. Charming Formal Studio Welcome (for signed-in creators & their uploads) */}
+            {currentUser && (() => {
+              const hour = new Date().getHours();
+              const salutation =
+                hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+              const displayName = (currentUser.name || currentUser.username || 'Creator').trim();
+              const firstName = displayName.split(/\s+/)[0] || displayName;
+              const currentUid = currentUser.id || '';
+              const currentHandle = (currentUser.username || '').toLowerCase();
 
-            const ownVibeIdx = currentUser
-              ? activeVibes.findIndex(
-                  v =>
-                    (currentUid && v.userId === currentUid) ||
-                    (currentUsername && v.username.toLowerCase() === currentUsername)
-                )
-              : -1;
-            const ownVibe = ownVibeIdx >= 0 ? activeVibes[ownVibeIdx] : null;
+              const ownPosts = landscapePosts.filter(
+                p =>
+                  (currentUid && p.userId === currentUid) ||
+                  (currentHandle && p.username.toLowerCase() === currentHandle)
+              );
+              const hasUploads = ownPosts.length > 0;
+              const backdropSrc = currentUser.bannerUrl
+                ? sanitizeMediaSrc(currentUser.bannerUrl, '')
+                : hasUploads && ownPosts[0].mediaType === 'image'
+                ? sanitizeMediaSrc(ownPosts[0].mediaUrl, '')
+                : hasUploads && ownPosts[0].thumbnailUrl
+                ? sanitizeMediaSrc(ownPosts[0].thumbnailUrl, '')
+                : '';
 
-            const openCreateVibeModal = () => {
-              if (!currentUser) {
-                onOpenAuth();
-                return;
-              }
-              resetCreateForm();
-              setIsCreateOpen(false);
-              setIsVibeUploadOpen(true);
-            };
+              const openMyStudio = () =>
+                onOpenStudio({
+                  id: currentUser.id,
+                  userId: currentUser.id,
+                  username: currentUser.username,
+                  name: displayName,
+                  avatar: currentUser.avatar,
+                  coverUrl: currentUser.bannerUrl,
+                  bio: currentUser.bio,
+                  isVerified: currentUser.isVerified,
+                });
 
-            const openVibeFullscreen = (vibe: VibeItem) => {
-              const idx = vibesList.findIndex(v => v.id === vibe.id);
-              if (idx < 0) return;
-              setVibeCommentsOpen(false);
-              setActiveVibeIndex(idx);
-              void fetchTargetComments(`vibe:${vibe.id}`, []).then(comments => {
-                setVibeCommentsMap(prev => ({ ...prev, [vibe.id]: comments }));
-              });
-            };
-
-            const otherVibes = activeVibes.filter(v => !ownVibe || v.id !== ownVibe.id);
-
-            return (
-              <>
-                {/* Card 1: Create Vibe */}
-                <button
-                  type="button"
-                  onClick={openCreateVibeModal}
-                  className="relative w-[98px] h-[152px] shrink-0 rounded-2xl overflow-hidden border border-[#d89756]/45 bg-[#1c0910] flex flex-col text-center group shadow-md active:scale-[0.98] transition"
+              return (
+                <section
+                  aria-label="Welcome to your studio"
+                  className="momi-card relative rounded-3xl overflow-hidden border border-[#E9DDD2]"
                 >
-                  <div className="relative h-[104px] w-full overflow-hidden bg-gradient-to-br from-[#4b091a] to-[#072e23]">
-                    {currentUser?.avatar && !currentUser.avatar.includes('momiroot_custom_logo') ? (
+                  {backdropSrc && (
+                    <div className="relative h-24 w-full overflow-hidden border-b border-[#E9DDD2]">
                       <img
-                        src={sanitizeMediaSrc(currentUser.avatar, '')}
-                        alt={currentUser.name || 'Create Vibe'}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        src={backdropSrc}
+                        alt=""
+                        aria-hidden="true"
+                        className="w-full h-full object-cover"
                       />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        <StudioAvatar
-                          src={currentUser?.avatar}
-                          name={currentUser?.name || currentUser?.username || 'MC'}
-                          className="w-12 h-12 rounded-full border border-[#d89756]/60"
-                          textClassName="text-sm"
-                        />
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/55 to-transparent" />
-                  </div>
-
-                  <span className="absolute top-[88px] left-1/2 -translate-x-1/2 w-8 h-8 rounded-full mc-btn-copper border-2 border-[#1c0910] flex items-center justify-center shadow-lg">
-                    <Plus className="w-4 h-4 stroke-[2.8]" />
-                  </span>
-
-                  <div className="flex-1 w-full bg-[linear-gradient(180deg,rgba(28,9,16,0.96)_0%,rgba(6,32,24,0.96)_100%)] pt-4 px-1.5 flex items-center justify-center">
-                    <span className="text-[11px] font-bold momi-text leading-tight">
-                      Create Vibe
-                    </span>
-                  </div>
-                </button>
-
-                {/* Card 2: Your Vibe */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (ownVibe) {
-                      openVibeFullscreen(ownVibe);
-                    } else {
-                      openCreateVibeModal();
-                    }
-                  }}
-                  className="relative w-[98px] h-[152px] shrink-0 rounded-2xl overflow-hidden border border-[#eab97c]/65 bg-black text-left group shadow-md active:scale-[0.98] transition"
-                >
-                  {ownVibe ? (
-                    ownVibe.mediaType === 'video' ? (
-                      <video
-                        src={sanitizeMediaSrc(ownVibe.mediaUrl, '')}
-                        muted
-                        playsInline
-                        preload="metadata"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    ) : (
-                      <img
-                        src={sanitizeMediaSrc(ownVibe.mediaUrl, '/media/posters/poster_cinema_horizon.jpg')}
-                        alt="Your Vibe"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    )
-                  ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-[#3a0a18] via-[#170910] to-[#063124] flex items-center justify-center">
-                      <StudioAvatar
-                        src={currentUser?.avatar}
-                        name={currentUser?.name || currentUser?.username || 'You'}
-                        className="w-12 h-12 rounded-full border-2 border-[#d89756]/55"
-                        textClassName="text-sm"
-                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/15 to-transparent" />
+                      <span className="absolute bottom-2.5 left-5 font-label text-[10px] font-semibold uppercase tracking-[0.16em] text-white/95 drop-shadow">
+                        Creator Studio
+                      </span>
                     </div>
                   )}
 
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/25" />
-
-                  <div className="absolute top-2 left-2 w-8 h-8 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63] shadow">
-                    <StudioAvatar
-                      src={ownVibe?.avatar || currentUser?.avatar}
-                      name={ownVibe?.studioName || currentUser?.name || 'You'}
-                      className="w-full h-full rounded-full border border-[#160c11]"
-                      textClassName="text-[10px]"
-                    />
-                  </div>
-
-                  <div className="absolute bottom-2 left-2 right-2">
-                    <p className="text-[11px] font-bold text-white leading-tight truncate drop-shadow">
-                      Your Vibe
-                    </p>
-                    {!ownVibe && (
-                      <p className="text-[9px] text-[#f4cf8e] font-medium truncate">
-                        Tap to share
+                  <div className="p-5 sm:p-6 space-y-4">
+                    {/* Formal Salutation */}
+                    <div className="space-y-1">
+                      <p className="font-label text-[11px] font-semibold uppercase tracking-[0.14em] text-[#BA1D2F]">
+                        Welcome back to your studio
                       </p>
+                      <h1 className="font-display text-2xl sm:text-[28px] font-bold momi-text leading-tight text-balance">
+                        {salutation}, {firstName}.
+                      </h1>
+                    </div>
+
+                    {/* Studio Identity + Quiet Real Stats + 3D Actions */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t momi-border">
+                      <button
+                        type="button"
+                        onClick={openMyStudio}
+                        className="flex items-center gap-3 min-w-0 text-left group"
+                      >
+                        <StudioAvatar
+                          src={currentUser.avatar}
+                          name={displayName}
+                          className="w-12 h-12 rounded-full border-2 border-[#E9DDD2] shrink-0 group-hover:scale-105 transition-transform"
+                          textClassName="text-sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-display text-base font-bold momi-text truncate group-hover:underline">
+                              {displayName}
+                            </span>
+                            <VerifiedBadge isVerified={currentUser.isVerified} mode="icon" />
+                          </div>
+                          <p className="text-[11px] momi-muted truncate font-mono-tabular">
+                            <span>@{currentUser.username}</span>
+                            {currentUser.followersCount > 0 && (
+                              <>
+                                <span aria-hidden="true"> · </span>
+                                <span>{formatCompactCount(currentUser.followersCount)} followers</span>
+                              </>
+                            )}
+                            {hasUploads && (
+                              <>
+                                <span aria-hidden="true"> · </span>
+                                <span>
+                                  {ownPosts.length} {ownPosts.length === 1 ? 'upload' : 'uploads'}
+                                </span>
+                              </>
+                            )}
+                          </p>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={openMyStudio}
+                          className="min-h-[42px] px-4 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1] active:translate-y-[3px] active:shadow-[0_1px_0_#D6C3B1] text-xs font-bold whitespace-nowrap transition"
+                        >
+                          Open Studio
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetCreateForm();
+                            setIsCreateOpen(true);
+                          }}
+                          className="min-h-[42px] px-4 rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
+                        >
+                          <UploadCloud className="w-4 h-4" />
+                          <span>Upload Video</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Recent Uploads Preview Strip (only when creator has uploads) */}
+                    {hasUploads && (
+                      <div className="space-y-2.5 pt-3 border-t momi-border">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-label font-semibold uppercase tracking-[0.1em] momi-muted">
+                            Your Recent Uploads
+                          </span>
+                          <button
+                            type="button"
+                            onClick={openMyStudio}
+                            className="font-semibold text-[#BA1D2F] hover:underline"
+                          >
+                            View Studio
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2.5">
+                          {ownPosts.slice(0, 3).map(post => {
+                            const thumb =
+                              post.mediaType === 'image'
+                                ? post.mediaUrl
+                                : post.thumbnailUrl && !post.thumbnailUrl.includes('poster_cinema_horizon.jpg')
+                                ? post.thumbnailUrl
+                                : '';
+                            return (
+                              <button
+                                key={post.id}
+                                type="button"
+                                onClick={() => {
+                                  if (post.mediaType === 'video') setPlayingPostId(post.id);
+                                  const el = document.getElementById('home-feed');
+                                  el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                }}
+                                className="relative aspect-[16/10] rounded-2xl overflow-hidden bg-black border border-[#E9DDD2] group text-left"
+                              >
+                                {post.mediaType === 'video' && !thumb ? (
+                                  <video
+                                    src={sanitizeMediaSrc(post.mediaUrl, '')}
+                                    muted
+                                    playsInline
+                                    preload="metadata"
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  />
+                                ) : (
+                                  <img
+                                    src={sanitizeMediaSrc(thumb, '/media/posters/poster_cinema_horizon.jpg')}
+                                    alt={post.caption || post.studioName}
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  />
+                                )}
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                                <span className="absolute bottom-1.5 left-2 right-2 text-[10px] font-medium text-white/95 truncate drop-shadow flex items-center gap-1">
+                                  {post.mediaType === 'video' && (
+                                    <Play className="w-2.5 h-2.5 fill-white shrink-0" />
+                                  )}
+                                  <span className="truncate">{post.caption || post.viewsLabel}</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     )}
                   </div>
-                </button>
+                </section>
+              );
+            })()}
 
-                {/* Cards 3+: Other Creators' Active 24h Vibes */}
-                {otherVibes.map(vibe => (
-                  <button
-                    key={vibe.id}
-                    type="button"
-                    onClick={() => openVibeFullscreen(vibe)}
-                    className="relative w-[98px] h-[152px] shrink-0 rounded-2xl overflow-hidden border border-[#d89756]/40 bg-black text-left group shadow-md active:scale-[0.98] transition"
+            {/* Mobile-first Creator Profile & Credits Wallet Cards (Desktop displays these in right sidebar) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 lg:hidden">
+              {(() => {
+                const currentUid = currentUser?.id || '';
+                const currentHandle = (currentUser?.username || '').toLowerCase();
+                const ownUploadsCount = currentUser
+                  ? landscapePosts.filter(
+                      p =>
+                        (currentUid && p.userId === currentUid) ||
+                        (currentHandle && p.username.toLowerCase() === currentHandle)
+                    ).length
+                  : 0;
+                const openMyStudio = () => {
+                  if (!currentUser) {
+                    onOpenAuth();
+                    return;
+                  }
+                  onOpenStudio({
+                    id: currentUser.id,
+                    userId: currentUser.id,
+                    username: currentUser.username,
+                    name: currentUser.name || currentUser.username,
+                    avatar: currentUser.avatar,
+                    coverUrl: currentUser.bannerUrl,
+                    bio: currentUser.bio,
+                    isVerified: currentUser.isVerified,
+                  });
+                };
+
+                return (
+                  <>
+                    {/* Creator Profile Card */}
+                    <section className="momi-card rounded-3xl border border-[#E9DDD2] p-5 space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-label text-[10px] font-semibold uppercase tracking-[0.14em] momi-muted">
+                          Creator Profile
+                        </span>
+                        {currentUser?.isVerified && (
+                          <VerifiedBadge isVerified={currentUser.isVerified} mode="icon" />
+                        )}
+                      </div>
+
+                      {currentUser ? (
+                        <>
+                          <div className="flex items-center gap-3 min-w-0">
+                            <StudioAvatar
+                              src={currentUser.avatar}
+                              name={currentUser.name || currentUser.username}
+                              className="w-12 h-12 rounded-full border-2 border-[#E9DDD2] shrink-0"
+                              textClassName="text-sm"
+                            />
+                            <div className="min-w-0">
+                              <h2 className="font-display text-base font-bold momi-text truncate">
+                                {currentUser.name || currentUser.username}
+                              </h2>
+                              <p className="font-mono-tabular text-[11px] momi-muted truncate">
+                                @{currentUser.username}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 py-2.5 border-y momi-border text-center">
+                            <div>
+                              <p className="font-mono-tabular text-sm font-bold momi-text">
+                                {formatCompactCount(currentUser.followersCount || 0)}
+                              </p>
+                              <p className="font-label text-[9px] uppercase tracking-wider momi-muted">
+                                Followers
+                              </p>
+                            </div>
+                            <div>
+                              <p className="font-mono-tabular text-sm font-bold momi-text">
+                                {formatCompactCount(currentUser.followingCount || 0)}
+                              </p>
+                              <p className="font-label text-[9px] uppercase tracking-wider momi-muted">
+                                Following
+                              </p>
+                            </div>
+                            <div>
+                              <p className="font-mono-tabular text-sm font-bold momi-text">
+                                {formatCompactCount(ownUploadsCount)}
+                              </p>
+                              <p className="font-label text-[9px] uppercase tracking-wider momi-muted">
+                                Videos
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={openMyStudio}
+                            className="w-full min-h-[40px] rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1] active:translate-y-[3px] active:shadow-[0_1px_0_#D6C3B1] text-xs font-bold transition"
+                          >
+                            View Studio
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <div className="space-y-1">
+                            <h2 className="font-display text-lg font-bold momi-text">
+                              Start Your Studio
+                            </h2>
+                            <p className="text-xs momi-muted leading-relaxed">
+                              Sign in to upload videos, track followers, and customize your channel.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={onOpenAuth}
+                            className="w-full min-h-[42px] rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                          >
+                            <UploadCloud className="w-4 h-4" />
+                            <span>Sign In &amp; Upload Video</span>
+                          </button>
+                        </>
+                      )}
+                    </section>
+
+                    {/* Credits / Wallet Card */}
+                    <section className="momi-card rounded-3xl border border-[#E9DDD2] p-5 flex flex-col justify-between gap-4">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-label text-[10px] font-semibold uppercase tracking-[0.14em] momi-muted">
+                            Credits Wallet
+                          </span>
+                          <span className="w-8 h-8 rounded-xl bg-[#F8B42E]/20 border border-[#D68907]/30 flex items-center justify-center">
+                            <Wallet className="w-4 h-4 text-[#9E6200]" />
+                          </span>
+                        </div>
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-display text-3xl font-bold momi-text font-mono-tabular">
+                            {currentUser ? formatCompactCount(currentUser.coins || 0) : '—'}
+                          </span>
+                          <span className="font-label text-[11px] font-semibold uppercase tracking-wider text-[#9E6200]">
+                            Credits
+                          </span>
+                        </div>
+                        <p className="text-xs momi-muted">
+                          {currentUser
+                            ? 'Available balance for Marketplace items and creator perks.'
+                            : 'Sign in to view your creator credits and wallet balance.'}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!currentUser) {
+                            onOpenAuth();
+                            return;
+                          }
+                          if (onOpenMarket) {
+                            onOpenMarket();
+                            return;
+                          }
+                          openMyStudio();
+                        }}
+                        className="w-full min-h-[42px] rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_4px_0_#9E6200] active:translate-y-[3px] active:shadow-[0_1px_0_#9E6200] text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Coins className="w-4 h-4" />
+                        <span>{currentUser ? (onOpenMarket ? 'Open Wallet & Market' : 'Manage Credits') : 'Sign In for Wallet'}</span>
+                      </button>
+                    </section>
+                  </>
+                );
+              })()}
+            </div>
+
+            {/* 1. 24h Vibes (Stories Strip) */}
+            <section
+              aria-label="Vibes"
+              className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1"
+            >
+              {(() => {
+                const activeVibes = vibesList.filter(
+                  v => Date.now() - v.createdAtMs < TWENTY_FOUR_HOURS_MS
+                );
+                const currentUid = currentUser?.id || '';
+                const currentUsername = (currentUser?.username || '').toLowerCase();
+
+                const ownVibeIdx = currentUser
+                  ? activeVibes.findIndex(
+                      v =>
+                        (currentUid && v.userId === currentUid) ||
+                        (currentUsername && v.username.toLowerCase() === currentUsername)
+                    )
+                  : -1;
+                const ownVibe = ownVibeIdx >= 0 ? activeVibes[ownVibeIdx] : null;
+
+                const openCreateVibeModal = () => {
+                  if (!currentUser) {
+                    onOpenAuth();
+                    return;
+                  }
+                  resetCreateForm();
+                  setIsCreateOpen(false);
+                  setIsVibeUploadOpen(true);
+                };
+
+                const openVibeFullscreen = (vibe: VibeItem) => {
+                  const idx = vibesList.findIndex(v => v.id === vibe.id);
+                  if (idx < 0) return;
+                  setVibeCommentsOpen(false);
+                  setActiveVibeIndex(idx);
+                  void fetchTargetComments(`vibe:${vibe.id}`, []).then(comments => {
+                    setVibeCommentsMap(prev => ({ ...prev, [vibe.id]: comments }));
+                  });
+                };
+
+                const otherVibes = activeVibes.filter(v => !ownVibe || v.id !== ownVibe.id);
+
+                return (
+                  <>
+                    {/* Create Vibe */}
+                    <button
+                      type="button"
+                      onClick={openCreateVibeModal}
+                      className="relative w-[92px] h-[140px] shrink-0 rounded-2xl overflow-hidden momi-card border border-[#E9DDD2] flex flex-col text-center group active:scale-[0.98] transition"
+                    >
+                      <div className="relative h-[94px] w-full overflow-hidden bg-[#F1E5D8]">
+                        {currentUser?.avatar && !currentUser.avatar.includes('momiroot_custom_logo') ? (
+                          <img
+                            src={sanitizeMediaSrc(currentUser.avatar, '')}
+                            alt={currentUser.name || 'Add Vibe'}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            <StudioAvatar
+                              src={currentUser?.avatar}
+                              name={currentUser?.name || currentUser?.username || 'MC'}
+                              className="w-11 h-11 rounded-full border border-[#D6C3B1]"
+                              textClassName="text-sm"
+                            />
+                          </div>
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/25 to-transparent" />
+                      </div>
+                      <span className="absolute top-[79px] left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white border-2 border-white flex items-center justify-center shadow-sm">
+                        <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
+                      </span>
+                      <div className="flex-1 w-full pt-3 px-1 flex items-center justify-center">
+                        <span className="text-[11px] font-semibold momi-text leading-tight">
+                          Add Vibe
+                        </span>
+                      </div>
+                    </button>
+
+                    {/* Your Vibe (only shown when user has an active vibe) */}
+                    {ownVibe && (
+                      <button
+                        type="button"
+                        onClick={() => openVibeFullscreen(ownVibe)}
+                        className="relative w-[92px] h-[140px] shrink-0 rounded-2xl overflow-hidden border border-[#eab97c]/65 bg-black text-left group active:scale-[0.98] transition"
+                      >
+                        {ownVibe.mediaType === 'video' ? (
+                          <video
+                            src={sanitizeMediaSrc(ownVibe.mediaUrl, '')}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <img
+                            src={sanitizeMediaSrc(ownVibe.mediaUrl, '/media/posters/poster_cinema_horizon.jpg')}
+                            alt="Your Vibe"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/20" />
+                        <div className="absolute top-2 left-2 w-8 h-8 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63]">
+                          <StudioAvatar
+                            src={ownVibe.avatar || currentUser?.avatar}
+                            name={ownVibe.studioName || currentUser?.name || 'You'}
+                            className="w-full h-full rounded-full border border-[#160c11]"
+                            textClassName="text-[10px]"
+                          />
+                        </div>
+                        <p className="absolute bottom-2 left-2 right-2 text-[11px] font-bold text-white truncate drop-shadow">
+                          Your Vibe
+                        </p>
+                      </button>
+                    )}
+
+                    {/* Other Creators' Active 24h Vibes */}
+                    {otherVibes.map(vibe => (
+                      <button
+                        key={vibe.id}
+                        type="button"
+                        onClick={() => openVibeFullscreen(vibe)}
+                        className="relative w-[92px] h-[140px] shrink-0 rounded-2xl overflow-hidden border border-[#d89756]/35 bg-black text-left group active:scale-[0.98] transition"
+                      >
+                        {vibe.mediaType === 'video' ? (
+                          <video
+                            src={sanitizeMediaSrc(vibe.mediaUrl, '')}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <img
+                            src={sanitizeMediaSrc(vibe.mediaUrl, '/media/posters/poster_cinema_horizon.jpg')}
+                            alt={vibe.studioName}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/20" />
+                        <div className="absolute top-2 left-2 w-8 h-8 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63]">
+                          <StudioAvatar
+                            src={vibe.avatar}
+                            name={vibe.studioName}
+                            className="w-full h-full rounded-full border border-[#160c11]"
+                            textClassName="text-[10px]"
+                          />
+                        </div>
+                        <p className="absolute bottom-2 left-2 right-2 text-[11px] font-bold text-white leading-tight line-clamp-2 drop-shadow">
+                          {vibe.studioName}
+                        </p>
+                      </button>
+                    ))}
+                  </>
+                );
+              })()}
+            </section>
+
+            {/* 2. One Cinematic Spotlight Hero */}
+            {(() => {
+              const featuredPost = landscapePosts[0] || null;
+              if (featuredPost) {
+                const heroImg =
+                  featuredPost.mediaType === 'image'
+                    ? featuredPost.mediaUrl
+                    : featuredPost.thumbnailUrl && !featuredPost.thumbnailUrl.includes('poster_cinema_horizon.jpg')
+                    ? featuredPost.thumbnailUrl
+                    : '/media/posters/poster_cinema_horizon.jpg';
+
+                return (
+                  <section
+                    aria-label="Featured"
+                    className="relative aspect-[16/9] w-full rounded-3xl overflow-hidden bg-black group shadow-[0_14px_34px_-12px_rgba(30,27,24,0.28)] border border-[#E9DDD2]"
                   >
-                    {vibe.mediaType === 'video' ? (
+                    {featuredPost.mediaType === 'video' &&
+                    (!featuredPost.thumbnailUrl ||
+                      featuredPost.thumbnailUrl.includes('poster_cinema_horizon.jpg')) ? (
                       <video
-                        src={sanitizeMediaSrc(vibe.mediaUrl, '')}
+                        src={sanitizeMediaSrc(featuredPost.mediaUrl, '')}
                         muted
                         playsInline
                         preload="metadata"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
                       />
                     ) : (
                       <img
-                        src={sanitizeMediaSrc(vibe.mediaUrl, '/media/posters/poster_cinema_horizon.jpg')}
-                        alt={vibe.studioName}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        src={sanitizeMediaSrc(heroImg, '/media/posters/poster_cinema_horizon.jpg')}
+                        alt={featuredPost.caption || featuredPost.studioName}
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
                       />
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/25" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/15" />
 
-                    <div className="absolute top-2 left-2 w-8 h-8 rounded-full p-0.5 bg-gradient-to-tr from-[#9e5d24] via-[#eab97c] to-[#0d8b63] shadow">
-                      <StudioAvatar
-                        src={vibe.avatar}
-                        name={vibe.studioName}
-                        className="w-full h-full rounded-full border border-[#160c11]"
-                        textClassName="text-[10px]"
-                      />
+                    <div className="absolute inset-x-0 bottom-0 p-5 sm:p-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                      <div className="space-y-1.5 min-w-0 max-w-md">
+                        <p className="font-label text-[11px] font-medium text-[#F8B42E] flex items-center gap-1.5 truncate uppercase tracking-wider">
+                          <span>Featured</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{featuredPost.studioName}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{featuredPost.viewsLabel} views</span>
+                        </p>
+                        <h1 className="font-display text-xl sm:text-2xl font-bold text-white leading-snug line-clamp-2 text-balance">
+                          {featuredPost.caption || `${featuredPost.studioName} Spotlight`}
+                        </h1>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (featuredPost.mediaType === 'video') {
+                            setPlayingPostId(featuredPost.id);
+                          }
+                          const el = document.getElementById('home-feed');
+                          el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className="min-h-[44px] px-5 rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-xs font-bold flex items-center justify-center gap-2 shrink-0 whitespace-nowrap transition"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>{featuredPost.mediaType === 'video' ? 'Watch Now' : 'View Post'}</span>
+                      </button>
                     </div>
+                  </section>
+                );
+              }
 
-                    <div className="absolute bottom-2 left-2 right-2">
-                      <p className="text-[11px] font-bold text-white leading-tight line-clamp-2 drop-shadow">
-                        {vibe.studioName}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </>
-            );
-          })()}
-        </section>
-
-        {/* 2. First Landscape Post (16:9 Only) */}
-        {loadingFeed && landscapePosts.length === 0 ? (
-          <div className="py-12 flex items-center justify-center gap-2 text-xs momi-muted">
-            <Loader2 className="w-5 h-5 animate-spin momi-gold" />
-            <span>Loading MomiCore Feed...</span>
-          </div>
-        ) : landscapePosts.length === 0 ? (
-          <div className="momi-card rounded-2xl p-6 text-center space-y-2">
-            <p className="text-sm font-semibold momi-text">No posts yet</p>
-            <p className="text-xs momi-muted">Real videos and posts uploaded by creators will appear here.</p>
-          </div>
-        ) : (
-          landscapePosts.slice(0, 2).map(post => renderLandscapeCard(post))
-        )}
-
-        {/* 3. Suggested Studios Carousel (Hidden when empty) */}
-        {suggestedStudios.length > 0 && (
-        <section aria-label="Suggested Studios" className="space-y-2.5 pt-1">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-sm sm:text-base font-bold momi-text">
-              Suggested Studios
-            </h2>
-            <button
-              type="button"
-              onClick={() => onOpenExplore()}
-              className="text-xs font-semibold momi-gold flex items-center gap-0.5 hover:underline"
-            >
-              <span>See All</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1">
-            {suggestedStudios.map(studio => {
-              const isFollowing = Boolean(followedStudios[studio.id]);
+              // Calm cinematic showcase when no posts have been uploaded yet
               return (
-                <div
-                  key={studio.id}
-                  className="momi-card w-[132px] shrink-0 rounded-2xl p-3 flex flex-col items-center text-center justify-between gap-2.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenStudio({
-                        id: studio.id,
-                        userId: studio.userId,
-                        username: studio.username,
-                        name: studio.name,
-                        avatar: studio.avatar,
-                        coverUrl: studio.coverUrl,
-                        bio: studio.bio,
-                        isVerified: studio.isVerified,
-                      })
-                    }
-                    className="flex flex-col items-center gap-1.5 min-w-0 w-full"
-                  >
-                    <StudioAvatar
-                      src={studio.avatar}
-                      name={studio.name}
-                      className="w-12 h-12 rounded-full border border-[#d89756]/75"
-                      textClassName="text-sm"
-                    />
-                    <div className="flex items-center justify-center gap-1 max-w-full">
-                      <span className="text-xs font-bold momi-text truncate">
-                        {studio.name}
-                      </span>
-                      <VerifiedBadge isVerified={studio.isVerified} mode="icon" />
-                    </div>
-                    <p className="text-[10px] momi-muted truncate w-full">
-                      {studio.category} · {studio.audienceLabel}
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleFollowStudio(studio.id, studio.name, studio.userId)}
-                    className={`w-full min-h-[32px] py-1 rounded-full text-[11px] font-bold whitespace-nowrap ${
-                      isFollowing ? 'mc-btn-raised momi-gold' : 'mc-btn-copper'
-                    }`}
-                  >
-                    {isFollowing ? 'Following' : 'Follow'}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-        )}
-
-        {/* 4. Shorts Shelf 2x2 Separate */}
-        <section aria-label="Shorts Shelf" className="space-y-2.5 pt-1">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-sm sm:text-base font-bold momi-text flex items-center gap-1.5">
-              <Film className="w-4 h-4 momi-gold" />
-              <span>Shorts</span>
-            </h2>
-            <button
-              type="button"
-              onClick={() => onOpenShorts()}
-              className="text-xs font-semibold momi-gold hover:underline"
-            >
-              See All
-            </button>
-          </div>
-
-          {shortsShelf.length === 0 ? (
-            <div className="momi-card rounded-2xl p-6 text-center text-xs momi-muted">
-              No Shorts uploaded yet.
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2.5">
-              {shortsShelf.map(item => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onOpenShorts(item.id)}
-                  className="relative aspect-[4/3] rounded-2xl overflow-hidden border border-[#d89756]/35 bg-black text-left group"
+                <section
+                  aria-label="Welcome to MomiCore"
+                  className="relative aspect-[16/9] sm:aspect-[21/10] w-full rounded-3xl overflow-hidden bg-black shadow-[0_14px_34px_-12px_rgba(30,27,24,0.28)] border border-[#E9DDD2]"
                 >
                   <img
-                    src={sanitizeMediaSrc(item.thumbUrl, '/media/posters/poster_academy_studio.jpg')}
-                    alt={item.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    src="/media/posters/poster_cinema_horizon.jpg"
+                    alt="MomiCore cinematic showcase"
+                    className="w-full h-full object-cover"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
-                  <span className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/65 border border-white/20 flex items-center justify-center text-white">
-                    <Play className="w-3 h-3 fill-white ml-0.5" />
-                  </span>
-                  <div className="absolute bottom-2 left-2.5 right-2.5">
-                    <p className="text-[11px] font-bold text-white flex items-center gap-1 font-mono-tabular">
-                      <Play className="w-2.5 h-2.5 fill-white" />
-                      <span>{item.viewsLabel}</span>
-                    </p>
-                    <p className="text-xs font-semibold text-white/95 truncate">{item.title}</p>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/45 to-black/15" />
+                  <div className="absolute inset-x-0 bottom-0 p-5 sm:p-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                    <div className="space-y-1.5 max-w-md">
+                      <p className="font-label text-[11px] font-medium text-[#F8B42E] uppercase tracking-wider">
+                        Cinema &amp; Social Moments
+                      </p>
+                      <h1 className="font-display text-2xl sm:text-3xl font-bold text-white leading-tight text-balance">
+                        Watch, share, and create together.
+                      </h1>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenShorts()}
+                        className="min-h-[44px] px-5 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_4px_0_#9E6200] active:translate-y-[3px] active:shadow-[0_1px_0_#9E6200] text-xs font-bold flex items-center gap-2 whitespace-nowrap transition"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>Watch Shorts</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!currentUser) {
+                            onOpenAuth();
+                            return;
+                          }
+                          resetCreateForm();
+                          setIsCreateOpen(true);
+                        }}
+                        className="min-h-[44px] px-4 rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
+                      >
+                        <UploadCloud className="w-4 h-4" />
+                        <span>Upload Video</span>
+                      </button>
+                    </div>
                   </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
+                </section>
+              );
+            })()}
 
-        {/* 5. Music Section (Audius Trending Songs — same card style as Shorts) */}
-        <section aria-label="Music" className="space-y-2.5 pt-1">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-sm sm:text-base font-bold momi-text flex items-center gap-1.5">
-              <Music className="w-4 h-4 momi-gold" />
-              <span>Music</span>
-            </h2>
-            <button
-              type="button"
-              onClick={onOpenMusic}
-              className="text-xs font-semibold momi-gold hover:underline"
+            {/* 3. Simple Feed Filter Bar */}
+            <div
+              id="home-feed"
+              className="flex items-center justify-between gap-3 border-b momi-border pb-3 scroll-mt-20"
             >
-              See All
-            </button>
-          </div>
-
-          {loadingMusicShelf ? (
-            <div className="py-8 flex items-center justify-center gap-2 text-xs momi-muted momi-card rounded-2xl">
-              <Loader2 className="w-4 h-4 animate-spin momi-gold" />
-              <span>Loading trending music...</span>
-            </div>
-          ) : musicShelf.length === 0 ? (
-            <div className="py-6 text-center text-xs momi-muted momi-card rounded-2xl">
-              No trending songs available right now.
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2.5">
-              {musicShelf.map(track => {
-                const isCurrent = currentMusicTrack?.id === track.id;
-                const isTrackPlaying = isCurrent && isMusicPlaying;
-                const imgBroken = !track.coverUrl || Boolean(failedMusicCovers[track.id]);
-
-                return (
-                  <div
-                    key={track.id}
-                    className={`relative aspect-[4/3] rounded-2xl overflow-hidden border bg-black text-left group ${
-                      isCurrent ? 'border-[#eab97c] ring-1 ring-[#eab97c]/70' : 'border-[#d89756]/35'
-                    }`}
-                  >
-                    {imgBroken ? (
-                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#4b091a] via-[#1f0911] to-[#062e22]">
-                        <Music className="w-8 h-8 momi-gold opacity-80" />
-                      </div>
-                    ) : (
-                      <img
-                        src={track.coverUrl}
-                        alt={track.title}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        onError={() =>
-                          setFailedMusicCovers(prev => ({ ...prev, [track.id]: true }))
-                        }
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/20 to-transparent" />
-
+              <div className="flex items-center gap-1.5 p-1 rounded-2xl momi-surface border momi-border">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'videos', label: 'Videos' },
+                    { id: 'photos', label: 'Photos' },
+                  ] as const
+                ).map(tab => {
+                  const active = feedFilter === tab.id;
+                  return (
                     <button
+                      key={tab.id}
                       type="button"
-                      onClick={() => onPlayMusicTrack?.(track, musicShelf)}
-                      aria-label={isTrackPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
-                      className={`absolute top-2 left-2 w-8 h-8 rounded-full flex items-center justify-center shadow-lg transition ${
-                        isCurrent
-                          ? 'mc-btn-copper'
-                          : 'bg-black/70 border border-white/25 text-white hover:bg-black/90'
+                      onClick={() => setFeedFilter(tab.id)}
+                      className={`min-h-[36px] px-4 rounded-xl text-xs font-semibold transition whitespace-nowrap ${
+                        active
+                          ? 'bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_3px_0_#53060F] active:translate-y-[2px]'
+                          : 'momi-muted hover:momi-text'
                       }`}
                     >
-                      {isTrackPlaying ? (
-                        <Pause className="w-3.5 h-3.5 fill-current" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                      )}
+                      {tab.label}
                     </button>
+                  );
+                })}
+              </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onPlayMusicTrack?.(track, musicShelf)}
-                      className="absolute bottom-2 left-2.5 right-2.5 text-left"
-                    >
-                      <p className="text-xs font-bold text-white truncate drop-shadow">
-                        {track.title}
-                      </p>
-                      <p className="text-[11px] font-medium text-white/85 truncate">
-                        {track.artistName}
-                      </p>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* 6. Anime Section (Kitsu Trending Anime — ADMIN ONLY, hidden for everyone else) */}
-        {isAdminVerified && onOpenAnime && (
-          <section aria-label="Anime" className="space-y-2.5 pt-1">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-sm sm:text-base font-bold momi-text flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 momi-gold" />
-                <span>Anime</span>
-                <span className="text-[10px] font-semibold momi-muted">· Admin</span>
-              </h2>
               <button
                 type="button"
-                onClick={onOpenAnime}
-                className="text-xs font-semibold momi-gold hover:underline"
+                onClick={() => onOpenExplore()}
+                className="text-xs font-semibold text-[#BA1D2F] hover:underline flex items-center gap-0.5 whitespace-nowrap"
               >
-                See All
+                <span>Explore</span>
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {loadingAnimeShelf ? (
-              <div className="py-8 flex items-center justify-center gap-2 text-xs momi-muted momi-card rounded-2xl">
-                <Loader2 className="w-4 h-4 animate-spin momi-gold" />
-                <span>Loading trending anime...</span>
-              </div>
-            ) : animeShelf.length === 0 ? (
-              <div className="py-6 text-center text-xs momi-muted momi-card rounded-2xl">
-                No trending anime available right now.
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2.5">
-                {animeShelf.map(item => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={onOpenAnime}
-                    className="relative aspect-[4/3] rounded-2xl overflow-hidden border border-[#d89756]/35 bg-black text-left group"
-                  >
-                    {item.posterUrl ? (
-                      <img
-                        src={item.posterUrl}
-                        alt={item.title}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#4b091a] via-[#1f0911] to-[#062e22]">
-                        <Sparkles className="w-8 h-8 momi-gold opacity-80" />
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/15 to-transparent" />
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/70 border border-white/20 text-[10px] font-bold text-[#f4cf8e] flex items-center gap-1 font-mono-tabular">
-                      <Star className="w-2.5 h-2.5 fill-[#f4cf8e] text-[#f4cf8e]" />
-                      <span>{item.rating}</span>
-                    </span>
-                    <div className="absolute bottom-2 left-2.5 right-2.5">
-                      <p className="text-[10px] font-semibold text-white/80 uppercase tracking-wide">
-                        {item.subtype}
+            {/* 4. Clean Social Feed + Cinematic Shorts Strip */}
+            {(() => {
+              const filteredPosts =
+                feedFilter === 'videos'
+                  ? landscapePosts.filter(p => p.mediaType === 'video')
+                  : feedFilter === 'photos'
+                  ? landscapePosts.filter(p => p.mediaType === 'image')
+                  : landscapePosts;
+
+              return (
+                <div className="space-y-6">
+                  {loadingFeed && landscapePosts.length === 0 ? (
+                    <div className="py-12 flex items-center justify-center gap-2 text-xs momi-muted">
+                      <Loader2 className="w-5 h-5 animate-spin momi-gold" />
+                      <span>Loading feed...</span>
+                    </div>
+                  ) : filteredPosts.length === 0 ? (
+                    <div className="momi-card rounded-3xl p-8 text-center space-y-3 border border-[#E9DDD2]">
+                      <p className="font-display text-lg font-bold momi-text">
+                        {feedFilter === 'all'
+                          ? 'No posts yet'
+                          : `No ${feedFilter} uploaded yet`}
                       </p>
-                      <p className="text-xs font-bold text-white truncate drop-shadow">
-                        {item.title}
+                      <p className="text-xs momi-muted max-w-sm mx-auto">
+                        Posts and videos shared by creators appear here automatically.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!currentUser) {
+                            onOpenAuth();
+                            return;
+                          }
+                          resetCreateForm();
+                          setIsCreateOpen(true);
+                        }}
+                        className="inline-flex min-h-[42px] px-5 rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-xs font-bold items-center gap-2 transition"
+                      >
+                        <UploadCloud className="w-4 h-4" />
+                        <span>Upload Video</span>
+                      </button>
+                    </div>
+                  ) : (
+                    filteredPosts.slice(0, 2).map(post => renderLandscapeCard(post))
+                  )}
+
+                  {/* Vertical Cinematic Shorts Strip */}
+                  {shortsShelf.length > 0 && (
+                    <section aria-label="Shorts" className="space-y-3 pt-1">
+                      <div className="flex items-center justify-between">
+                        <h2 className="font-display text-base font-bold momi-text flex items-center gap-2">
+                          <Film className="w-4 h-4 text-[#BA1D2F]" />
+                          <span>Shorts</span>
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => onOpenShorts()}
+                          className="text-xs font-semibold text-[#BA1D2F] hover:underline flex items-center gap-0.5"
+                        >
+                          <span>See All</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
+                        {shortsShelf.map(item => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => onOpenShorts(item.id)}
+                            className="relative w-[150px] sm:w-[172px] shrink-0 aspect-[9/14] rounded-3xl overflow-hidden border border-[#E9DDD2] bg-black text-left group shadow-sm"
+                          >
+                            <img
+                              src={sanitizeMediaSrc(item.thumbUrl, '/media/posters/poster_academy_studio.jpg')}
+                              alt={item.title}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent" />
+                            <div className="absolute bottom-2.5 left-2.5 right-2.5 space-y-0.5">
+                              <p className="text-xs font-bold text-white line-clamp-2 leading-snug drop-shadow">
+                                {item.title}
+                              </p>
+                              <p className="text-[11px] font-mono-tabular text-white/80 flex items-center gap-1">
+                                <Play className="w-2.5 h-2.5 fill-white" />
+                                <span>{item.viewsLabel}</span>
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Mobile-only Suggested Creators (desktop shows in right sidebar) */}
+                  {suggestedStudios.length > 0 && (
+                    <section aria-label="Creators to follow" className="lg:hidden space-y-3 pt-1">
+                      <div className="flex items-center justify-between">
+                        <h2 className="font-display text-base font-bold momi-text">
+                          Creators to Follow
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => onOpenExplore()}
+                          className="text-xs font-semibold momi-gold hover:underline"
+                        >
+                          See All
+                        </button>
+                      </div>
+                      <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-1">
+                        {suggestedStudios.map(studio => {
+                          const isFollowing = Boolean(followedStudios[studio.id]);
+                          return (
+                            <div
+                              key={studio.id}
+                              className="momi-card w-[148px] shrink-0 rounded-3xl border border-[#E9DDD2] p-3.5 flex flex-col items-center text-center justify-between gap-2.5"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenStudio({
+                                    id: studio.id,
+                                    userId: studio.userId,
+                                    username: studio.username,
+                                    name: studio.name,
+                                    avatar: studio.avatar,
+                                    coverUrl: studio.coverUrl,
+                                    bio: studio.bio,
+                                    isVerified: studio.isVerified,
+                                  })
+                                }
+                                className="flex flex-col items-center gap-1.5 min-w-0 w-full"
+                              >
+                                <StudioAvatar
+                                  src={studio.avatar}
+                                  name={studio.name}
+                                  className="w-12 h-12 rounded-full border-2 border-[#E9DDD2]"
+                                  textClassName="text-sm"
+                                />
+                                <div className="flex items-center justify-center gap-1 max-w-full">
+                                  <span className="text-xs font-bold momi-text truncate">
+                                    {studio.name}
+                                  </span>
+                                  <VerifiedBadge isVerified={studio.isVerified} mode="icon" />
+                                </div>
+                                <p className="text-[11px] momi-muted truncate w-full">
+                                  {studio.category}
+                                </p>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleFollowStudio(studio.id, studio.name, studio.userId)}
+                                className={`w-full min-h-[36px] py-1 rounded-xl text-xs font-bold whitespace-nowrap transition active:translate-y-[3px] ${
+                                  isFollowing
+                                    ? 'bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1]'
+                                    : 'bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F]'
+                                }`}
+                              >
+                                {isFollowing ? 'Following' : 'Follow'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Remaining Feed Posts */}
+                  {filteredPosts.length > 2 && (
+                    <div className="space-y-6">
+                      {filteredPosts.slice(2).map(post => renderLandscapeCard(post))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Desktop Right Sidebar: Creator Profile, Credits Wallet, Suggested Creators, Discover */}
+          <aside className="hidden lg:flex flex-col gap-5 w-80 shrink-0 sticky top-20 self-start">
+            {(() => {
+              const currentUid = currentUser?.id || '';
+              const currentHandle = (currentUser?.username || '').toLowerCase();
+              const ownUploadsCount = currentUser
+                ? landscapePosts.filter(
+                    p =>
+                      (currentUid && p.userId === currentUid) ||
+                      (currentHandle && p.username.toLowerCase() === currentHandle)
+                  ).length
+                : 0;
+              const openMyStudio = () => {
+                if (!currentUser) {
+                  onOpenAuth();
+                  return;
+                }
+                onOpenStudio({
+                  id: currentUser.id,
+                  userId: currentUser.id,
+                  username: currentUser.username,
+                  name: currentUser.name || currentUser.username,
+                  avatar: currentUser.avatar,
+                  coverUrl: currentUser.bannerUrl,
+                  bio: currentUser.bio,
+                  isVerified: currentUser.isVerified,
+                });
+              };
+
+              return (
+                <>
+                  {/* Creator Profile Card */}
+                  <section className="momi-card rounded-3xl border border-[#E9DDD2] p-5 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.14em] momi-muted">
+                        Creator Profile
+                      </span>
+                      {currentUser?.isVerified && (
+                        <VerifiedBadge isVerified={currentUser.isVerified} mode="icon" />
+                      )}
+                    </div>
+
+                    {currentUser ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={openMyStudio}
+                          className="flex items-center gap-3 min-w-0 text-left group w-full"
+                        >
+                          <StudioAvatar
+                            src={currentUser.avatar}
+                            name={currentUser.name || currentUser.username}
+                            className="w-14 h-14 rounded-full border-2 border-[#E9DDD2] shrink-0 group-hover:scale-105 transition-transform"
+                            textClassName="text-base"
+                          />
+                          <div className="min-w-0">
+                            <h2 className="font-display text-lg font-bold momi-text truncate group-hover:underline">
+                              {currentUser.name || currentUser.username}
+                            </h2>
+                            <p className="font-mono-tabular text-[11px] momi-muted truncate">
+                              @{currentUser.username}
+                            </p>
+                          </div>
+                        </button>
+
+                        <div className="grid grid-cols-3 gap-2 py-3 border-y momi-border text-center">
+                          <div>
+                            <p className="font-mono-tabular text-base font-bold momi-text">
+                              {formatCompactCount(currentUser.followersCount || 0)}
+                            </p>
+                            <p className="font-label text-[9px] uppercase tracking-wider momi-muted">
+                              Followers
+                            </p>
+                          </div>
+                          <div>
+                            <p className="font-mono-tabular text-base font-bold momi-text">
+                              {formatCompactCount(currentUser.followingCount || 0)}
+                            </p>
+                            <p className="font-label text-[9px] uppercase tracking-wider momi-muted">
+                              Following
+                            </p>
+                          </div>
+                          <div>
+                            <p className="font-mono-tabular text-base font-bold momi-text">
+                              {formatCompactCount(ownUploadsCount)}
+                            </p>
+                            <p className="font-label text-[9px] uppercase tracking-wider momi-muted">
+                              Videos
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={openMyStudio}
+                            className="min-h-[40px] rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1] active:translate-y-[3px] active:shadow-[0_1px_0_#D6C3B1] text-xs font-bold transition"
+                          >
+                            View Studio
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              resetCreateForm();
+                              setIsCreateOpen(true);
+                            }}
+                            className="min-h-[40px] rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-xs font-bold flex items-center justify-center gap-1 transition"
+                          >
+                            <UploadCloud className="w-3.5 h-3.5" />
+                            <span>Upload</span>
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="space-y-1.5">
+                          <h2 className="font-display text-lg font-bold momi-text">
+                            Welcome, Creator
+                          </h2>
+                          <p className="text-xs momi-muted leading-relaxed">
+                            Sign in to launch your studio, upload videos, and connect with followers.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onOpenAuth}
+                          className="w-full min-h-[42px] rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                        >
+                          <UploadCloud className="w-4 h-4" />
+                          <span>Sign In &amp; Upload Video</span>
+                        </button>
+                      </>
+                    )}
+                  </section>
+
+                  {/* Credits / Wallet Card */}
+                  <section className="momi-card rounded-3xl border border-[#E9DDD2] p-5 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.14em] momi-muted">
+                        Credits Wallet
+                      </span>
+                      <span className="w-8 h-8 rounded-xl bg-[#F8B42E]/20 border border-[#D68907]/30 flex items-center justify-center">
+                        <Wallet className="w-4 h-4 text-[#9E6200]" />
+                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-display text-3xl font-bold momi-text font-mono-tabular">
+                          {currentUser ? formatCompactCount(currentUser.coins || 0) : '—'}
+                        </span>
+                        <span className="font-label text-[11px] font-semibold uppercase tracking-wider text-[#9E6200]">
+                          Credits
+                        </span>
+                      </div>
+                      <p className="text-xs momi-muted">
+                        {currentUser
+                          ? 'Your balance for Marketplace items and studio perks.'
+                          : 'Sign in to check your credits balance and rewards.'}
                       </p>
                     </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!currentUser) {
+                          onOpenAuth();
+                          return;
+                        }
+                        if (onOpenMarket) {
+                          onOpenMarket();
+                          return;
+                        }
+                        openMyStudio();
+                      }}
+                      className="w-full min-h-[42px] rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_4px_0_#9E6200] active:translate-y-[3px] active:shadow-[0_1px_0_#9E6200] text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Coins className="w-4 h-4" />
+                      <span>{currentUser ? (onOpenMarket ? 'Open Wallet & Market' : 'Manage Credits') : 'Sign In for Wallet'}</span>
+                    </button>
+                  </section>
+                </>
+              );
+            })()}
 
-        {/* Remaining Landscape Posts (if any uploaded by creators) */}
-        {landscapePosts.length > 2 && (
-          <div className="space-y-4 pt-1">
-            {landscapePosts.slice(2).map(post => renderLandscapeCard(post))}
-          </div>
-        )}
+            {/* Creators to Follow */}
+            {suggestedStudios.length > 0 && (
+              <section className="momi-card rounded-3xl border border-[#E9DDD2] p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-base font-bold momi-text">
+                    Creators to Follow
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onOpenExplore()}
+                    className="text-xs font-semibold text-[#BA1D2F] hover:underline"
+                  >
+                    See All
+                  </button>
+                </div>
+                <div className="divide-y divide-[#E9DDD2]">
+                  {suggestedStudios.slice(0, 5).map(studio => {
+                    const isFollowing = Boolean(followedStudios[studio.id]);
+                    return (
+                      <div key={studio.id} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenStudio({
+                              id: studio.id,
+                              userId: studio.userId,
+                              username: studio.username,
+                              name: studio.name,
+                              avatar: studio.avatar,
+                              coverUrl: studio.coverUrl,
+                              bio: studio.bio,
+                              isVerified: studio.isVerified,
+                            })
+                          }
+                          className="flex items-center gap-2.5 min-w-0 text-left group"
+                        >
+                          <StudioAvatar
+                            src={studio.avatar}
+                            name={studio.name}
+                            className="w-10 h-10 rounded-full border border-[#E9DDD2] shrink-0"
+                            textClassName="text-xs"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs font-bold momi-text truncate group-hover:underline">
+                                {studio.name}
+                              </span>
+                              <VerifiedBadge isVerified={studio.isVerified} mode="icon" />
+                            </div>
+                            <p className="text-[11px] momi-muted truncate font-mono-tabular">
+                              {studio.category} · {studio.audienceLabel}
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleFollowStudio(studio.id, studio.name, studio.userId)}
+                          className={`min-h-[34px] px-3 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 transition active:translate-y-[3px] ${
+                            isFollowing
+                              ? 'bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1]'
+                              : 'bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_3px_0_#53060F]'
+                          }`}
+                        >
+                          {isFollowing ? 'Following' : 'Follow'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* Simple Quick Links */}
+            <section className="momi-card rounded-3xl border border-[#E9DDD2] p-5 space-y-1">
+              <h2 className="font-display text-base font-bold momi-text px-1 pb-2">
+                Discover
+              </h2>
+              <button
+                type="button"
+                onClick={() => onOpenShorts()}
+                className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-semibold momi-text hover:bg-[#F6F1EC] transition"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Film className="w-4 h-4 text-[#BA1D2F]" />
+                  <span>Watch Shorts</span>
+                </span>
+                <ChevronRight className="w-4 h-4 momi-muted" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenExplore()}
+                className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-semibold momi-text hover:bg-[#F6F1EC] transition"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Search className="w-4 h-4 text-[#BA1D2F]" />
+                  <span>Explore Creators</span>
+                </span>
+                <ChevronRight className="w-4 h-4 momi-muted" />
+              </button>
+              {onOpenMarket && (
+                <button
+                  type="button"
+                  onClick={onOpenMarket}
+                  className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-semibold momi-text hover:bg-[#F6F1EC] transition"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <ShoppingBag className="w-4 h-4 text-[#BA1D2F]" />
+                    <span>Marketplace</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 momi-muted" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenJanuary13}
+                className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-semibold momi-text hover:bg-[#F6F1EC] transition"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Calendar className="w-4 h-4 text-[#BA1D2F]" />
+                  <span>Jan 13 Launch</span>
+                </span>
+                <ChevronRight className="w-4 h-4 momi-muted" />
+              </button>
+            </section>
+
+            <p className="font-label text-[10px] uppercase tracking-wider momi-muted px-2">
+              MomiCore · Share moments that last
+            </p>
+          </aside>
+        </div>
       </main>
 
       {/* Full-Screen 24-Hour Vibe Viewer (Like / Comment / Share / Save on right) */}
@@ -2606,15 +3509,45 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               onClick={e => e.stopPropagation()}
               className="relative w-full max-w-[430px] h-[100dvh] bg-black overflow-hidden md:border-x md:border-[#d89756]/45"
             >
-              {activeVibe.mediaType === 'video' ? (
-                <video
-                  src={sanitizeMediaSrc(activeVibe.mediaUrl, '')}
-                  autoPlay
-                  loop
-                  playsInline
-                  className="w-full h-full object-cover"
-                />
-              ) : (
+              {activeVibe.mediaType === 'video' ? (() => {
+                const vibeMediaSrc = sanitizeMediaSrc(activeVibe.mediaUrl, '');
+                const activeVibeFx = parseEffectsFromMediaUrl(vibeMediaSrc);
+                const activeVibeFilter = parseFilterFromMediaUrl(vibeMediaSrc);
+                const effectiveVibeSpeed = vibeSpeedOverrides[activeVibe.id] ?? activeVibeFx.speed;
+                return (
+                  <>
+                    <video
+                      ref={activeVibeVideoRef}
+                      src={vibeMediaSrc}
+                      crossOrigin={activeVibeFx.chromaKey ? 'anonymous' : undefined}
+                      autoPlay
+                      loop
+                      playsInline
+                      onLoadedMetadata={e => {
+                        e.currentTarget.playbackRate = effectiveVibeSpeed;
+                      }}
+                      onPlay={e => {
+                        if (e.currentTarget.playbackRate !== effectiveVibeSpeed) {
+                          e.currentTarget.playbackRate = effectiveVibeSpeed;
+                        }
+                      }}
+                      style={
+                        activeVibeFilter ? { filter: activeVibeFilter.cssFilter } : undefined
+                      }
+                      className="w-full h-full object-cover"
+                    />
+                    {activeVibeFx.chromaKey && (
+                      <ChromaKeyCanvasOverlay
+                        videoRef={activeVibeVideoRef}
+                        chromaKey={activeVibeFx.chromaKey}
+                        filterPreset={activeVibeFilter?.preset}
+                        filterIntensity={activeVibeFilter?.intensity ?? 100}
+                        className="absolute inset-0 pointer-events-none object-cover"
+                      />
+                    )}
+                  </>
+                );
+              })() : (
                 <img
                   src={sanitizeMediaSrc(activeVibe.mediaUrl, '/media/posters/poster_cinema_horizon.jpg')}
                   alt={activeVibe.studioName}
@@ -2821,6 +3754,39 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     {isVibeSaved ? 'Saved' : 'Save'}
                   </span>
                 </button>
+
+                {activeVibe.mediaType === 'video' && (() => {
+                  const baseVibeSpeed = parseEffectsFromMediaUrl(activeVibe.mediaUrl).speed;
+                  const currentVibeSpeed = vibeSpeedOverrides[activeVibe.id] ?? baseVibeSpeed;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextSpeed = cycleSlowMoSpeed(currentVibeSpeed);
+                        setVibeSpeedOverrides(prev => ({ ...prev, [activeVibe.id]: nextSpeed }));
+                        if (activeVibeVideoRef.current) {
+                          activeVibeVideoRef.current.playbackRate = nextSpeed;
+                        }
+                      }}
+                      aria-label={`Playback speed ${formatSpeedLabel(currentVibeSpeed)}. Tap to change`}
+                      title="Cycle Slow-Mo Speed"
+                      className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
+                    >
+                      <span
+                        className={`w-10 h-10 rounded-full border backdrop-blur-md flex flex-col items-center justify-center leading-none ${
+                          currentVibeSpeed !== 1
+                            ? 'mc-btn-copper border-[#f6d4a0]'
+                            : 'bg-black/55 border-white/20 text-white'
+                        }`}
+                      >
+                        <Gauge className="w-3.5 h-3.5 mb-0.5" />
+                        <span className="text-[9px] font-mono font-bold tabular-nums">
+                          {formatSpeedLabel(currentVibeSpeed)}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })()}
               </div>
 
               {/* Bottom Caption */}
@@ -3061,17 +4027,42 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                         </div>
                       ) : previewUrl && mediaType ? (
                         mediaType === 'video' ? (
-                          <video
-                            ref={uploadVideoRef}
-                            src={previewUrl}
-                            muted
-                            playsInline
-                            controls
-                            className="w-full h-full object-contain bg-black"
-                          />
+                          <>
+                            <video
+                              ref={uploadVideoRef}
+                              src={previewUrl}
+                              muted
+                              playsInline
+                              controls
+                              onLoadedMetadata={e => {
+                                e.currentTarget.playbackRate = vibeSpeed;
+                              }}
+                              className="w-full h-full object-contain bg-black"
+                            />
+                            {vibeChromaKey.enabled && (
+                              <ChromaKeyCanvasOverlay
+                                videoRef={uploadVideoRef}
+                                chromaKey={vibeChromaKey}
+                                eyedropperActive={vibeEyedropperActive}
+                                onPickColor={hex => {
+                                  setVibeChromaKey(prev => ({
+                                    ...prev,
+                                    enabled: true,
+                                    keyColor: hex,
+                                  }));
+                                  setVibeEyedropperActive(false);
+                                }}
+                                className="absolute inset-0 object-contain"
+                              />
+                            )}
+                          </>
                         ) : (
                           <img
-                            src={previewUrl}
+                            src={
+                              vibeChromaKey.enabled && vibeImageChromaPreviewUrl
+                                ? vibeImageChromaPreviewUrl
+                                : previewUrl
+                            }
                             alt="Preview"
                             className="w-full h-full object-contain bg-black"
                           />
@@ -3092,20 +4083,61 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                       )}
                     </div>
 
-                    <label className="block cursor-pointer">
-                      <input
-                        type="file"
-                        accept={MEDIA_FILE_ACCEPT}
-                        onChange={handlePickMedia}
-                        className="hidden"
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block cursor-pointer">
+                        <input
+                          type="file"
+                          accept={MEDIA_FILE_ACCEPT}
+                          onChange={handlePickMedia}
+                          className="hidden"
+                        />
+                        <div className="w-full min-h-[44px] rounded-xl mc-btn-raised px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold">
+                          <UploadCloud className="w-4 h-4 momi-gold shrink-0" />
+                          <span className="truncate">
+                            {selectedFile ? 'Change Media' : 'Pick Media'}
+                          </span>
+                        </div>
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsVibeRecorderOpen(true)}
+                        className="w-full min-h-[44px] rounded-xl mc-btn-raised border border-[#d89756]/50 px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-[#f7e7c4]"
+                      >
+                        <Video className="w-4 h-4 text-[#eab97c] shrink-0" />
+                        <span className="truncate">Record with FX</span>
+                      </button>
+                    </div>
+
+                    {mediaType && (
+                      <VideoEffectsPanel
+                        mediaType={mediaType}
+                        durationSeconds={detectedDuration}
+                        speed={vibeSpeed}
+                        chromaKey={vibeChromaKey}
+                        eyedropperActive={vibeEyedropperActive}
+                        baking={vibeBaking}
+                        bakeProgress={vibeBakeProgress}
+                        onChangeSpeed={nextSpeed => {
+                          setVibeSpeed(nextSpeed);
+                          if (uploadVideoRef.current) {
+                            uploadVideoRef.current.playbackRate = nextSpeed;
+                          }
+                        }}
+                        onChangeChromaKey={setVibeChromaKey}
+                        onToggleEyedropper={
+                          mediaType === 'video'
+                            ? () => setVibeEyedropperActive(prev => !prev)
+                            : undefined
+                        }
+                        onBakeVideo={
+                          mediaType === 'video'
+                            ? () => void handleBakeVibeEffects()
+                            : undefined
+                        }
+                        compact
                       />
-                      <div className="w-full min-h-[44px] rounded-xl mc-btn-raised px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-bold">
-                        <UploadCloud className="w-4 h-4 momi-gold" />
-                        <span>
-                          {selectedFile ? 'Change Photo or Video' : 'Choose Photo or Video'}
-                        </span>
-                      </div>
-                    </label>
+                    )}
 
                     <div>
                       <label className="block text-xs font-medium momi-muted mb-1">
@@ -3379,6 +4411,16 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           </div>
         );
       })()}
+
+      {/* Vibes FX Recorder Modal (Slow-Mo + Live Chroma Key) */}
+      <ShortsRecorderModal
+        isOpen={isVibeRecorderOpen}
+        titleLabel="Vibes Recorder"
+        onClose={() => setIsVibeRecorderOpen(false)}
+        onUseRecordedVideo={file => {
+          void handleUseRecordedVibe(file);
+        }}
+      />
     </div>
   );
 };

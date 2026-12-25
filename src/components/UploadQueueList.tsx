@@ -40,6 +40,8 @@ export interface UploadQueueItem {
   filterBadge?: string;
   filterId?: string;
   filterIntensity?: number;
+  playbackSpeed?: import('./shorts/videoEffects').SlowMoSpeed;
+  chromaKey?: import('./shorts/videoEffects').ChromaKeyConfig;
   status: QueueItemStatus;
   progress: number;
   bytesUploaded?: number;

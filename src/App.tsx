@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { User } from './types';
+import { FEATURES } from './config/features';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import { initAutoUpdate, applyAppUpdate, AppUpdateInfo } from './lib/autoUpdate';
 import {
@@ -61,6 +62,9 @@ const MarketView = lazy(() =>
 const MomiCoreAssistant = lazy(() =>
   import('./components/assistant/MomiCoreAssistant').then(m => ({ default: m.MomiCoreAssistant }))
 );
+const EbooksView = lazy(() =>
+  import('./components/EbooksView').then(m => ({ default: m.EbooksView }))
+);
 
 export type AppRoute =
   | '/'
@@ -81,6 +85,8 @@ export type AppRoute =
   | '/january-13'
   | '/anime'
   | '/market'
+  | '/ebooks'
+  | '/books'
   | '/music'
   | '/notifications'
   | '/assistant'
@@ -192,6 +198,11 @@ export default function App() {
     : 'shorts';
   const isAnimeRoute = pathname === '/anime' || pathname.startsWith('/anime/');
   const isMarketRoute = pathname === '/market' || pathname.startsWith('/market/');
+  const isEbooksRoute =
+    pathname === '/ebooks' ||
+    pathname.startsWith('/ebooks/') ||
+    pathname === '/books' ||
+    pathname.startsWith('/books/');
   const isMusicRoute = pathname === '/music' || pathname.startsWith('/music/');
   const isNotificationsRoute =
     pathname === '/notifications' || pathname.startsWith('/notifications/');
@@ -348,6 +359,19 @@ export default function App() {
     applyUrlDeepLinks();
   }, [applyUrlDeepLinks]);
 
+  // Redirect hidden feature routes (/ebooks, /books, /anime, /music, /chat, /messenger) cleanly to /shorts
+  useEffect(() => {
+    const blocked =
+      (!FEATURES.EBOOKS_ENABLED && isEbooksRoute) ||
+      (!FEATURES.ANIME_ENABLED && isAnimeRoute) ||
+      (!FEATURES.MUSIC_ENABLED && isMusicRoute) ||
+      (!FEATURES.MESSENGER_ENABLED && (isChatRoute || isMessengerRoute));
+    if (blocked && typeof window !== 'undefined') {
+      window.history.replaceState({}, '', '/shorts');
+      setPathname('/shorts');
+    }
+  }, [isEbooksRoute, isAnimeRoute, isMusicRoute, isChatRoute, isMessengerRoute]);
+
   const handleRefreshProfile = useCallback(async () => {
     if (!isSupabaseConfigured) return;
     try {
@@ -461,9 +485,9 @@ export default function App() {
     };
   }, []);
 
-  // Lightweight unread count sync for BottomNavBar Chat badge
+  // Lightweight unread count sync for BottomNavBar Chat badge (only when Messenger enabled)
   useEffect(() => {
-    if (!currentUser?.id || !isSupabaseConfigured) {
+    if (!FEATURES.MESSENGER_ENABLED || !currentUser?.id || !isSupabaseConfigured) {
       setUnreadChatCount(0);
       return;
     }
@@ -656,11 +680,13 @@ export default function App() {
     ? shortsProfileOpen
       ? 'profile'
       : 'shorts'
-    : isChatRoute
+    : isEbooksRoute && FEATURES.EBOOKS_ENABLED
+    ? 'ebooks'
+    : isChatRoute && FEATURES.MESSENGER_ENABLED
     ? 'chat'
-    : isMusicRoute
+    : isMusicRoute && FEATURES.MUSIC_ENABLED
     ? 'music'
-    : isAnimeRoute
+    : isAnimeRoute && FEATURES.ANIME_ENABLED
     ? 'anime'
     : isExploreRoute || (isStudioRoute && studioReturnPath === '/explore')
     ? 'explore'
@@ -771,7 +797,7 @@ export default function App() {
                 Admin Access Required
               </h1>
               <p className="text-xs leading-relaxed text-[#cbbba2]">
-                MomiCore AI and lab tools are currently restricted to the verified admin account. Public feeds, Marketplace, Momi Lite, Messenger, and Momi Trade remain open.
+                MomiCore AI and lab tools are currently restricted to the verified admin account. Public feeds, Ebooks, Marketplace, and Momi Lite remain open.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <button
@@ -870,7 +896,7 @@ export default function App() {
           closeProfileNonce={closeProfileNonce}
           onProfileVisibilityChange={setShortsProfileOpen}
         />
-      ) : isChatRoute || isMessengerRoute ? (
+      ) : FEATURES.MESSENGER_ENABLED && (isChatRoute || isMessengerRoute) ? (
         <Suspense
           fallback={
             <div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">
@@ -926,9 +952,12 @@ export default function App() {
             navigateTo('/shorts');
           }}
           onOpenStudio={studio => handleOpenStudioPage(studio, '/explore')}
-          onOpenAnime={isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
+          onOpenAnime={FEATURES.ANIME_ENABLED && isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
           onOpenMarket={() => navigateTo('/market')}
-          onOpenMusic={() => navigateTo('/music')}
+          onOpenEbooks={FEATURES.EBOOKS_ENABLED ? () => navigateTo('/ebooks') : undefined}
+          onOpenMusic={() => {
+            if (FEATURES.MUSIC_ENABLED) navigateTo('/music');
+          }}
           onOpenJanuary13={() => navigateTo('/january-13')}
           onOpenNotifications={() => navigateTo('/notifications')}
           onOpenAuth={() => openUploadAuth('stay', 'signin')}
@@ -978,7 +1007,20 @@ export default function App() {
             onBack={() => navigateTo('/')}
           />
         </Suspense>
-      ) : isMusicRoute ? (
+      ) : isEbooksRoute && FEATURES.EBOOKS_ENABLED ? (
+        <Suspense
+          fallback={
+            <div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">
+              Loading Ebooks...
+            </div>
+          }
+        >
+          <EbooksView
+            currentUser={currentUser}
+            onBackHome={() => navigateTo('/')}
+          />
+        </Suspense>
+      ) : isMusicRoute && FEATURES.MUSIC_ENABLED ? (
         <MusicView
           currentTrack={currentMusicTrack}
           isPlaying={isMusicPlaying}
@@ -991,7 +1033,7 @@ export default function App() {
             navigateTo('/');
           }}
         />
-      ) : isAnimeRoute && isAdminAuthVerified ? (
+      ) : isAnimeRoute && FEATURES.ANIME_ENABLED && isAdminAuthVerified ? (
         <PrivateAnimeView
           currentUser={currentUser}
           isAdminVerified={isAdminAuthVerified}
@@ -1008,7 +1050,7 @@ export default function App() {
             navigateTo('/admin');
           }}
         />
-      ) : isAnimeRoute ? (
+      ) : isAnimeRoute && FEATURES.ANIME_ENABLED ? (
         <div className="min-h-[100dvh] w-full momi-shell flex items-center justify-center p-4">
           <div className="max-w-sm w-full momi-card rounded-3xl p-6 text-center space-y-4">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-[#4b091a] border border-[#d89756]/60 flex items-center justify-center text-[#eeb97a] shadow-lg">
@@ -1044,7 +1086,7 @@ export default function App() {
             navigateTo('/admin');
           }}
           onOpenPrivateAnime={
-            isAdminAuthVerified
+            FEATURES.ANIME_ENABLED && isAdminAuthVerified
               ? () => {
                   setOwnerMode('none');
                   navigateTo('/anime');
@@ -1055,19 +1097,35 @@ export default function App() {
             setOwnerMode('none');
             navigateTo('/market');
           }}
-          onOpenMusic={() => {
-            setOwnerMode('none');
-            navigateTo('/music');
-          }}
+          onOpenEbooks={
+            FEATURES.EBOOKS_ENABLED
+              ? () => {
+                  setOwnerMode('none');
+                  navigateTo('/ebooks');
+                }
+              : undefined
+          }
+          onOpenMusic={
+            FEATURES.MUSIC_ENABLED
+              ? () => {
+                  setOwnerMode('none');
+                  navigateTo('/music');
+                }
+              : undefined
+          }
           onOpenLite={() => {
             setOwnerMode('none');
             if (typeof window !== 'undefined') window.location.assign('/lite/');
             else navigateTo('/lite');
           }}
-          onMessageStudio={peerUserId => {
-            setChatPeerId(peerUserId);
-            navigateTo('/chat');
-          }}
+          onMessageStudio={
+            FEATURES.MESSENGER_ENABLED
+              ? peerUserId => {
+                  setChatPeerId(peerUserId);
+                  navigateTo('/chat');
+                }
+              : undefined
+          }
           onOpenNotifications={() => navigateTo('/notifications')}
           unreadNotificationsCount={unreadNotificationsCount}
           onBack={
@@ -1156,7 +1214,7 @@ export default function App() {
           }}
           onOpenAdminSlides={() => navigateTo('/admin/slides')}
           onOpenPrivateAnime={
-            isAdminAuthVerified
+            FEATURES.ANIME_ENABLED && isAdminAuthVerified
               ? () => {
                   setOwnerMode('none');
                   navigateTo('/anime');
@@ -1187,12 +1245,15 @@ export default function App() {
             navigateTo('/explore');
           }}
           onOpenStudio={studio => handleOpenStudioPage(studio, '/')}
-          onOpenAnime={isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
+          onOpenAnime={FEATURES.ANIME_ENABLED && isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
           onOpenMarket={() => navigateTo('/market')}
-          onOpenMusic={() => navigateTo('/music')}
-          currentMusicTrack={currentMusicTrack}
-          isMusicPlaying={isMusicPlaying}
-          onPlayMusicTrack={handlePlayMusicTrack}
+          onOpenEbooks={FEATURES.EBOOKS_ENABLED ? () => navigateTo('/ebooks') : undefined}
+          onOpenMusic={() => {
+            if (FEATURES.MUSIC_ENABLED) navigateTo('/music');
+          }}
+          currentMusicTrack={FEATURES.MUSIC_ENABLED ? currentMusicTrack : null}
+          isMusicPlaying={FEATURES.MUSIC_ENABLED ? isMusicPlaying : false}
+          onPlayMusicTrack={FEATURES.MUSIC_ENABLED ? handlePlayMusicTrack : undefined}
           onOpenJanuary13={() => navigateTo('/january-13')}
           onOpenProfile={() => {
             setViewedStudioTarget(null);
@@ -1212,8 +1273,8 @@ export default function App() {
         />
       )}
 
-      {/* Persistent Bottom Music Player (stays visible across all pages while playing) */}
-      {!isLiteRoute && !isMessengerRoute && (
+      {/* Persistent Bottom Music Player (hidden when MUSIC_ENABLED is false) */}
+      {FEATURES.MUSIC_ENABLED && !isLiteRoute && !isMessengerRoute && (
         <BottomMusicPlayer
           track={currentMusicTrack}
           isPlaying={isMusicPlaying}
@@ -1261,7 +1322,13 @@ export default function App() {
             setCloseProfileNonce(n => n + 1);
             navigateTo('/shorts');
           }}
+          onGoEbooks={() => {
+            setShortsProfileOpen(false);
+            setCloseProfileNonce(n => n + 1);
+            navigateTo('/ebooks');
+          }}
           onGoChat={() => {
+            if (!FEATURES.MESSENGER_ENABLED) return;
             setShortsProfileOpen(false);
             setCloseProfileNonce(n => n + 1);
             navigateTo('/chat');

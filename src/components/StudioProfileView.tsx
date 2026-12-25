@@ -3,6 +3,7 @@ import { User } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { supabaseService } from '../services/supabaseService';
 import { MomiThemeMode, THEME_OPTIONS } from '../lib/theme';
+import { FEATURES } from '../config/features';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
 import {
   fetchStudioFollows,
@@ -24,6 +25,7 @@ import {
   Award,
   BarChart3,
   Bell,
+  BookOpen,
   Calendar,
   Camera,
   CheckCircle2,
@@ -99,6 +101,7 @@ interface StudioProfileViewProps {
   onOpenOwnerDashboard: () => void;
   onOpenPrivateAnime?: () => void;
   onOpenMarket?: () => void;
+  onOpenEbooks?: () => void;
   onOpenMusic?: () => void;
   onOpenLite?: () => void;
   onMessageStudio?: (peerUserId: string) => void;
@@ -186,6 +189,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   onOpenOwnerDashboard,
   onOpenPrivateAnime,
   onOpenMarket,
+  onOpenEbooks,
   onOpenMusic,
   onOpenLite,
   onMessageStudio,
@@ -750,7 +754,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   <span>Share</span>
                 </button>
 
-                {isViewingExternalStudio && onMessageStudio && studioUserIdForFollow && (
+                {FEATURES.MESSENGER_ENABLED && isViewingExternalStudio && onMessageStudio && studioUserIdForFollow && (
                   <button
                     type="button"
                     onClick={() => onMessageStudio(studioUserIdForFollow)}
@@ -907,7 +911,17 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   <span>Market</span>
                 </button>
               )}
-              {onOpenMusic && (
+              {FEATURES.EBOOKS_ENABLED && onOpenEbooks && (
+                <button
+                  type="button"
+                  onClick={onOpenEbooks}
+                  className="flex-1 min-w-[96px] min-h-[38px] rounded-xl mc-btn-raised momi-gold text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  <span>Books</span>
+                </button>
+              )}
+              {FEATURES.MUSIC_ENABLED && onOpenMusic && (
                 <button
                   type="button"
                   onClick={onOpenMusic}
@@ -917,7 +931,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   <span>Music</span>
                 </button>
               )}
-              {onOpenPrivateAnime && (
+              {FEATURES.ANIME_ENABLED && onOpenPrivateAnime && (
                 <button
                   type="button"
                   onClick={onOpenPrivateAnime}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Bell, Check, ExternalLink, LayoutGrid, ShoppingBag, X } from 'lucide-react';
+import { FEATURES } from '../config/features';
+import { Bell, BookOpen, Check, ExternalLink, LayoutGrid, ShoppingBag, X } from 'lucide-react';
 
 export type MomiAppKey = 'core' | 'lite' | 'messenger' | 'trade';
 
@@ -8,6 +9,7 @@ interface AppSwitcherButtonProps {
   unreadNotificationsCount?: number;
   onOpenNotifications?: () => void;
   onOpenMarket?: () => void;
+  onOpenEbooks?: () => void;
   onOpenCore?: () => void;
   onOpenLite?: () => void;
   onOpenMessenger?: () => void;
@@ -25,11 +27,11 @@ interface AppEntry {
   badge: string;
 }
 
-const MOMI_APPS: AppEntry[] = [
+const ALL_MOMI_APPS: AppEntry[] = [
   {
     key: 'core',
     name: 'MomiCore',
-    tagline: 'Full Shorts, Videos, Studios, Explore & Music',
+    tagline: 'Shorts, Videos, Studios, Explore & Ebooks',
     href: '/shorts',
     icon: '/pwa-192x192.png',
     badge: 'Main App',
@@ -53,18 +55,23 @@ const MOMI_APPS: AppEntry[] = [
   {
     key: 'trade',
     name: 'Momi Trade',
-    tagline: 'Independent Marketplace + Messenger for buyers & sellers',
+    tagline: 'Standalone Marketplace app for buyers & sellers',
     href: '/trade/',
     icon: '/trade-pwa-192x192.png',
     badge: 'Installable',
   },
 ];
 
+const MOMI_APPS: AppEntry[] = ALL_MOMI_APPS.filter(app =>
+  app.key === 'messenger' ? FEATURES.MESSENGER_ENABLED : true
+);
+
 export const AppSwitcherButton: React.FC<AppSwitcherButtonProps> = ({
   currentApp,
   unreadNotificationsCount = 0,
   onOpenNotifications,
   onOpenMarket,
+  onOpenEbooks,
   onOpenCore,
   onOpenLite,
   onOpenMessenger,
@@ -206,6 +213,29 @@ export const AppSwitcherButton: React.FC<AppSwitcherButtonProps> = ({
                   Public
                 </span>
               </button>
+
+              {FEATURES.EBOOKS_ENABLED && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    if (onOpenEbooks) {
+                      onOpenEbooks();
+                    } else if (typeof window !== 'undefined') {
+                      window.location.assign('/ebooks');
+                    }
+                  }}
+                  className="w-full mc-btn-raised min-h-[36px] px-3 rounded-xl text-xs font-bold momi-gold flex items-center justify-between gap-2 mt-1"
+                >
+                  <span className="flex items-center gap-2">
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>Ebooks</span>
+                  </span>
+                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-[#2a0813]/80 border border-[#d89756]/40 momi-gold">
+                    Reader
+                  </span>
+                </button>
+              )}
 
               {onOpenNotifications && (
                 <button

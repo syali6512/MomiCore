@@ -7,6 +7,7 @@ import {
 } from '../services/notificationsService';
 import { AppSwitcherButton } from './AppSwitcherButton';
 import { StudioAvatar } from './StudioMedia';
+import { FEATURES } from '../config/features';
 import {
   ArrowLeft,
   Award,
@@ -67,7 +68,10 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
     setLoading(true);
     setError('');
     try {
-      const list = await fetchUnifiedNotifications(currentUser);
+      const rawList = await fetchUnifiedNotifications(currentUser);
+      const list = FEATURES.MESSENGER_ENABLED
+        ? rawList
+        : rawList.filter(i => i.kind !== 'chat');
       setItems(list);
       onUnreadCountChange?.(list.filter(i => i.unread).length);
     } catch (err: any) {
@@ -205,8 +209,9 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 Unified Notifications Hub
               </h2>
               <p className="text-xs momi-muted leading-relaxed">
-                Sign in to see real-time likes, new Studio followers, unread Momi Messenger chats,
-                and your Pioneer 5-video verification progress in one place.
+                Sign in to see real-time likes, new Studio followers,
+                {FEATURES.MESSENGER_ENABLED ? ' unread Momi Messenger chats,' : ''}
+                {' '}and your Pioneer 5-video verification progress in one place.
               </p>
             </div>
             <button
@@ -220,13 +225,15 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
         ) : (
           <>
             {/* Filter Tabs */}
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className={`grid ${FEATURES.MESSENGER_ENABLED ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5`}>
               {(
                 [
                   { id: 'all', label: 'All', count: counts.all },
                   { id: 'like', label: 'Likes', count: counts.like },
                   { id: 'follow', label: 'Follows', count: counts.follow },
-                  { id: 'chat', label: 'Chats', count: counts.chat },
+                  ...(FEATURES.MESSENGER_ENABLED
+                    ? [{ id: 'chat' as const, label: 'Chats', count: counts.chat }]
+                    : []),
                 ] as const
               ).map(tab => {
                 const active = filter === tab.id;
@@ -271,7 +278,9 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                 <Bell className="w-7 h-7 momi-gold mx-auto opacity-80" />
                 <p className="text-sm font-bold momi-text">All caught up</p>
                 <p className="text-xs momi-muted">
-                  New likes, Studio follows, and Messenger alerts will show up here.
+                  {FEATURES.MESSENGER_ENABLED
+                    ? 'New likes, Studio follows, and Messenger alerts will show up here.'
+                    : 'New likes and Studio follows will show up here.'}
                 </p>
               </div>
             ) : (

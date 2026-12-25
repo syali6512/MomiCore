@@ -17,6 +17,8 @@ const ALLOWED_PATH_PREFIXES = [
   '/profile',
   '/notifications',
   '/market',
+  '/ebooks',
+  '/books',
   '/music',
   '/anime',
   '/january-13',

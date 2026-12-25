@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import {
   Camera,
   ChevronDown,
@@ -10,6 +11,8 @@ import {
   SunMedium,
   Palette,
   Box,
+  Download,
+  Layers,
 } from 'lucide-react';
 
 type FinishId = 'copper' | 'emerald' | 'burgundy';
@@ -79,14 +82,14 @@ const MOODS: MoodPreset[] = [
     label: 'Warm Studio',
     bg: 0x16070c,
     fog: 0x16070c,
-    fogDensity: 0.048,
+    fogDensity: 0.044,
     keyColor: 0xffe4c2,
-    keyIntensity: 2.5,
+    keyIntensity: 2.55,
     hemiSky: 0x99b8c7,
     hemiGround: 0x2a0f18,
-    hemiIntensity: 0.9,
+    hemiIntensity: 0.92,
     rimColor: 0x16a374,
-    rimIntensity: 1.5,
+    rimIntensity: 1.55,
     exposure: 1.12,
     floorColor: 0x230d14,
   },
@@ -95,12 +98,12 @@ const MOODS: MoodPreset[] = [
     label: 'Emerald Night',
     bg: 0x061914,
     fog: 0x061914,
-    fogDensity: 0.052,
+    fogDensity: 0.048,
     keyColor: 0xd1fae5,
-    keyIntensity: 2.2,
+    keyIntensity: 2.25,
     hemiSky: 0x6ee7b7,
     hemiGround: 0x17060d,
-    hemiIntensity: 0.85,
+    hemiIntensity: 0.88,
     rimColor: 0xf5b971,
     rimIntensity: 1.8,
     exposure: 1.08,
@@ -111,9 +114,9 @@ const MOODS: MoodPreset[] = [
     label: 'Soft Editorial',
     bg: 0x201918,
     fog: 0x201918,
-    fogDensity: 0.04,
+    fogDensity: 0.036,
     keyColor: 0xfff7ed,
-    keyIntensity: 2.7,
+    keyIntensity: 2.75,
     hemiSky: 0xe2e8f0,
     hemiGround: 0x3b2323,
     hemiIntensity: 1.1,
@@ -128,22 +131,29 @@ const CAMERA_PRESETS: Record<
   CameraPresetId,
   { label: string; pos: [number, number, number]; target: [number, number, number] }
 > = {
-  hero: { label: 'Hero', pos: [5.4, 3.1, 6.2], target: [0, 1.55, 0] },
-  closeup: { label: 'Close-Up', pos: [2.7, 2.2, 3.0], target: [0, 1.85, 0] },
-  overhead: { label: 'Overhead', pos: [0.3, 7.2, 3.8], target: [0, 1.2, 0] },
+  hero: { label: 'Hero', pos: [5.5, 3.25, 6.4], target: [0, 1.55, 0] },
+  closeup: { label: 'Close-Up', pos: [2.65, 2.25, 3.05], target: [0, 1.82, 0] },
+  overhead: { label: 'Overhead', pos: [0.3, 7.4, 3.9], target: [0, 1.15, 0] },
 };
 
-function detectSoftwareGl(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+// Module-scope reusable scratch math objects (zero GC in render loop)
+const _goalPos = new THREE.Vector3();
+const _goalTarget = new THREE.Vector3();
+const _tempColorA = new THREE.Color();
+const _tempColorB = new THREE.Color();
+const _moteDummy = new THREE.Object3D();
+
+function probeSoftwareGl(): boolean {
   try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    if (ext) {
-      const renderer = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '');
-      if (/SwiftShader|llvmpipe|Software|Mesa/i.test(renderer)) return true;
-    }
-    const baseRenderer = String(gl.getParameter(gl.RENDERER) || '');
-    return /SwiftShader|llvmpipe|Software/i.test(baseRenderer);
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -156,7 +166,7 @@ function createBrushedMetalTexture(maxAnisotropy: number): {
   colorCanvas.width = size;
   colorCanvas.height = size;
   const cCtx = colorCanvas.getContext('2d')!;
-  cCtx.fillStyle = '#d8d2c8';
+  cCtx.fillStyle = '#dcd5ca';
   cCtx.fillRect(0, 0, size, size);
 
   const bumpCanvas = document.createElement('canvas');
@@ -167,12 +177,12 @@ function createBrushedMetalTexture(maxAnisotropy: number): {
   bCtx.fillRect(0, 0, size, size);
 
   for (let y = 0; y < size; y += 1) {
-    const wave = Math.sin(y * 0.45) * 10 + Math.cos(y * 1.13) * 6;
-    const tone = Math.max(160, Math.min(240, Math.round(212 + wave)));
+    const wave = Math.sin(y * 0.43) * 10 + Math.cos(y * 1.19) * 6 + Math.sin(y * 2.7) * 2.5;
+    const tone = Math.max(162, Math.min(242, Math.round(214 + wave)));
     cCtx.fillStyle = `rgb(${tone},${tone - 4},${tone - 10})`;
     cCtx.fillRect(0, y, size, 1);
 
-    const bTone = Math.max(85, Math.min(175, Math.round(128 + wave * 2.2)));
+    const bTone = Math.max(84, Math.min(176, Math.round(128 + wave * 2.2)));
     bCtx.fillStyle = `rgb(${bTone},${bTone},${bTone})`;
     bCtx.fillRect(0, y, size, 1);
   }
@@ -200,8 +210,8 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(0,0,0,0.62)');
-  grad.addColorStop(0.45, 'rgba(0,0,0,0.28)');
+  grad.addColorStop(0, 'rgba(0,0,0,0.68)');
+  grad.addColorStop(0.42, 'rgba(0,0,0,0.3)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -219,7 +229,7 @@ function createFloorGridTexture(maxAnisotropy: number): THREE.CanvasTexture {
   ctx.fillStyle = '#d4c9c2';
   ctx.fillRect(0, 0, size, size);
 
-  ctx.strokeStyle = 'rgba(238, 185, 122, 0.28)';
+  ctx.strokeStyle = 'rgba(238, 185, 122, 0.30)';
   ctx.lineWidth = 2;
   const step = 64;
   for (let i = 0; i <= size; i += step) {
@@ -234,35 +244,57 @@ function createFloorGridTexture(maxAnisotropy: number): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  ctx.fillStyle = 'rgba(255,255,255,0.03)';
-  for (let i = 0; i < 600; i += 1) {
-    const x = (i * 97) % size;
-    const y = (i * 173) % size;
-    ctx.fillRect(x, y, 2, 2);
+  ctx.strokeStyle = 'rgba(238, 185, 122, 0.12)';
+  ctx.lineWidth = 1;
+  for (let i = 32; i < size; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(8, 8);
+  tex.repeat.set(9, 9);
   tex.anisotropy = maxAnisotropy;
   return tex;
 }
 
+function createBeveledDiamondShape(radius: number): THREE.Shape {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, radius);
+  shape.lineTo(radius * 0.72, 0);
+  shape.lineTo(0, -radius);
+  shape.lineTo(-radius * 0.72, 0);
+  shape.closePath();
+  return shape;
+}
+
 export const Studio3DShowcase: React.FC = () => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const snapshotHandlerRef = useRef<(() => void) | null>(null);
+
   const [finishId, setFinishId] = useState<FinishId>('copper');
   const [moodId, setMoodId] = useState<MoodId>('warm');
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('hero');
+  const [exploded, setExploded] = useState(0);
   const [autoRotate, setAutoRotate] = useState(true);
   const [dockOpen, setDockOpen] = useState(true);
+  const [contextLost, setContextLost] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
 
   const controlsStateRef = useRef({
     finishId: 'copper' as FinishId,
     moodId: 'warm' as MoodId,
     cameraPreset: 'hero' as CameraPresetId,
+    exploded: 0,
     autoRotate: true,
     cameraGoalPending: false,
     resetNonce: 0,
@@ -280,6 +312,10 @@ export const Studio3DShowcase: React.FC = () => {
     controlsStateRef.current.cameraPreset = cameraPreset;
     controlsStateRef.current.cameraGoalPending = true;
   }, [cameraPreset]);
+
+  useEffect(() => {
+    controlsStateRef.current.exploded = exploded;
+  }, [exploded]);
 
   useEffect(() => {
     controlsStateRef.current.autoRotate = autoRotate;
@@ -301,10 +337,11 @@ export const Studio3DShowcase: React.FC = () => {
     const container = mountRef.current;
     if (!container) return;
 
+    const isSoftwareGl = probeSoftwareGl();
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: !isSoftwareGl,
         powerPreference: 'high-performance',
       });
     } catch {
@@ -312,7 +349,6 @@ export const Studio3DShowcase: React.FC = () => {
       return;
     }
 
-    const isSoftwareGl = detectSoftwareGl(renderer.getContext());
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = MOODS[0].exposure;
@@ -326,8 +362,19 @@ export const Studio3DShowcase: React.FC = () => {
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
+    renderer.domElement.setAttribute('aria-label', 'Interactive 3D MomiCore Studio Showcase');
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setContextLost(true);
+    };
+    const onContextRestored = () => {
+      setContextLost(false);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), isSoftwareGl ? 1 : 8);
 
@@ -345,14 +392,14 @@ export const Studio3DShowcase: React.FC = () => {
     camera.position.set(...CAMERA_PRESETS.hero.pos);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
+    controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.minDistance = 2.4;
-    controls.maxDistance = 12.5;
+    controls.maxDistance = 13;
     controls.maxPolarAngle = Math.PI * 0.485;
     controls.target.set(...CAMERA_PRESETS.hero.target);
-    controls.autoRotate = true;
-    controls.autoRotateSpeed = 0.9;
+    controls.autoRotate = !isSoftwareGl;
+    controls.autoRotateSpeed = 0.85;
     controls.update();
 
     const cancelPendingGoal = () => {
@@ -360,8 +407,12 @@ export const Studio3DShowcase: React.FC = () => {
     };
     controls.addEventListener('start', cancelPendingGoal);
 
-    // Lighting rig: warm key + cool hemisphere fill + emerald/gold rim
-    const hemiLight = new THREE.HemisphereLight(MOODS[0].hemiSky, MOODS[0].hemiGround, MOODS[0].hemiIntensity);
+    // 3-point lighting rig + optional GPU softboxes
+    const hemiLight = new THREE.HemisphereLight(
+      MOODS[0].hemiSky,
+      MOODS[0].hemiGround,
+      MOODS[0].hemiIntensity
+    );
     scene.add(hemiLight);
 
     const keyLight = new THREE.DirectionalLight(MOODS[0].keyColor, MOODS[0].keyIntensity);
@@ -376,6 +427,8 @@ export const Studio3DShowcase: React.FC = () => {
       keyLight.shadow.camera.top = 5;
       keyLight.shadow.camera.bottom = -5;
       keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.02;
+      keyLight.shadow.radius = 3;
     }
     scene.add(keyLight);
 
@@ -383,7 +436,20 @@ export const Studio3DShowcase: React.FC = () => {
     rimLight.position.set(-5.2, 4.2, -5.0);
     scene.add(rimLight);
 
-    // Track disposable resources
+    if (!isSoftwareGl) {
+      RectAreaLightUniformsLib.init();
+      const softboxA = new THREE.RectAreaLight(0xffe6c7, 2.2, 4.2, 2.2);
+      softboxA.position.set(4.5, 4.2, 3.8);
+      softboxA.lookAt(0, 1.7, 0);
+      scene.add(softboxA);
+
+      const softboxB = new THREE.RectAreaLight(0x34d399, 1.6, 3.4, 2.0);
+      softboxB.position.set(-4.6, 3.2, -2.6);
+      softboxB.lookAt(0, 1.6, 0);
+      scene.add(softboxB);
+    }
+
+    // Disposable resource registry
     const geometries: THREE.BufferGeometry[] = [];
     const materials: THREE.Material[] = [];
     const textures: THREE.Texture[] = [];
@@ -393,8 +459,8 @@ export const Studio3DShowcase: React.FC = () => {
     const floorTex = createFloorGridTexture(maxAnisotropy);
     textures.push(brushed.map, brushed.bumpMap, contactShadowTex, floorTex);
 
-    // Floor plane + contact shadow
-    const floorGeo = new THREE.CircleGeometry(18, 64);
+    // Stage floor extending toward horizon fog
+    const floorGeo = new THREE.CircleGeometry(24, 72);
     const floorMat = new THREE.MeshStandardMaterial({
       color: MOODS[0].floorColor,
       map: floorTex,
@@ -408,37 +474,52 @@ export const Studio3DShowcase: React.FC = () => {
     geometries.push(floorGeo);
     materials.push(floorMat);
 
-    const shadowPlaneGeo = new THREE.PlaneGeometry(5.6, 5.6);
+    // Contact shadow plane (polygonOffset avoids z-fighting)
+    const shadowPlaneGeo = new THREE.PlaneGeometry(5.8, 5.8);
     const shadowPlaneMat = new THREE.MeshBasicMaterial({
       map: contactShadowTex,
       transparent: true,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     const shadowPlane = new THREE.Mesh(shadowPlaneGeo, shadowPlaneMat);
     shadowPlane.rotation.x = -Math.PI / 2;
-    shadowPlane.position.y = 0.005;
+    shadowPlane.position.y = 0.02;
     scene.add(shadowPlane);
     geometries.push(shadowPlaneGeo);
     materials.push(shadowPlaneMat);
 
-    // Shared sculpture materials (distinct roughness delta >= 0.25)
-    const primaryMetalMat = new THREE.MeshStandardMaterial({
-      color: FINISHES[0].primary,
-      map: brushed.map,
-      bumpMap: brushed.bumpMap,
-      bumpScale: 0.015,
-      metalness: 0.88,
-      roughness: 0.24,
-    });
+    // PBR material library (roughness delta >= 0.25 between adjacent metals & matte plinth)
+    const primaryMetalMat = isSoftwareGl
+      ? new THREE.MeshStandardMaterial({
+          color: FINISHES[0].primary,
+          map: brushed.map,
+          bumpMap: brushed.bumpMap,
+          bumpScale: 0.015,
+          metalness: 0.88,
+          roughness: 0.24,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: FINISHES[0].primary,
+          map: brushed.map,
+          bumpMap: brushed.bumpMap,
+          bumpScale: 0.015,
+          metalness: 0.92,
+          roughness: 0.22,
+          anisotropy: 0.75,
+          anisotropyRotation: Math.PI / 4,
+        });
     const secondaryMat = new THREE.MeshStandardMaterial({
       color: FINISHES[0].secondary,
-      metalness: 0.18,
-      roughness: 0.62,
+      metalness: 0.16,
+      roughness: 0.66,
     });
     const accentMat = new THREE.MeshStandardMaterial({
       color: FINISHES[0].accent,
-      metalness: 0.55,
-      roughness: 0.32,
+      metalness: 0.58,
+      roughness: 0.34,
     });
     const glowMat = new THREE.MeshStandardMaterial({
       color: FINISHES[0].emissive,
@@ -459,22 +540,39 @@ export const Studio3DShowcase: React.FC = () => {
         })
       : new THREE.MeshPhysicalMaterial({
           color: 0xfff5e4,
-          metalness: 0.05,
+          metalness: 0.04,
           roughness: 0.06,
-          transmission: 0.72,
-          thickness: 1.1,
-          ior: 1.52,
+          transmission: 0.76,
+          thickness: 1.2,
+          ior: 1.54,
           clearcoat: 1,
-          clearcoatRoughness: 0.08,
+          clearcoatRoughness: 0.07,
         });
     materials.push(primaryMetalMat, secondaryMat, accentMat, glowMat, crystalMat);
 
-    // Composite procedural MomiCore Studio Sculpture Group (bottom-center grounded pivot)
+    // Composite 12-part procedural MomiCore Studio Sculpture Group (bottom-center pivot y = 0)
     const studioGroup = new THREE.Group();
     scene.add(studioGroup);
 
-    // 1. Stepped octagonal base plinth
-    const baseGeo1 = new THREE.CylinderGeometry(1.95, 2.15, 0.24, 8);
+    // Floor brass inlay ring framing the stage (polygonOffset avoids coplanar flicker)
+    const inlayRingGeo = new THREE.RingGeometry(2.55, 2.63, 72);
+    const inlayRingMat = new THREE.MeshStandardMaterial({
+      color: FINISHES[0].primary,
+      metalness: 0.82,
+      roughness: 0.3,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const inlayRing = new THREE.Mesh(inlayRingGeo, inlayRingMat);
+    inlayRing.rotation.x = -Math.PI / 2;
+    inlayRing.position.y = 0.022;
+    studioGroup.add(inlayRing);
+    geometries.push(inlayRingGeo);
+    materials.push(inlayRingMat);
+
+    // 1. Stepped octagonal base plinth (grounded at y = 0)
+    const baseGeo1 = new THREE.CylinderGeometry(1.95, 2.18, 0.24, 8);
     const base1 = new THREE.Mesh(baseGeo1, secondaryMat);
     base1.position.y = 0.12;
     base1.castShadow = !isSoftwareGl;
@@ -483,7 +581,7 @@ export const Studio3DShowcase: React.FC = () => {
     geometries.push(baseGeo1);
 
     // 2. Brushed copper bezel step
-    const baseGeo2 = new THREE.CylinderGeometry(1.62, 1.72, 0.14, 32);
+    const baseGeo2 = new THREE.CylinderGeometry(1.62, 1.72, 0.14, 36);
     const base2 = new THREE.Mesh(baseGeo2, primaryMetalMat);
     base2.position.y = 0.31;
     base2.castShadow = !isSoftwareGl;
@@ -491,7 +589,7 @@ export const Studio3DShowcase: React.FC = () => {
     studioGroup.add(base2);
     geometries.push(baseGeo2);
 
-    // 3. Glowing emerald collar ring
+    // 3. Glowing collar ring
     const collarGeo = new THREE.TorusGeometry(1.48, 0.032, 16, 72);
     const collar = new THREE.Mesh(collarGeo, glowMat);
     collar.rotation.x = Math.PI / 2;
@@ -499,16 +597,45 @@ export const Studio3DShowcase: React.FC = () => {
     studioGroup.add(collar);
     geometries.push(collarGeo);
 
-    // 4. Inner raised riser drum
-    const riserGeo = new THREE.CylinderGeometry(0.95, 1.15, 0.34, 24);
+    // 4. Inner raised riser drum (lathe stepped profile)
+    const riserPoints = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(1.16, 0.0),
+      new THREE.Vector2(1.06, 0.12),
+      new THREE.Vector2(0.98, 0.26),
+      new THREE.Vector2(0.86, 0.34),
+      new THREE.Vector2(0.0, 0.34),
+    ];
+    const riserGeo = new THREE.LatheGeometry(riserPoints, 32);
     const riser = new THREE.Mesh(riserGeo, secondaryMat);
-    riser.position.y = 0.55;
+    riser.position.y = 0.38;
     riser.castShadow = !isSoftwareGl;
     riser.receiveShadow = !isSoftwareGl;
     studioGroup.add(riser);
     geometries.push(riserGeo);
 
-    // 5. Dual framing studio arches
+    // 5. Beveled ExtrudeGeometry diamond crest medallions around the plinth face
+    const emblemShape = createBeveledDiamondShape(0.11);
+    const emblemGeo = new THREE.ExtrudeGeometry(emblemShape, {
+      depth: 0.04,
+      bevelEnabled: true,
+      bevelThickness: 0.015,
+      bevelSize: 0.015,
+      bevelSegments: 2,
+    });
+    const emblemPositions = new THREE.Group();
+    const emblemCount = 4;
+    for (let i = 0; i < emblemCount; i += 1) {
+      const a = (i / emblemCount) * Math.PI * 2 + Math.PI / 4;
+      const eMesh = new THREE.Mesh(emblemGeo, primaryMetalMat);
+      eMesh.position.set(Math.cos(a) * 1.03, 0.56, Math.sin(a) * 1.03);
+      eMesh.lookAt(Math.cos(a) * 2.5, 0.56, Math.sin(a) * 2.5);
+      emblemPositions.add(eMesh);
+    }
+    studioGroup.add(emblemPositions);
+    geometries.push(emblemGeo);
+
+    // 6. Dual framing studio arches
     const archGeo = new THREE.TorusGeometry(1.62, 0.075, 20, 80, Math.PI);
     const archA = new THREE.Mesh(archGeo, primaryMetalMat);
     archA.position.y = 0.36;
@@ -523,7 +650,7 @@ export const Studio3DShowcase: React.FC = () => {
     studioGroup.add(archB);
     geometries.push(archGeo);
 
-    // 6. Outer rotating aperture ring with beveled ticks
+    // 7. Outer rotating aperture ring with instanced beveled ticks
     const apertureGroup = new THREE.Group();
     apertureGroup.position.y = 1.72;
     studioGroup.add(apertureGroup);
@@ -536,28 +663,30 @@ export const Studio3DShowcase: React.FC = () => {
 
     const tickGeo = new THREE.BoxGeometry(0.06, 0.16, 0.07);
     geometries.push(tickGeo);
-    const tickCount = 12;
+    const tickCount = 24;
     const ticks = new THREE.InstancedMesh(tickGeo, accentMat, tickCount);
-    const dummy = new THREE.Object3D();
+    const tickDummy = new THREE.Object3D();
     for (let i = 0; i < tickCount; i += 1) {
       const a = (i / tickCount) * Math.PI * 2;
-      dummy.position.set(Math.cos(a) * 1.08, Math.sin(a) * 1.08, 0);
-      dummy.rotation.set(0, 0, a + Math.PI / 2);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      ticks.setMatrixAt(i, dummy.matrix);
+      const major = i % 2 === 0;
+      tickDummy.position.set(Math.cos(a) * 1.08, Math.sin(a) * 1.08, 0);
+      tickDummy.rotation.set(0, 0, a + Math.PI / 2);
+      tickDummy.scale.set(major ? 1.1 : 0.65, major ? 1.1 : 0.6, major ? 1.0 : 0.75);
+      tickDummy.updateMatrix();
+      ticks.setMatrixAt(i, tickDummy.matrix);
     }
     ticks.instanceMatrix.needsUpdate = true;
+    ticks.computeBoundingSphere();
     apertureGroup.add(ticks);
 
-    // 7. Inner tilted gyroscope ring
+    // 8. Inner tilted gyroscope ring
     const innerRingGeo = new THREE.TorusGeometry(0.76, 0.026, 14, 56);
     const innerRing = new THREE.Mesh(innerRingGeo, glowMat);
     innerRing.position.y = 1.72;
     studioGroup.add(innerRing);
     geometries.push(innerRingGeo);
 
-    // 8. Faceted central creator crystal + brass cap nodes
+    // 9. Faceted central creator crystal + brass cap nodes
     const crystalGroup = new THREE.Group();
     crystalGroup.position.y = 1.72;
     studioGroup.add(crystalGroup);
@@ -585,7 +714,7 @@ export const Studio3DShowcase: React.FC = () => {
     crystalGroup.add(capBottom);
     geometries.push(capGeo);
 
-    // 9. Four architectural studio light pillars (instanced base + mast + lamp heads)
+    // 10. Four architectural studio light pillars
     const pillarBaseGeo = new THREE.CylinderGeometry(0.14, 0.18, 0.2, 16);
     const pillarMastGeo = new THREE.CylinderGeometry(0.032, 0.04, 2.3, 12);
     const pillarHeadGeo = new THREE.BoxGeometry(0.24, 0.14, 0.16);
@@ -593,11 +722,12 @@ export const Studio3DShowcase: React.FC = () => {
     geometries.push(pillarBaseGeo, pillarMastGeo, pillarHeadGeo, pillarStripGeo);
 
     const pillarPositions: Array<[number, number]> = [
-      [2.8, 2.1],
-      [-2.8, 2.1],
-      [2.8, -2.1],
-      [-2.8, -2.1],
+      [2.85, 2.15],
+      [-2.85, 2.15],
+      [2.85, -2.15],
+      [-2.85, -2.15],
     ];
+    const pillars: THREE.Group[] = [];
     for (const [px, pz] of pillarPositions) {
       const pGroup = new THREE.Group();
       pGroup.position.set(px, 0, pz);
@@ -624,10 +754,11 @@ export const Studio3DShowcase: React.FC = () => {
       pStrip.rotation.x = 0.35;
       pGroup.add(pStrip);
 
+      pillars.push(pGroup);
       studioGroup.add(pGroup);
     }
 
-    // 10. Subtle orbital camera-studio accent motes (instanced, calm motion)
+    // 11. Subtle orbital accent motes (instanced, frustumCulled=false for dynamic positions)
     const moteCount = isSoftwareGl ? 24 : 56;
     const moteGeo = new THREE.OctahedronGeometry(0.032, 0);
     const moteMat = new THREE.MeshStandardMaterial({
@@ -638,6 +769,7 @@ export const Studio3DShowcase: React.FC = () => {
       metalness: 0.2,
     });
     const motes = new THREE.InstancedMesh(moteGeo, moteMat, moteCount);
+    motes.frustumCulled = false;
     const moteSeeds = Array.from({ length: moteCount }, (_, i) => ({
       angle: (i / moteCount) * Math.PI * 2,
       radius: 1.9 + ((i * 37) % 100) * 0.018,
@@ -649,18 +781,28 @@ export const Studio3DShowcase: React.FC = () => {
     geometries.push(moteGeo);
     materials.push(moteMat);
 
-    // Pre-allocated scratch helpers outside loop
-    const goalPos = new THREE.Vector3();
-    const goalTarget = new THREE.Vector3();
-    const tempColorA = new THREE.Color();
-    const tempColorB = new THREE.Color();
-    const moteObj = new THREE.Object3D();
+    // Pre-warm shaders on GPU devices
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
+    // Export snapshot handler (fresh render right before toDataURL)
+    snapshotHandlerRef.current = () => {
+      renderer.render(scene, camera);
+      const dataUrl = renderer.domElement.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = `momicore-3d-studio-${controlsStateRef.current.finishId}-${controlsStateRef.current.moodId}.png`;
+      link.click();
+    };
 
     let disposed = false;
     let rafId = 0;
     let timeoutId = 0;
+    let activeSync: WebGLSync | null = null;
     let lastTime = performance.now();
     let elapsed = 0;
+    let explodedCurrent = 0;
     let lastResetSeen = controlsStateRef.current.resetNonce;
 
     const resizeObserver = new ResizeObserver(() => {
@@ -673,20 +815,36 @@ export const Studio3DShowcase: React.FC = () => {
     });
     resizeObserver.observe(container);
 
-    const scheduleNext = () => {
+    // Proper software-WebGL fenceSync afterDraw pacing per Three.js skill
+    const afterDraw = (cb: () => void) => {
       if (disposed) return;
-      if (isSoftwareGl) {
-        timeoutId = window.setTimeout(() => {
-          rafId = requestAnimationFrame(animate);
-        }, 48);
-      } else {
-        rafId = requestAnimationFrame(animate);
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (typeof gl.fenceSync !== 'function') {
+        timeoutId = window.setTimeout(cb, 80);
+        return;
       }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      activeSync = sync;
+      gl.flush();
+      const poll = () => {
+        if (disposed) return;
+        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          timeoutId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) {
+            gl.deleteSync(sync);
+            if (activeSync === sync) activeSync = null;
+          }
+          timeoutId = window.setTimeout(cb, 80);
+        }
+      };
+      timeoutId = window.setTimeout(poll, 5);
     };
 
-    const animate = (now: number) => {
+    const tick = (now: number) => {
       if (disposed) return;
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      const dt = Math.min((now - lastTime) / 1000, 0.08);
       lastTime = now;
       elapsed += dt;
 
@@ -694,31 +852,41 @@ export const Studio3DShowcase: React.FC = () => {
       const finish = FINISHES.find(f => f.id === state.finishId) || FINISHES[0];
       const mood = MOODS.find(m => m.id === state.moodId) || MOODS[0];
 
-      // Smoothly damp material finish colors
+      // Exponential damping for materials & lighting
       const lerpLambda = 5.5;
-      primaryMetalMat.color.lerp(tempColorA.setHex(finish.primary), 1 - Math.exp(-lerpLambda * dt));
-      secondaryMat.color.lerp(tempColorA.setHex(finish.secondary), 1 - Math.exp(-lerpLambda * dt));
-      accentMat.color.lerp(tempColorA.setHex(finish.accent), 1 - Math.exp(-lerpLambda * dt));
-      glowMat.color.lerp(tempColorA.setHex(finish.emissive), 1 - Math.exp(-lerpLambda * dt));
-      glowMat.emissive.lerp(tempColorB.setHex(finish.emissive), 1 - Math.exp(-lerpLambda * dt));
-      if (crystalMat instanceof THREE.MeshStandardMaterial && !(crystalMat instanceof THREE.MeshPhysicalMaterial)) {
-        crystalMat.emissive.lerp(tempColorA.setHex(finish.emissive), 1 - Math.exp(-lerpLambda * dt));
+      const alpha = 1 - Math.exp(-lerpLambda * dt);
+
+      primaryMetalMat.color.lerp(_tempColorA.setHex(finish.primary), alpha);
+      inlayRingMat.color.lerp(_tempColorA.setHex(finish.primary), alpha);
+      secondaryMat.color.lerp(_tempColorA.setHex(finish.secondary), alpha);
+      accentMat.color.lerp(_tempColorA.setHex(finish.accent), alpha);
+      glowMat.color.lerp(_tempColorA.setHex(finish.emissive), alpha);
+      glowMat.emissive.lerp(_tempColorB.setHex(finish.emissive), alpha);
+      if (
+        crystalMat instanceof THREE.MeshStandardMaterial &&
+        !(crystalMat instanceof THREE.MeshPhysicalMaterial)
+      ) {
+        crystalMat.emissive.lerp(_tempColorA.setHex(finish.emissive), alpha);
       }
 
-      // Smoothly damp lighting mood & atmosphere
       if (scene.background instanceof THREE.Color) {
-        scene.background.lerp(tempColorA.setHex(mood.bg), 1 - Math.exp(-lerpLambda * dt));
+        scene.background.lerp(_tempColorA.setHex(mood.bg), alpha);
       }
-      fog.color.lerp(tempColorA.setHex(mood.fog), 1 - Math.exp(-lerpLambda * dt));
+      fog.color.lerp(_tempColorA.setHex(mood.fog), alpha);
       fog.density = THREE.MathUtils.damp(fog.density, mood.fogDensity, lerpLambda, dt);
-      keyLight.color.lerp(tempColorA.setHex(mood.keyColor), 1 - Math.exp(-lerpLambda * dt));
+      keyLight.color.lerp(_tempColorA.setHex(mood.keyColor), alpha);
       keyLight.intensity = THREE.MathUtils.damp(keyLight.intensity, mood.keyIntensity, lerpLambda, dt);
-      hemiLight.color.lerp(tempColorA.setHex(mood.hemiSky), 1 - Math.exp(-lerpLambda * dt));
-      hemiLight.groundColor.lerp(tempColorB.setHex(mood.hemiGround), 1 - Math.exp(-lerpLambda * dt));
-      hemiLight.intensity = THREE.MathUtils.damp(hemiLight.intensity, mood.hemiIntensity, lerpLambda, dt);
-      rimLight.color.lerp(tempColorA.setHex(mood.rimColor), 1 - Math.exp(-lerpLambda * dt));
+      hemiLight.color.lerp(_tempColorA.setHex(mood.hemiSky), alpha);
+      hemiLight.groundColor.lerp(_tempColorB.setHex(mood.hemiGround), alpha);
+      hemiLight.intensity = THREE.MathUtils.damp(
+        hemiLight.intensity,
+        mood.hemiIntensity,
+        lerpLambda,
+        dt
+      );
+      rimLight.color.lerp(_tempColorA.setHex(mood.rimColor), alpha);
       rimLight.intensity = THREE.MathUtils.damp(rimLight.intensity, mood.rimIntensity, lerpLambda, dt);
-      floorMat.color.lerp(tempColorA.setHex(mood.floorColor), 1 - Math.exp(-lerpLambda * dt));
+      floorMat.color.lerp(_tempColorA.setHex(mood.floorColor), alpha);
       renderer.toneMappingExposure = THREE.MathUtils.damp(
         renderer.toneMappingExposure,
         mood.exposure,
@@ -726,60 +894,103 @@ export const Studio3DShowcase: React.FC = () => {
         dt
       );
 
+      // Smooth exploded-view layer separation
+      explodedCurrent = THREE.MathUtils.damp(explodedCurrent, state.exploded, 6.5, dt);
+      const ex = explodedCurrent;
+
+      base2.position.y = 0.31 + ex * 0.14;
+      collar.position.y = 0.385 + ex * 0.28;
+      riser.position.y = 0.38 + ex * 0.38;
+      emblemPositions.position.y = ex * 0.38;
+      archA.position.y = 0.36 + ex * 0.52;
+      archB.position.y = 0.36 + ex * 0.72;
+      apertureGroup.position.y = 1.72 + ex * 0.95;
+      innerRing.position.y = 1.72 + ex * 1.15;
+      crystalGroup.position.y = 1.72 + Math.sin(elapsed * 1.15) * 0.065 + ex * 1.35;
+      capTop.position.y = 0.72 + ex * 0.48;
+      capBottom.position.y = -0.72 - ex * 0.48;
+
+      pillars.forEach((pGroup, idx) => {
+        const [px, pz] = pillarPositions[idx];
+        const scale = 1 + ex * 0.34;
+        pGroup.position.set(px * scale, 0, pz * scale);
+      });
+
       // Gentle mechanical animation
       apertureGroup.rotation.y = elapsed * 0.24;
       apertureGroup.rotation.z = Math.sin(elapsed * 0.45) * 0.08;
       innerRing.rotation.x = Math.PI * 0.3 + elapsed * 0.36;
       innerRing.rotation.y = -elapsed * 0.28;
       crystalGroup.rotation.y = -elapsed * 0.42;
-      crystalGroup.position.y = 1.72 + Math.sin(elapsed * 1.15) * 0.065;
       core.rotation.x = elapsed * 0.6;
 
       for (let i = 0; i < moteCount; i += 1) {
         const seed = moteSeeds[i];
         const a = seed.angle + elapsed * seed.speed;
-        moteObj.position.set(
-          Math.cos(a) * seed.radius,
-          seed.height + Math.sin(elapsed * 0.9 + seed.phase) * 0.14,
-          Math.sin(a) * seed.radius
+        const r = seed.radius + ex * 0.6;
+        _moteDummy.position.set(
+          Math.cos(a) * r,
+          seed.height + Math.sin(elapsed * 0.9 + seed.phase) * 0.14 + ex * 0.35,
+          Math.sin(a) * r
         );
-        moteObj.rotation.set(elapsed * 0.5 + seed.phase, a, 0);
-        moteObj.scale.setScalar(0.75 + Math.sin(elapsed * 1.4 + seed.phase) * 0.22);
-        moteObj.updateMatrix();
-        motes.setMatrixAt(i, moteObj.matrix);
+        _moteDummy.rotation.set(elapsed * 0.5 + seed.phase, a, 0);
+        _moteDummy.scale.setScalar(0.75 + Math.sin(elapsed * 1.4 + seed.phase) * 0.22);
+        _moteDummy.updateMatrix();
+        motes.setMatrixAt(i, _moteDummy.matrix);
       }
       motes.instanceMatrix.needsUpdate = true;
 
-      // Handle reset / camera preset transition
+      // Smooth camera preset / reset transitions
       if (state.resetNonce !== lastResetSeen) {
         lastResetSeen = state.resetNonce;
         state.cameraGoalPending = true;
       }
       if (state.cameraGoalPending) {
         const preset = CAMERA_PRESETS[state.cameraPreset];
-        goalPos.set(...preset.pos);
-        goalTarget.set(...preset.target);
-        camera.position.lerp(goalPos, 1 - Math.exp(-4.5 * dt));
-        controls.target.lerp(goalTarget, 1 - Math.exp(-4.5 * dt));
-        if (camera.position.distanceTo(goalPos) < 0.03 && controls.target.distanceTo(goalTarget) < 0.03) {
+        _goalPos.set(...preset.pos);
+        _goalTarget.set(...preset.target);
+        camera.position.lerp(_goalPos, 1 - Math.exp(-4.8 * dt));
+        controls.target.lerp(_goalTarget, 1 - Math.exp(-4.8 * dt));
+        if (
+          camera.position.distanceTo(_goalPos) < 0.03 &&
+          controls.target.distanceTo(_goalTarget) < 0.03
+        ) {
           state.cameraGoalPending = false;
         }
       }
 
-      controls.autoRotate = state.autoRotate && !state.cameraGoalPending;
+      controls.autoRotate = !isSoftwareGl && state.autoRotate && !state.cameraGoalPending;
       controls.update();
 
       renderer.render(scene, camera);
-      scheduleNext();
+
+      if (isSoftwareGl) {
+        afterDraw(() => {
+          tick(performance.now());
+        });
+      } else {
+        rafId = requestAnimationFrame(tick);
+      }
     };
 
-    rafId = requestAnimationFrame(animate);
+    rafId = requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
+      snapshotHandlerRef.current = null;
       cancelAnimationFrame(rafId);
       window.clearTimeout(timeoutId);
+      if (activeSync) {
+        try {
+          (renderer.getContext() as WebGL2RenderingContext).deleteSync(activeSync);
+        } catch {
+          // ignore if context already lost
+        }
+        activeSync = null;
+      }
       resizeObserver.disconnect();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.removeEventListener('start', cancelPendingGoal);
       controls.dispose();
       envTarget.dispose();
@@ -795,12 +1006,13 @@ export const Studio3DShowcase: React.FC = () => {
 
   const handleResetView = () => {
     setCameraPreset('hero');
+    setExploded(0);
     controlsStateRef.current.cameraGoalPending = true;
     controlsStateRef.current.resetNonce += 1;
   };
 
   return (
-    <div className="relative h-[500px] sm:h-[580px] w-full overflow-hidden rounded-3xl border border-[#d89756]/35 bg-[#120408]">
+    <div className="relative h-[540px] sm:h-[620px] w-full overflow-hidden rounded-3xl border border-[#d89756]/35 bg-[#120408]">
       {webglError ? (
         <div className="flex h-full flex-col items-center justify-center p-8 text-center space-y-3">
           <Box className="h-9 w-9 text-[#eeb97a]" />
@@ -811,9 +1023,19 @@ export const Studio3DShowcase: React.FC = () => {
         <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
       )}
 
-      {/* Subtle corner title only — zero side-cards occluding viewport */}
-      <div className="pointer-events-none absolute top-4 left-4">
-        <div className="rounded-xl border border-[#d89756]/35 bg-[#19050b]/85 px-3.5 py-2">
+      {contextLost && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#120408]/95 p-6 text-center">
+          <div className="space-y-2 max-w-sm">
+            <Box className="mx-auto h-8 w-8 text-[#eeb97a]" />
+            <p className="text-sm font-bold text-[#fff4df]">Restoring 3D Graphics Context…</p>
+            <p className="text-xs text-[#cbbba2]">Your studio scene will resume automatically.</p>
+          </div>
+        </div>
+      )}
+
+      {/* Minimal top-left title badge — zero side-cards occluding center viewport */}
+      <div className="pointer-events-none absolute top-4 left-4 z-10">
+        <div className="rounded-xl border border-[#d89756]/35 bg-[rgba(25,5,11,0.88)] px-3.5 py-2">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[#eeb97a]">
             Interactive 3D Lab
           </p>
@@ -823,27 +1045,39 @@ export const Studio3DShowcase: React.FC = () => {
         </div>
       </div>
 
-      {/* Unified collapsible bottom control dock (solid rgba, no backdrop-blur over WebGL) */}
-      <div className="absolute bottom-3 left-3 right-3 flex justify-center pointer-events-none">
-        <div className="pointer-events-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-[#d89756]/35 bg-[#18050b]/92 shadow-2xl">
-          <button
-            type="button"
-            onClick={() => setDockOpen(prev => !prev)}
-            className="flex w-full items-center justify-between px-4 py-2 text-[11px] font-semibold text-[#f7e7c4] hover:bg-[#2a0913]/80"
-          >
-            <span className="flex items-center gap-2">
+      {/* Unified collapsible bottom control dock (solid rgba, zero backdrop-blur over WebGL) */}
+      <div className="absolute bottom-3 left-3 right-3 z-10 flex justify-center pointer-events-none">
+        <div className="pointer-events-auto w-full max-w-[940px] overflow-hidden rounded-2xl border border-[#d89756]/35 bg-[rgba(24,5,11,0.94)] shadow-2xl">
+          <div className="flex items-center justify-between px-4 py-2">
+            <button
+              type="button"
+              onClick={() => setDockOpen(prev => !prev)}
+              className="flex items-center gap-2 text-[11px] font-semibold text-[#f7e7c4] hover:text-white"
+            >
               <Palette className="h-3.5 w-3.5 text-[#eeb97a]" />
               <span>{dockOpen ? 'Hide Controls (H)' : 'Show Studio Controls (H)'}</span>
-            </span>
-            {dockOpen ? (
-              <ChevronDown className="h-3.5 w-3.5 text-[#eeb97a]" />
-            ) : (
-              <ChevronUp className="h-3.5 w-3.5 text-[#eeb97a]" />
-            )}
-          </button>
+              {dockOpen ? (
+                <ChevronDown className="h-3.5 w-3.5 text-[#eeb97a]" />
+              ) : (
+                <ChevronUp className="h-3.5 w-3.5 text-[#eeb97a]" />
+              )}
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => snapshotHandlerRef.current?.()}
+                aria-label="Save PNG snapshot"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#d89756]/30 bg-[#0e0306] px-2.5 py-1 text-[11px] font-semibold text-[#f7e7c4] hover:border-[#eeb97a]/65"
+              >
+                <Download className="h-3 w-3 text-[#eeb97a]" />
+                <span>Snapshot</span>
+              </button>
+            </div>
+          </div>
 
           {dockOpen && (
-            <div className="grid grid-cols-1 gap-3 border-t border-[#d89756]/20 px-4 py-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 border-t border-[#d89756]/20 px-4 py-3 sm:grid-cols-2 lg:grid-cols-4">
               {/* Material Finish */}
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#cbbba2]">
@@ -856,7 +1090,7 @@ export const Studio3DShowcase: React.FC = () => {
                       key={f.id}
                       type="button"
                       onClick={() => setFinishId(f.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
                         finishId === f.id
                           ? 'border-[#eeb97a] bg-[#470819] text-[#fff4df]'
                           : 'border-[#d89756]/25 bg-[#0e0306] text-[#cbbba2] hover:border-[#eeb97a]/55'
@@ -884,7 +1118,7 @@ export const Studio3DShowcase: React.FC = () => {
                       key={m.id}
                       type="button"
                       onClick={() => setMoodId(m.id)}
-                      className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                      className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
                         moodId === m.id
                           ? 'border-[#34d399] bg-[#063326] text-[#ecfdf5]'
                           : 'border-[#d89756]/25 bg-[#0e0306] text-[#cbbba2] hover:border-[#34d399]/55'
@@ -894,6 +1128,29 @@ export const Studio3DShowcase: React.FC = () => {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Exploded View Slider */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.14em] text-[#cbbba2]">
+                  <span className="flex items-center gap-1.5">
+                    <Layers className="h-3 w-3 text-[#eeb97a]" />
+                    <span>Explode</span>
+                  </span>
+                  <span className="font-mono tabular-nums text-[#eeb97a]">
+                    {Math.round(exploded * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={exploded}
+                  onChange={e => setExploded(Number(e.target.value))}
+                  aria-label="Exploded view separation"
+                  className="mt-1 h-2 w-full cursor-pointer appearance-none rounded-lg bg-[#2a0a13] accent-[#eeb97a]"
+                />
               </div>
 
               {/* Camera & Reset */}
@@ -921,7 +1178,7 @@ export const Studio3DShowcase: React.FC = () => {
                       key={pid}
                       type="button"
                       onClick={() => setCameraPreset(pid)}
-                      className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                      className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
                         cameraPreset === pid
                           ? 'border-[#eeb97a] bg-[#470819] text-[#fff4df]'
                           : 'border-[#d89756]/25 bg-[#0e0306] text-[#cbbba2] hover:border-[#eeb97a]/55'
@@ -933,7 +1190,7 @@ export const Studio3DShowcase: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleResetView}
-                    aria-label="Reset camera"
+                    aria-label="Reset camera and layers"
                     className="inline-flex items-center gap-1 rounded-lg border border-[#d89756]/30 bg-[#0e0306] px-2 py-1.5 text-[11px] font-semibold text-[#eeb97a] hover:bg-[#2a0913]"
                   >
                     <RotateCcw className="h-3 w-3" />

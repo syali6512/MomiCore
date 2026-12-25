@@ -21,6 +21,7 @@ import {
   LogIn,
   Tv,
   Music2,
+  BookOpen,
 } from 'lucide-react';
 
 interface DrawerProps {
@@ -37,7 +38,8 @@ export const Drawer: React.FC<DrawerProps> = ({ isOpen, onClose, currentUser, on
 
   const menuItems = [
     { label: 'Studios & Long Videos', icon: Tv, view: 'videos' },
-    { label: 'No-Copyright Video & Audio', icon: Music2, view: 'library' },
+    ...(FEATURES.EBOOKS_ENABLED ? [{ label: 'Ebooks', icon: BookOpen, view: 'ebooks' }] : []),
+    ...(FEATURES.MUSIC_ENABLED ? [{ label: 'No-Copyright Video & Audio', icon: Music2, view: 'library' }] : []),
     { label: 'Add Friends', icon: UserPlus, view: 'add_friends' },
     { label: 'Creator Center', icon: Sparkles, view: 'creator_center' },
     { label: 'Drafts', icon: FileText, view: 'drafts' },

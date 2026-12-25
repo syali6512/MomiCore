@@ -84,9 +84,9 @@ export const ThemeMenuButton: React.FC<ThemeMenuButtonProps> = ({
         <div
           role="menu"
           aria-label="Theme options"
-          className="absolute right-0 mt-1.5 w-48 rounded-2xl momi-modal p-1.5 z-50 border border-[#d89756]/45"
+          className="absolute right-0 mt-1.5 w-48 rounded-2xl momi-modal p-1.5 z-50 border border-[#E9DDD2]"
         >
-          <p className="px-2.5 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] momi-muted">
+          <p className="px-2.5 pt-1 pb-1.5 text-[10px] font-label font-bold uppercase tracking-[0.14em] momi-muted">
             Theme Options
           </p>
           <div className="space-y-1">
@@ -103,12 +103,12 @@ export const ThemeMenuButton: React.FC<ThemeMenuButtonProps> = ({
                     setOpen(false);
                   }}
                   className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-left transition ${
-                    active ? 'mc-btn-copper' : 'hover:bg-[#d89756]/12 momi-text'
+                    active ? 'mc-btn-copper' : 'hover:bg-[#E9DDD2]/45 momi-text'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className="w-4 h-4 rounded-full border border-[#eeb97a]/70 shrink-0"
+                      className="w-4 h-4 rounded-full border border-[#E9DDD2] shrink-0"
                       style={{ background: opt.swatch }}
                     />
                     <div className="min-w-0 leading-tight">
@@ -117,7 +117,7 @@ export const ThemeMenuButton: React.FC<ThemeMenuButtonProps> = ({
                       </span>
                       <span
                         className={`block text-[9px] truncate ${
-                          active ? 'text-[#240b11]/80 font-semibold' : 'momi-muted'
+                          active ? 'text-white/85 font-medium' : 'momi-muted'
                         }`}
                       >
                         {opt.hint}

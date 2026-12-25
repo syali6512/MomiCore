@@ -1,10 +1,14 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, lazy, Suspense } from 'react';
 import { User, AppCountdown } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { supabaseService, isOwnerEmail } from '../services/supabaseService';
 import { ShowcaseEntryItem } from './LandingPageView';
 import { LiveVisitorsWidget } from './LiveVisitorsWidget';
 import { CreatorAnalyticsPanel } from './CreatorAnalyticsPanel';
+
+const AdminToolsSection = lazy(() =>
+  import('./admin/tools/AdminToolsSection').then(m => ({ default: m.AdminToolsSection }))
+);
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { applyMomiCoreWatermarkToImageFile } from '../utils/watermark';
 import { ownerFetch } from '../lib/ownerAuth';
@@ -38,6 +42,7 @@ import {
   Lock,
   Sparkles,
   Award,
+  Wrench,
 } from 'lucide-react';
 
 interface WaitlistRow {
@@ -128,8 +133,14 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   onLogout,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'upload' | 'users' | 'showcase' | 'directory' | 'submissions' | 'waitlist' | 'countdown' | 'visitors' | 'analytics'
-  >('users');
+    'upload' | 'users' | 'showcase' | 'directory' | 'submissions' | 'waitlist' | 'countdown' | 'visitors' | 'analytics' | 'tools'
+  >(() => {
+    if (typeof window !== 'undefined') {
+      const param = new URLSearchParams(window.location.search).get('tab');
+      if (param === 'tools') return 'tools';
+    }
+    return 'users';
+  });
 
   const [platformUsers, setPlatformUsers] = useState<ManagedUserItem[]>([]);
   const [showcaseEntries, setShowcaseEntries] = useState<ShowcaseEntryItem[]>([]);
@@ -1386,7 +1397,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenPrivateAnime}
-                className="mc-btn-copper min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5"
+                className="hidden mc-btn-copper min-h-[36px] px-3 py-1.5 rounded-full text-xs font-bold items-center gap-1.5"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Anime</span>
@@ -1498,6 +1509,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
             { id: 'showcase', label: `Showcase Profiles (${showcaseProfiles.length})`, icon: Sparkles },
             { id: 'upload', label: `Posts (${showcaseEntries.length})`, icon: UploadCloud },
             { id: 'analytics', label: 'Creator Analytics', icon: BarChart3 },
+            { id: 'tools', label: 'Tools', icon: Wrench },
             { id: 'directory', label: `Verify & Monetized (${directoryEntries.length})`, icon: ShieldCheck },
             { id: 'submissions', label: `Submitted Videos (${submissions.length})`, icon: Video },
             { id: 'waitlist', label: `Waitlist (${waitlist.length})`, icon: Mail },
@@ -1524,7 +1536,18 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
           })}
         </div>
 
-        {loading ? (
+        {activeTab === 'tools' ? (
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center py-16 text-xs text-[#cbbba2] gap-2">
+                <Loader2 className="w-5 h-5 animate-spin text-[#eeb97a]" />
+                <span>Loading Admin Tools...</span>
+              </div>
+            }
+          >
+            <AdminToolsSection />
+          </Suspense>
+        ) : loading ? (
           <div className="flex items-center justify-center py-16 text-xs text-[#cbbba2] gap-2">
             <Loader2 className="w-5 h-5 animate-spin text-[#e5c158]" />
             <span>Loading owner studio data...</span>

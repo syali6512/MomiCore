@@ -18,8 +18,8 @@ export const THEME_OPTIONS: ThemeOptionItem[] = [
     mode: 'momi',
     label: 'Momi (Default)',
     shortLabel: 'Momi',
-    hint: 'Maroon & Emerald',
-    swatch: 'linear-gradient(135deg, #5e0c21 0%, #093b2d 100%)',
+    hint: 'Cream, Crimson & Gold',
+    swatch: 'linear-gradient(135deg, #BA1D2F 0%, #F6F1EC 55%, #F8B42E 100%)',
   },
   {
     mode: 'dark',
@@ -32,8 +32,8 @@ export const THEME_OPTIONS: ThemeOptionItem[] = [
     mode: 'light',
     label: 'Light',
     shortLabel: 'Light',
-    hint: 'Warm Ivory',
-    swatch: 'linear-gradient(135deg, #faf4ee 0%, #e4f2eb 100%)',
+    hint: 'Soft Cream',
+    swatch: 'linear-gradient(135deg, #FFFFFF 0%, #F6F1EC 100%)',
   },
 ];
 
@@ -60,16 +60,16 @@ export function applyThemeMode(mode: MomiThemeMode): MomiThemeMode {
   if (typeof document !== 'undefined') {
     const root = document.documentElement;
     root.setAttribute('data-theme', mode);
-    if (mode === 'light') {
-      root.classList.remove('dark');
-    } else {
+    if (mode === 'dark') {
       root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
       meta.setAttribute(
         'content',
-        mode === 'light' ? '#faf6ef' : mode === 'dark' ? '#0d0e13' : '#4b091a'
+        mode === 'dark' ? '#0d0e13' : '#F6F1EC'
       );
     }
   }

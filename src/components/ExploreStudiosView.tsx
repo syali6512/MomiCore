@@ -3,6 +3,7 @@ import { User } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
 import { MomiThemeMode } from '../lib/theme';
+import { FEATURES } from '../config/features';
 import {
   fetchStudioFollows,
   toggleStudioFollowPersisted,
@@ -33,6 +34,7 @@ import {
   Heart,
   MonitorPlay,
   Music,
+  BookOpen,
   Play,
   Search,
   Share2,
@@ -88,13 +90,23 @@ interface ExploreStudiosViewProps {
   onOpenStudio: (studio: StudioTargetInfo) => void;
   onOpenAnime?: () => void;
   onOpenMarket?: () => void;
+  onOpenEbooks?: () => void;
   onOpenMusic: () => void;
   onOpenJanuary13: () => void;
   onOpenNotifications?: () => void;
   onOpenAuth: () => void;
 }
 
-const STUDIO_CATEGORIES = ['All', 'Cinema', 'Travel', 'Fashion', 'Culinary', 'Music', 'Learning'];
+const STUDIO_CATEGORIES = [
+  'All',
+  'Cinema',
+  'Travel',
+  'Fashion',
+  'Culinary',
+  ...(FEATURES.MUSIC_ENABLED ? ['Music'] : []),
+  ...(FEATURES.EBOOKS_ENABLED ? ['Books'] : []),
+  'Learning',
+];
 
 const FEATURED_STUDIOS: ExploreStudioItem[] = [];
 
@@ -126,6 +138,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
   onOpenStudio,
   onOpenAnime,
   onOpenMarket,
+  onOpenEbooks,
   onOpenMusic,
   onOpenJanuary13,
   onOpenNotifications,
@@ -592,17 +605,31 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={onOpenMusic}
-              aria-label="Music"
-              className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
-            >
-              <Music className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Music</span>
-            </button>
+            {FEATURES.EBOOKS_ENABLED && onOpenEbooks && (
+              <button
+                type="button"
+                onClick={onOpenEbooks}
+                aria-label="Ebooks"
+                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Books</span>
+              </button>
+            )}
 
-            {onOpenAnime && (
+            {FEATURES.MUSIC_ENABLED && (
+              <button
+                type="button"
+                onClick={onOpenMusic}
+                aria-label="Music"
+                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+              >
+                <Music className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Music</span>
+              </button>
+            )}
+
+            {FEATURES.ANIME_ENABLED && onOpenAnime && (
               <button
                 type="button"
                 onClick={onOpenAnime}

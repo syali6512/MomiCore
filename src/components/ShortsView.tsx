@@ -41,6 +41,19 @@ import {
 import { ShortsRecorderModal } from './shorts/ShortsRecorderModal';
 import { BeautyCamModal } from './shorts/BeautyCamModal';
 import { UploadFilterPanel } from './shorts/UploadFilterPanel';
+import { VideoEffectsPanel } from './shorts/VideoEffectsPanel';
+import { ChromaKeyCanvasOverlay } from './shorts/ChromaKeyCanvasOverlay';
+import {
+  ChromaKeyConfig,
+  DEFAULT_CHROMA_KEY,
+  SlowMoSpeed,
+  appendEffectsToMediaUrl,
+  bakeChromaKeyIntoImageFile,
+  cycleSlowMoSpeed,
+  formatSpeedLabel,
+  parseEffectsFromMediaUrl,
+  renderVideoWithEffectsToFile,
+} from './shorts/videoEffects';
 import {
   appendFilterToMediaUrl,
   buildCssFilterString,
@@ -77,6 +90,7 @@ import {
   User as UserIcon,
   Clock,
   Sparkles,
+  Gauge,
 } from 'lucide-react';
 
 export interface ShortsProfile {
@@ -275,6 +289,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const [beautyTargetQueueId, setBeautyTargetQueueId] = useState<string | null>(null);
   const [beautyInitialFile, setBeautyInitialFile] = useState<File | null>(null);
   const [isComparingUploadFilter, setIsComparingUploadFilter] = useState(false);
+  const [isEffectsEyedropperActive, setIsEffectsEyedropperActive] = useState(false);
+  const [bakingUploadFx, setBakingUploadFx] = useState(false);
+  const [bakeUploadProgress, setBakeUploadProgress] = useState(0);
+  const [uploadImageChromaPreviewUrl, setUploadImageChromaPreviewUrl] = useState('');
+  const [shortSpeedOverrides, setShortSpeedOverrides] = useState<Record<string, SlowMoSpeed>>({});
   const [recordedFilterBadge, setRecordedFilterBadge] = useState('');
   const [pendingUploadAfterLogin, setPendingUploadAfterLogin] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -321,6 +340,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
   const slideRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const videoRefObjs = useRef<Record<string, React.MutableRefObject<HTMLVideoElement | null>>>({});
+  const getVideoRefObj = useCallback((id: string) => {
+    if (!videoRefObjs.current[id]) {
+      videoRefObjs.current[id] = { current: null };
+    }
+    return videoRefObjs.current[id];
+  }, []);
   const uploadVideoRef = useRef<HTMLVideoElement | null>(null);
   const tapTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<{ shortId: string; time: number } | null>(null);
@@ -588,13 +614,21 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     return () => observer.disconnect();
   }, [shorts]);
 
-  // Autoplay active video, pause others, sync mute state
+  // Autoplay active video, pause others, sync mute state & Slow-Mo speed
   useEffect(() => {
     shorts.forEach((item, idx) => {
       if (item.mediaType !== 'video') return;
       const vid = videoRefs.current[item.id];
       if (!vid) return;
       vid.muted = isMuted;
+      const parsedFx = parseEffectsFromMediaUrl(item.mediaUrl);
+      const effectiveSpeed = shortSpeedOverrides[item.id] ?? parsedFx.speed;
+      if (vid.playbackRate !== effectiveSpeed) {
+        vid.playbackRate = effectiveSpeed;
+      }
+      if ('preservesPitch' in vid) {
+        (vid as HTMLVideoElement & { preservesPitch: boolean }).preservesPitch = true;
+      }
       const isManuallyPaused = Boolean(pausedIds[item.id]);
       if (idx === activeIndex && !isManuallyPaused && !isUploadOpen && !isRecorderOpen && !isBeautyCamOpen && !activeProfile) {
         vid.play().catch(() => {});
@@ -602,7 +636,50 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
         vid.pause();
       }
     });
-  }, [activeIndex, shorts, isMuted, pausedIds, isUploadOpen, isRecorderOpen, isBeautyCamOpen, activeProfile]);
+  }, [activeIndex, shorts, isMuted, pausedIds, isUploadOpen, isRecorderOpen, isBeautyCamOpen, activeProfile, shortSpeedOverrides]);
+
+  // Keep single-item upload preview video playbackRate in sync with Slow-Mo setting
+  const singleQueueSpeed = uploadQueue.length === 1 ? (uploadQueue[0].playbackSpeed ?? 1) : 1;
+  useEffect(() => {
+    const vid = uploadVideoRef.current;
+    if (!vid) return;
+    vid.playbackRate = singleQueueSpeed;
+    if ('preservesPitch' in vid) {
+      (vid as HTMLVideoElement & { preservesPitch: boolean }).preservesPitch = true;
+    }
+  }, [singleQueueSpeed, uploadQueue.length, isUploadOpen]);
+
+  // Live pixel-accurate preview when Chroma Key is enabled on a queued photo upload
+  const singlePreviewImageItem =
+    uploadQueue.length === 1 && uploadQueue[0].mediaType === 'image' ? uploadQueue[0] : null;
+  useEffect(() => {
+    const item = singlePreviewImageItem;
+    if (!item || !item.chromaKey?.enabled) {
+      setUploadImageChromaPreviewUrl(prev => {
+        if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return '';
+      });
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const baked = await bakeChromaKeyIntoImageFile(item.file, item.chromaKey!);
+        if (cancelled) return;
+        const url = URL.createObjectURL(baked);
+        setUploadImageChromaPreviewUrl(prev => {
+          if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+          return url;
+        });
+      } catch {
+        // Keep original preview on error
+      }
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [singlePreviewImageItem?.id, singlePreviewImageItem?.file, singlePreviewImageItem?.chromaKey]);
 
   const scrollToSlide = useCallback(
     (targetIndex: number) => {
@@ -1007,6 +1084,55 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
     updateQueueItem(id, { status: 'queued', progress: 0, error: '' });
   };
 
+  const handleBakeQueueEffects = async (itemId: string) => {
+    const target = uploadQueueRef.current.find(i => i.id === itemId);
+    if (!target || target.mediaType !== 'video') return;
+    const speed = target.playbackSpeed ?? 1;
+    const chroma = target.chromaKey ?? DEFAULT_CHROMA_KEY;
+    const filterId = target.filterId || 'original';
+    if (speed === 1 && !chroma.enabled && filterId === 'original') return;
+
+    setUploadError('');
+    setBakingUploadFx(true);
+    setBakeUploadProgress(5);
+    try {
+      const bakedFile = await renderVideoWithEffectsToFile(target.file, {
+        speed,
+        chromaKey: chroma,
+        filterId,
+        filterIntensity: target.filterIntensity ?? 100,
+        onProgress: pct => setBakeUploadProgress(pct),
+      });
+      const nextPreviewUrl = URL.createObjectURL(bakedFile);
+      if (target.previewUrl && target.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      const nextDuration =
+        target.durationSeconds > 0 ? Math.round((target.durationSeconds / speed) * 10) / 10 : 0;
+      const labels: string[] = [];
+      if (speed !== 1) labels.push(`${speed}x Slow-Mo`);
+      if (chroma.enabled) labels.push('Chroma Key');
+      if (filterId !== 'original') labels.push(getFilterById(filterId).name);
+      updateQueueItem(itemId, {
+        file: bakedFile,
+        previewUrl: nextPreviewUrl,
+        durationSeconds: nextDuration,
+        // Reset live FX flags so upload does not double-apply baked effects
+        playbackSpeed: 1,
+        chromaKey: undefined,
+        filterId: 'original',
+        filterBadge: `Baked: ${labels.join(' + ')}`,
+      });
+      setIsEffectsEyedropperActive(false);
+      showToast('success', 'Effects baked directly into your video');
+    } catch (err: any) {
+      setUploadError(err?.message || 'Could not bake video effects.');
+    } finally {
+      setBakingUploadFx(false);
+      setBakeUploadProgress(0);
+    }
+  };
+
   const handleSubmitUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     setUploadError('');
@@ -1073,16 +1199,39 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
             if (!accessToken) {
               throw new Error('Your login session expired. Please sign in again.');
             }
+            let fileToUpload = current.file;
+            let effectsBaked = false;
+            const itemSpeed = current.playbackSpeed ?? 1;
+            const itemChroma = current.chromaKey;
+            if (itemChroma?.enabled && itemChroma.backgroundId === 'image') {
+              updateQueueItem(current.id, {
+                progress: 2,
+                statusNote: 'Baking custom background & FX into video...',
+              });
+              fileToUpload = await renderVideoWithEffectsToFile(current.file, {
+                speed: itemSpeed,
+                chromaKey: itemChroma,
+                filterId: current.filterId || 'original',
+                filterIntensity: current.filterIntensity ?? 100,
+                onProgress: pct => {
+                  updateQueueItem(current.id, {
+                    progress: Math.max(2, Math.min(25, Math.round(pct * 0.25))),
+                    statusNote: `Baking FX ${pct}%...`,
+                  });
+                },
+              });
+              effectsBaked = true;
+            }
             const resumable = await uploadVideoResumable({
               bucketName: 'shorts',
               userId: sessionUser.id,
-              file: current.file,
-              contentType: inferVideoContentType(current.file),
+              file: fileToUpload,
+              contentType: inferVideoContentType(fileToUpload),
               accessToken,
               objectPathPrefix: 'uploads/creator',
               onProgress: info => {
                 const patch: Partial<UploadQueueItem> = {
-                  bytesTotal: info.bytesTotal || current.file.size,
+                  bytesTotal: info.bytesTotal || fileToUpload.size,
                 };
                 if (info.percent >= 0) {
                   patch.progress = Math.min(92, Math.max(1, info.percent));
@@ -1102,17 +1251,29 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                 updateQueueItem(current.id, patch);
               },
             });
-            publicUrl = appendFilterToMediaUrl(
-              resumable.publicUrl,
-              current.filterId,
-              current.filterIntensity ?? 100
-            );
+            const withFilter = effectsBaked
+              ? resumable.publicUrl
+              : appendFilterToMediaUrl(
+                  resumable.publicUrl,
+                  current.filterId,
+                  current.filterIntensity ?? 100
+                );
+            publicUrl = effectsBaked
+              ? withFilter
+              : appendEffectsToMediaUrl(withFilter, {
+                  speed: itemSpeed,
+                  chromaKey: itemChroma,
+                });
           } else {
             let imageToUpload = current.file;
+            if (current.chromaKey?.enabled) {
+              updateQueueItem(current.id, { progress: 15, statusNote: 'Applying chroma key...' });
+              imageToUpload = await bakeChromaKeyIntoImageFile(imageToUpload, current.chromaKey);
+            }
             if (current.filterId && current.filterId !== 'original') {
-              updateQueueItem(current.id, { progress: 20, statusNote: 'Applying color grade...' });
+              updateQueueItem(current.id, { progress: 25, statusNote: 'Applying color grade...' });
               imageToUpload = await bakeFilterIntoImageFile(
-                current.file,
+                imageToUpload,
                 current.filterId,
                 current.filterIntensity ?? 100
               );
@@ -1985,6 +2146,8 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                 >
                   {item.mediaType === 'video' ? (() => {
                     const appliedShortFilter = parseFilterFromMediaUrl(mediaSrc);
+                    const appliedShortFx = parseEffectsFromMediaUrl(mediaSrc);
+                    const effectiveShortSpeed = shortSpeedOverrides[item.id] ?? appliedShortFx.speed;
                     const shortFilterOverlays = appliedShortFilter
                       ? getFilterOverlayProps(
                           appliedShortFilter.preset,
@@ -1996,15 +2159,18 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                       <video
                         ref={el => {
                           videoRefs.current[item.id] = el;
+                          getVideoRefObj(item.id).current = el;
                         }}
                         src={mediaSrc}
                         poster={thumbSrc}
+                        crossOrigin={appliedShortFx.chromaKey ? 'anonymous' : undefined}
                         playsInline
                         loop
                         muted={isMuted}
                         preload={Math.abs(idx - activeIndex) <= 1 ? 'auto' : 'metadata'}
                         onLoadedMetadata={e => {
                           const el = e.currentTarget;
+                          el.playbackRate = effectiveShortSpeed;
                           if (el.videoWidth > 0 && el.videoHeight > 0) {
                             const isLandscape = el.videoWidth > el.videoHeight * 1.04;
                             setLandscapeShortIds(prev =>
@@ -2013,6 +2179,11 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                           }
                           setBufferingShortIds(prev => ({ ...prev, [item.id]: false }));
                           setErrorShortIds(prev => ({ ...prev, [item.id]: false }));
+                        }}
+                        onPlay={e => {
+                          if (e.currentTarget.playbackRate !== effectiveShortSpeed) {
+                            e.currentTarget.playbackRate = effectiveShortSpeed;
+                          }
                         }}
                         onWaiting={() => setBufferingShortIds(prev => ({ ...prev, [item.id]: true }))}
                         onCanPlay={() => setBufferingShortIds(prev => ({ ...prev, [item.id]: false }))}
@@ -2030,7 +2201,18 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                           landscapeShortIds[item.id] ? 'object-contain' : 'object-cover'
                         }`}
                       />
-                      {shortFilterOverlays.tintStyle && (
+                      {appliedShortFx.chromaKey && (
+                        <ChromaKeyCanvasOverlay
+                          videoRef={getVideoRefObj(item.id)}
+                          chromaKey={appliedShortFx.chromaKey}
+                          filterPreset={appliedShortFilter?.preset}
+                          filterIntensity={appliedShortFilter?.intensity ?? 100}
+                          className={`absolute inset-0 pointer-events-none ${
+                            landscapeShortIds[item.id] ? 'object-contain' : 'object-cover'
+                          }`}
+                        />
+                      )}
+                      {shortFilterOverlays.tintStyle && !appliedShortFx.chromaKey && (
                         <div
                           className="pointer-events-none absolute inset-0"
                           style={shortFilterOverlays.tintStyle}
@@ -2320,6 +2502,39 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                       </span>
                     </button>
 
+                    {/* Slow-Mo Playback Speed Toggle */}
+                    {item.mediaType === 'video' && (() => {
+                      const baseSpeed = parseEffectsFromMediaUrl(mediaSrc).speed;
+                      const activeSpeed = shortSpeedOverrides[item.id] ?? baseSpeed;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextSpeed = cycleSlowMoSpeed(activeSpeed);
+                            setShortSpeedOverrides(prev => ({ ...prev, [item.id]: nextSpeed }));
+                            const vid = videoRefs.current[item.id];
+                            if (vid) vid.playbackRate = nextSpeed;
+                          }}
+                          aria-label={`Playback speed ${formatSpeedLabel(activeSpeed)}. Tap to change`}
+                          title="Cycle Slow-Mo Speed"
+                          className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform duration-100"
+                        >
+                          <span
+                            className={`w-9 h-9 rounded-full border backdrop-blur-md flex flex-col items-center justify-center leading-none ${
+                              activeSpeed !== 1
+                                ? 'mc-btn-copper border-[#f6d4a0]'
+                                : 'bg-black/55 border-white/20 text-white'
+                            }`}
+                          >
+                            <Gauge className="w-3 h-3 mb-0.5" />
+                            <span className="text-[9px] font-mono font-bold tabular-nums">
+                              {formatSpeedLabel(activeSpeed)}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })()}
+
                     {/* Mute / Sound */}
                     <button
                       type="button"
@@ -2528,20 +2743,49 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                             return (
                               <>
                                 {singleQueueItem.mediaType === 'video' ? (
-                                  <video
-                                    ref={uploadVideoRef}
-                                    src={singleQueueItem.previewUrl}
-                                    muted
-                                    playsInline
-                                    controls
-                                    style={
-                                      previewCss !== 'none' ? { filter: previewCss } : undefined
-                                    }
-                                    className="w-full h-full object-contain bg-black"
-                                  />
+                                  <>
+                                    <video
+                                      ref={uploadVideoRef}
+                                      src={singleQueueItem.previewUrl}
+                                      muted
+                                      playsInline
+                                      controls
+                                      onLoadedMetadata={e => {
+                                        e.currentTarget.playbackRate = singleQueueItem.playbackSpeed ?? 1;
+                                      }}
+                                      style={
+                                        previewCss !== 'none' ? { filter: previewCss } : undefined
+                                      }
+                                      className="w-full h-full object-contain bg-black"
+                                    />
+                                    {singleQueueItem.chromaKey?.enabled && (
+                                      <ChromaKeyCanvasOverlay
+                                        videoRef={uploadVideoRef}
+                                        chromaKey={singleQueueItem.chromaKey}
+                                        filterPreset={isComparingUploadFilter ? undefined : previewPreset}
+                                        filterIntensity={previewIntensity}
+                                        eyedropperActive={isEffectsEyedropperActive}
+                                        onPickColor={hex => {
+                                          updateQueueItem(singleQueueItem.id, {
+                                            chromaKey: {
+                                              ...(singleQueueItem.chromaKey || DEFAULT_CHROMA_KEY),
+                                              enabled: true,
+                                              keyColor: hex,
+                                            },
+                                          });
+                                          setIsEffectsEyedropperActive(false);
+                                        }}
+                                        className="absolute inset-0 object-contain"
+                                      />
+                                    )}
+                                  </>
                                 ) : (
                                   <img
-                                    src={singleQueueItem.previewUrl}
+                                    src={
+                                      singleQueueItem.chromaKey?.enabled && uploadImageChromaPreviewUrl
+                                        ? uploadImageChromaPreviewUrl
+                                        : singleQueueItem.previewUrl
+                                    }
                                     alt="Preview"
                                     style={
                                       previewCss !== 'none' ? { filter: previewCss } : undefined
@@ -2549,7 +2793,7 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                                     className="w-full h-full object-contain bg-black"
                                   />
                                 )}
-                                {previewOverlays.tintStyle && (
+                                {previewOverlays.tintStyle && !singleQueueItem.chromaKey?.enabled && (
                                   <div
                                     className="pointer-events-none absolute inset-0"
                                     style={previewOverlays.tintStyle}
@@ -2608,6 +2852,37 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                             onOpenBeautyCam={
                               singleQueueItem.mediaType === 'image'
                                 ? () => handleOpenBeautyCam(singleQueueItem)
+                                : undefined
+                            }
+                          />
+                        )}
+
+                        {singleQueueItem.mediaType && !queueRunning && (
+                          <VideoEffectsPanel
+                            mediaType={singleQueueItem.mediaType}
+                            durationSeconds={singleQueueItem.durationSeconds}
+                            speed={singleQueueItem.playbackSpeed ?? 1}
+                            chromaKey={singleQueueItem.chromaKey ?? DEFAULT_CHROMA_KEY}
+                            eyedropperActive={isEffectsEyedropperActive}
+                            baking={bakingUploadFx}
+                            bakeProgress={bakeUploadProgress}
+                            onChangeSpeed={nextSpeed => {
+                              updateQueueItem(singleQueueItem.id, { playbackSpeed: nextSpeed });
+                              if (uploadVideoRef.current) {
+                                uploadVideoRef.current.playbackRate = nextSpeed;
+                              }
+                            }}
+                            onChangeChromaKey={nextChroma =>
+                              updateQueueItem(singleQueueItem.id, { chromaKey: nextChroma })
+                            }
+                            onToggleEyedropper={
+                              singleQueueItem.mediaType === 'video'
+                                ? () => setIsEffectsEyedropperActive(prev => !prev)
+                                : undefined
+                            }
+                            onBakeVideo={
+                              singleQueueItem.mediaType === 'video'
+                                ? () => void handleBakeQueueEffects(singleQueueItem.id)
                                 : undefined
                             }
                           />

@@ -6,9 +6,23 @@ import {
 } from './videoFilters';
 import { VideoFilterDrawer } from './VideoFilterDrawer';
 import {
+  ChromaKeyConfig,
+  DEFAULT_CHROMA_KEY,
+  SlowMoSpeed,
+  createChromaScratchBuffers,
+  cycleSlowMoSpeed,
+  drawChromaKeyedVideoFrame,
+  formatSpeedLabel,
+  renderVideoWithEffectsToFile,
+  sampleVideoColorAtNormalizedPoint,
+} from './videoEffects';
+import { VideoEffectsPanel } from './VideoEffectsPanel';
+import {
   AlertCircle,
   Camera,
   Check,
+  Gauge,
+  Loader2,
   Mic,
   MicOff,
   RefreshCw,
@@ -16,6 +30,7 @@ import {
   Sparkles,
   Timer,
   UploadCloud,
+  Wand2,
   X,
 } from 'lucide-react';
 
@@ -23,6 +38,7 @@ interface ShortsRecorderModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUseRecordedVideo: (file: File, filterName: string) => void;
+  titleLabel?: string;
 }
 
 const MAX_SHORT_SECONDS = 60;
@@ -40,6 +56,7 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
   isOpen,
   onClose,
   onUseRecordedVideo,
+  titleLabel = 'Shorts Recorder',
 }) => {
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [micEnabled, setMicEnabled] = useState(true);
@@ -52,11 +69,16 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
   const [fileSourceUrl, setFileSourceUrl] = useState<string>('');
   const [hasLiveFrame, setHasLiveFrame] = useState(false);
 
-  // Real-time filter state
+  // Real-time filter + effects state
   const [selectedFilterId, setSelectedFilterId] = useState('original');
   const [filterIntensity, setFilterIntensity] = useState(100);
-  const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(true);
+  const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  const [isEffectsDrawerOpen, setIsEffectsDrawerOpen] = useState(false);
   const [isComparingOriginal, setIsComparingOriginal] = useState(false);
+  const [slowMoSpeed, setSlowMoSpeed] = useState<SlowMoSpeed>(1);
+  const [chromaKey, setChromaKey] = useState<ChromaKeyConfig>({ ...DEFAULT_CHROMA_KEY });
+  const [eyedropperActive, setEyedropperActive] = useState(false);
+  const [bakeProgress, setBakeProgress] = useState(0);
 
   // Recording state
   const [isRecording, setIsRecording] = useState(false);
@@ -67,7 +89,9 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
   const [exportingFile, setExportingFile] = useState(false);
 
   const sourceVideoRef = useRef<HTMLVideoElement | null>(null);
+  const reviewVideoRef = useRef<HTMLVideoElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bgImageRef = useRef<HTMLImageElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -79,6 +103,7 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
   const filterIdRef = useRef(selectedFilterId);
   const intensityRef = useRef(filterIntensity);
   const compareRef = useRef(isComparingOriginal);
+  const chromaRef = useRef(chromaKey);
   const mirroredRef = useRef(facingMode === 'user' && sourceMode === 'camera');
 
   useEffect(() => {
@@ -91,8 +116,50 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
     compareRef.current = isComparingOriginal;
   }, [isComparingOriginal]);
   useEffect(() => {
+    chromaRef.current = chromaKey;
+  }, [chromaKey]);
+  useEffect(() => {
     mirroredRef.current = facingMode === 'user' && sourceMode === 'camera';
   }, [facingMode, sourceMode]);
+
+  // Apply slow-mo speed live to loaded source video and post-record review video
+  useEffect(() => {
+    if (sourceMode === 'file' && sourceVideoRef.current) {
+      sourceVideoRef.current.playbackRate = slowMoSpeed;
+      try {
+        (sourceVideoRef.current as any).preservesPitch = true;
+      } catch {
+        // ignore
+      }
+    }
+    if (reviewVideoRef.current && sourceMode === 'camera') {
+      reviewVideoRef.current.playbackRate = slowMoSpeed;
+      try {
+        (reviewVideoRef.current as any).preservesPitch = true;
+      } catch {
+        // ignore
+      }
+    }
+  }, [slowMoSpeed, sourceMode, recordedPreviewUrl]);
+
+  // Preload custom background image when chosen for chroma key
+  useEffect(() => {
+    const url =
+      chromaKey.backgroundId === 'image' ? chromaKey.backgroundImageUrl || '' : '';
+    if (!url) {
+      bgImageRef.current = null;
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      bgImageRef.current = img;
+    };
+    img.onerror = () => {
+      bgImageRef.current = null;
+    };
+    img.src = url;
+  }, [chromaKey.backgroundId, chromaKey.backgroundImageUrl]);
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
@@ -221,10 +288,11 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
     });
   }, [micEnabled]);
 
-  // Main real-time 60fps canvas rendering loop (draws live filtered frames onto recordable canvas)
+  // Main real-time 60fps canvas rendering loop (filter + YCbCr chroma key onto recordable canvas)
   useEffect(() => {
     if (!isOpen || recordedPreviewUrl) return;
     let active = true;
+    const scratch = createChromaScratchBuffers(360, 640);
 
     const renderLoop = () => {
       if (!active) return;
@@ -236,16 +304,36 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
       if (!ctx) return;
 
       const preset = getFilterById(filterIdRef.current);
-      drawFilteredFrame(
-        ctx,
-        video,
-        canvas.width,
-        canvas.height,
-        preset,
-        intensityRef.current,
-        mirroredRef.current,
-        compareRef.current
-      );
+      const activeChroma = chromaRef.current;
+      if (activeChroma.enabled && scratch && !compareRef.current) {
+        drawChromaKeyedVideoFrame(
+          ctx,
+          video,
+          canvas.width,
+          canvas.height,
+          activeChroma,
+          scratch,
+          {
+            filterPreset: preset,
+            filterIntensity: intensityRef.current,
+            mirrored: mirroredRef.current,
+            bypassFilter: compareRef.current,
+            bgImage: bgImageRef.current,
+            processScale: 0.55,
+          }
+        );
+      } else {
+        drawFilteredFrame(
+          ctx,
+          video,
+          canvas.width,
+          canvas.height,
+          preset,
+          intensityRef.current,
+          mirroredRef.current,
+          compareRef.current
+        );
+      }
       if (!hasLiveFrame) {
         setHasLiveFrame(true);
       }
@@ -292,6 +380,7 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
       video.src = url;
       video.loop = true;
       video.muted = true;
+      video.playbackRate = slowMoSpeed;
       void video.play().catch(() => {});
     }
   };
@@ -358,6 +447,8 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
     setIsRecording(true);
     setElapsedSeconds(0);
     setIsFilterDrawerOpen(false);
+    setIsEffectsDrawerOpen(false);
+    setEyedropperActive(false);
 
     const startedAt = Date.now();
     recordTimerRef.current = window.setInterval(() => {
@@ -410,18 +501,39 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
     }
   };
 
-  const handleConfirmUseVideo = () => {
+  const handleConfirmUseVideo = async () => {
     if (!recordedBlob) return;
     setExportingFile(true);
+    setBakeProgress(0);
     const activePreset = getFilterById(selectedFilterId);
     const fileType = recordedBlob.type || (recordedExt === 'mp4' ? 'video/mp4' : 'video/webm');
-    const file = new File(
+    let file = new File(
       [recordedBlob],
       `momicore_short_${Date.now()}.${recordedExt}`,
       { type: fileType }
     );
+
+    // If recorded live from camera with Slow-Mo enabled, bake the genuine slow-motion speed into the file
+    if (sourceMode === 'camera' && slowMoSpeed !== 1) {
+      try {
+        file = await renderVideoWithEffectsToFile(file, {
+          speed: slowMoSpeed,
+          chromaKey: { ...DEFAULT_CHROMA_KEY },
+          filterId: 'original',
+          onProgress: pct => setBakeProgress(pct),
+        });
+      } catch (err: any) {
+        setCameraError(err?.message || 'Could not bake slow-mo; using recorded clip.');
+      }
+    }
+
+    const tags: string[] = [];
+    if (activePreset.id !== 'original') tags.push(activePreset.name);
+    if (slowMoSpeed !== 1) tags.push(`Slow-Mo ${formatSpeedLabel(slowMoSpeed)}`);
+    if (chromaKey.enabled) tags.push('Chroma Key');
+
     setExportingFile(false);
-    onUseRecordedVideo(file, activePreset.name);
+    onUseRecordedVideo(file, tags.join(' · ') || activePreset.name);
   };
 
   const handleClose = (e?: React.MouseEvent) => {
@@ -440,10 +552,10 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Shorts Recorder"
+      aria-label={titleLabel}
       className="fixed inset-0 z-50 bg-[#050306] text-[#fbf4e8] flex flex-col items-center justify-center overflow-hidden"
     >
-      {/* Hidden source video element feeding the real-time canvas filter pipeline */}
+      {/* Hidden source video element feeding the real-time canvas filter + chroma key pipeline */}
       <video
         ref={sourceVideoRef}
         playsInline
@@ -454,17 +566,36 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
       />
 
       <div className="relative w-full h-full max-w-[460px] mx-auto bg-black flex flex-col overflow-hidden">
-        {/* LIVE FILTERED 9:16 CANVAS OR RECORDED REVIEW PLAYER */}
+        {/* LIVE FILTERED / CHROMA-KEYED 9:16 CANVAS OR RECORDED REVIEW PLAYER */}
         <div
-          onClick={() => {
-            if (isFilterDrawerOpen && !recordedPreviewUrl) {
+          onClick={e => {
+            if (eyedropperActive && !recordedPreviewUrl && sourceVideoRef.current && previewCanvasRef.current) {
+              e.stopPropagation();
+              const rect = previewCanvasRef.current.getBoundingClientRect();
+              const nx = (e.clientX - rect.left) / Math.max(1, rect.width);
+              const ny = (e.clientY - rect.top) / Math.max(1, rect.height);
+              const sampled = sampleVideoColorAtNormalizedPoint(
+                sourceVideoRef.current,
+                nx,
+                ny,
+                facingMode === 'user' && sourceMode === 'camera'
+              );
+              if (sampled) {
+                setChromaKey(prev => ({ ...prev, enabled: true, keyColor: sampled }));
+              }
+              setEyedropperActive(false);
+              return;
+            }
+            if ((isFilterDrawerOpen || isEffectsDrawerOpen) && !recordedPreviewUrl) {
               setIsFilterDrawerOpen(false);
+              setIsEffectsDrawerOpen(false);
             }
           }}
           className="relative flex-1 w-full overflow-hidden bg-black flex items-center justify-center"
         >
           {recordedPreviewUrl ? (
             <video
+              ref={reviewVideoRef}
               src={recordedPreviewUrl}
               playsInline
               autoPlay
@@ -477,7 +608,9 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
               ref={previewCanvasRef}
               width={RECORD_W}
               height={RECORD_H}
-              className="w-full h-full object-cover"
+              className={`w-full h-full object-cover ${
+                eyedropperActive ? 'cursor-crosshair' : ''
+              }`}
             />
           )}
 
@@ -589,6 +722,7 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
                 type="button"
                 onClick={e => {
                   e.stopPropagation();
+                  setIsEffectsDrawerOpen(false);
                   setIsFilterDrawerOpen(v => !v);
                 }}
                 aria-label="Toggle video filter drawer"
@@ -604,6 +738,52 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
                   <Sparkles className="w-5 h-5" />
                 </span>
                 <span className="text-[10px] font-bold text-white drop-shadow">Filters</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  setIsFilterDrawerOpen(false);
+                  setIsEffectsDrawerOpen(v => !v);
+                }}
+                aria-label="Toggle Slow-Mo and Chroma Key effects"
+                className="flex flex-col items-center gap-1 group"
+              >
+                <span
+                  className={`w-11 h-11 rounded-full backdrop-blur-md border flex items-center justify-center shadow-lg transition ${
+                    isEffectsDrawerOpen || chromaKey.enabled || slowMoSpeed !== 1
+                      ? 'bg-[#065f46] text-emerald-50 border-emerald-300/80'
+                      : 'bg-black/55 text-white border-white/25 group-hover:border-emerald-300/75'
+                  }`}
+                >
+                  <Wand2 className="w-5 h-5" />
+                </span>
+                <span className="text-[10px] font-bold text-white drop-shadow">Effects</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  setSlowMoSpeed(prev => cycleSlowMoSpeed(prev));
+                }}
+                disabled={isRecording}
+                aria-label="Cycle slow motion speed"
+                className="flex flex-col items-center gap-1 disabled:opacity-40"
+              >
+                <span
+                  className={`w-11 h-11 rounded-full backdrop-blur-md border flex items-center justify-center shadow-lg font-mono text-[11px] font-bold ${
+                    slowMoSpeed !== 1
+                      ? 'bg-[#4b091a] border-[#eab97c] text-[#f4cf8e]'
+                      : 'bg-black/55 border-white/25 text-white'
+                  }`}
+                >
+                  {slowMoSpeed !== 1 ? formatSpeedLabel(slowMoSpeed) : <Gauge className="w-5 h-5" />}
+                </span>
+                <span className="text-[10px] font-bold text-white drop-shadow">
+                  {slowMoSpeed !== 1 ? 'Slow-Mo' : 'Speed'}
+                </span>
               </button>
 
               <button
@@ -645,8 +825,8 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
             </div>
           )}
 
-          {/* Bottom Capture Controls (above bottom edge, or hidden smoothly while reviewing) */}
-          {!recordedPreviewUrl && !isFilterDrawerOpen && (
+          {/* Bottom Capture Controls (above bottom edge, or hidden smoothly while reviewing or drawer open) */}
+          {!recordedPreviewUrl && !isFilterDrawerOpen && !isEffectsDrawerOpen && (
             <div className="absolute bottom-5 inset-x-0 z-20 flex items-center justify-around px-6">
               {/* Load Video File for Live Filtering */}
               <label className="cursor-pointer flex flex-col items-center gap-1">
@@ -734,16 +914,66 @@ export const ShortsRecorderModal: React.FC<ShortsRecorderModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleConfirmUseVideo}
+                onClick={() => void handleConfirmUseVideo()}
                 disabled={exportingFile}
-                className="flex-[1.4] min-h-[48px] rounded-full mc-btn-copper text-xs font-bold flex items-center justify-center gap-2"
+                className="flex-[1.4] min-h-[48px] rounded-full mc-btn-copper text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-65"
               >
-                <Check className="w-4 h-4" />
-                <span>Use Video</span>
+                {exportingFile ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>
+                      {slowMoSpeed !== 1 && sourceMode === 'camera'
+                        ? `Processing Slow-Mo ${bakeProgress}%`
+                        : 'Preparing...'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Use Video</span>
+                  </>
+                )}
               </button>
             </div>
           )}
         </div>
+
+        {/* REAL-TIME EFFECTS DRAWER (Slow-Mo & Chroma Key) */}
+        {!recordedPreviewUrl && isEffectsDrawerOpen && (
+          <div
+            onClick={e => e.stopPropagation()}
+            className="relative z-30 w-full rounded-t-3xl border-t border-[#d89756]/55 bg-[linear-gradient(175deg,rgba(46,8,20,0.97)_0%,rgba(6,31,24,0.98)_100%)] px-3 pt-2.5 pb-4 shadow-[0_-18px_48px_rgba(0,0,0,0.75)] space-y-2"
+          >
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <Wand2 className="w-4 h-4 text-[#eeb97a]" />
+                <span className="font-display text-sm font-bold text-[#f9eed4]">
+                  Effects · Slow-Mo &amp; Chroma Key
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEffectsDrawerOpen(false);
+                  setEyedropperActive(false);
+                }}
+                className="h-7 px-3 rounded-full mc-btn-copper text-[11px] font-bold"
+              >
+                Done
+              </button>
+            </div>
+            <VideoEffectsPanel
+              mediaType="video"
+              speed={slowMoSpeed}
+              chromaKey={chromaKey}
+              eyedropperActive={eyedropperActive}
+              onChangeSpeed={setSlowMoSpeed}
+              onChangeChromaKey={setChromaKey}
+              onToggleEyedropper={() => setEyedropperActive(prev => !prev)}
+              compact
+            />
+          </div>
+        )}
 
         {/* REAL-TIME VIDEO FILTER SELECTION DRAWER */}
         {!recordedPreviewUrl && (

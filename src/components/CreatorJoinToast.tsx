@@ -21,6 +21,8 @@ export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppresse
   const mountedAt = useRef(Date.now());
   const busy = useRef(false);
   const lastShownAt = useRef(0);
+  const showTimer = useRef<number | null>(null);
+  const hideTimer = useRef<number | null>(null);
 
   const loadSeen = useCallback(() => {
     try {
@@ -75,30 +77,32 @@ export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppresse
     if (suppressed || active || busy.current || queue.current.length === 0) return;
     busy.current = true;
     const wait = lastShownAt.current ? Math.max(0, 150000 - (Date.now() - lastShownAt.current)) : 0;
-    const show = window.setTimeout(() => {
+    showTimer.current = window.setTimeout(() => {
       const next = queue.current.shift() || null;
       if (!next) { busy.current = false; return; }
       lastShownAt.current = Date.now();
       setActive(next);
-      const hide = window.setTimeout(() => {
+      hideTimer.current = window.setTimeout(() => {
         setActive(null);
         busy.current = false;
       }, 7500);
-      // Keep the dismissal timer attached to the current display lifecycle.
-      (window as any).__momiCreatorToastHide = hide;
     }, wait);
     return () => {
-      window.clearTimeout(show);
-      const hide = (window as any).__momiCreatorToastHide;
-      if (hide) window.clearTimeout(hide);
+      if (showTimer.current !== null) window.clearTimeout(showTimer.current);
+      showTimer.current = null;
     };
   }, [active, suppressed, queueVersion]);
+
+  useEffect(() => () => {
+    if (showTimer.current !== null) window.clearTimeout(showTimer.current);
+    if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
+  }, []);
 
   useEffect(() => {
     if (suppressed) {
       setActive(null);
-      const hide = (window as any).__momiCreatorToastHide;
-      if (hide) window.clearTimeout(hide);
+      if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
+      hideTimer.current = null;
       busy.current = false;
     }
   }, [suppressed]);

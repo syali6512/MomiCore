@@ -45,6 +45,7 @@ import {
 } from './utils/authRedirect';
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { CreatorJoinToast } from './components/CreatorJoinToast';
 import { RefreshCw, X as CloseIcon, Lock, Sparkles } from 'lucide-react';
 
 const AdminDashboard = lazy(() =>
@@ -1402,6 +1403,9 @@ export default function App() {
           window.history.replaceState({}, document.title, window.location.pathname);
         }}
       />
+
+      {/* Public creator-join social proof: only verified, non-admin creator profiles */}
+      <CreatorJoinToast suppressed={isAdminRoute || isAdminSlidesRoute || (isOwner && ownerMode !== 'none')} />
 
       {/* Mobile Offline / Back-Online Indicator */}
       <OfflineIndicator

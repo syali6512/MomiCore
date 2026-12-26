@@ -15,10 +15,12 @@ const LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
 export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppressed = false }) => {
   const [active, setActive] = useState<CreatorJoin | null>(null);
+  const [, setQueueVersion] = useState(0);
   const queue = useRef<CreatorJoin[]>([]);
   const seen = useRef<Set<string>>(new Set());
   const mountedAt = useRef(Date.now());
   const busy = useRef(false);
+  const lastShownAt = useRef(0);
 
   const loadSeen = useCallback(() => {
     try {
@@ -56,6 +58,7 @@ export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppresse
         rememberSeen(row.id);
         queue.current.push(row);
       }
+      if (fresh.length) setQueueVersion(version => version + 1);
     } catch {
       // Public join notices remain silent if profile visibility is restricted.
     }
@@ -71,21 +74,33 @@ export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppresse
   useEffect(() => {
     if (suppressed || active || busy.current || queue.current.length === 0) return;
     busy.current = true;
-    const next = queue.current.shift() || null;
-    if (!next) {
-      busy.current = false;
-      return;
-    }
-    setActive(next);
-    const hide = window.setTimeout(() => {
-      setActive(null);
-      busy.current = false;
-    }, 7500);
-    return () => window.clearTimeout(hide);
-  }, [active, suppressed, queue.current.length]);
+    const wait = lastShownAt.current ? Math.max(0, 150000 - (Date.now() - lastShownAt.current)) : 0;
+    const show = window.setTimeout(() => {
+      const next = queue.current.shift() || null;
+      if (!next) { busy.current = false; return; }
+      lastShownAt.current = Date.now();
+      setActive(next);
+      const hide = window.setTimeout(() => {
+        setActive(null);
+        busy.current = false;
+      }, 7500);
+      // Keep the dismissal timer attached to the current display lifecycle.
+      (window as any).__momiCreatorToastHide = hide;
+    }, wait);
+    return () => {
+      window.clearTimeout(show);
+      const hide = (window as any).__momiCreatorToastHide;
+      if (hide) window.clearTimeout(hide);
+    };
+  }, [active, suppressed, queueVersion]);
 
   useEffect(() => {
-    if (suppressed) setActive(null);
+    if (suppressed) {
+      setActive(null);
+      const hide = (window as any).__momiCreatorToastHide;
+      if (hide) window.clearTimeout(hide);
+      busy.current = false;
+    }
   }, [suppressed]);
 
   if (!active || suppressed) return null;

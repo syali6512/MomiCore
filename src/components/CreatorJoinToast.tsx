@@ -11,7 +11,6 @@ type CreatorJoin = {
 };
 
 const SEEN_KEY = 'momicore_seen_creator_join_events_v1';
-const LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
 export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppressed = false }) => {
   const [active, setActive] = useState<CreatorJoin | null>(null);
@@ -45,7 +44,7 @@ export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppresse
   const refresh = useCallback(async () => {
     if (!isSupabaseConfigured || document.visibilityState === 'hidden') return;
     try {
-      const since = new Date(Math.max(mountedAt.current - LOOKBACK_MS, Date.now() - LOOKBACK_MS)).toISOString();
+      const since = new Date(mountedAt.current).toISOString();
       const { data, error } = await supabase
         .from('profiles')
         .select('id, username, name, avatar, created_at')
@@ -100,6 +99,8 @@ export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppresse
 
   useEffect(() => {
     if (suppressed) {
+      mountedAt.current = Date.now();
+      queue.current = [];
       setActive(null);
       if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
       hideTimer.current = null;

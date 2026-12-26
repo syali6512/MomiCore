@@ -42,7 +42,7 @@ export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppresse
   }, []);
 
   const refresh = useCallback(async () => {
-    if (!isSupabaseConfigured || document.visibilityState === 'hidden') return;
+    if (suppressed || !isSupabaseConfigured || document.visibilityState === 'hidden') return;
     try {
       const since = new Date(mountedAt.current).toISOString();
       const { data, error } = await supabase
@@ -63,7 +63,7 @@ export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppresse
     } catch {
       // Public join notices remain silent if profile visibility is restricted.
     }
-  }, [rememberSeen]);
+  }, [rememberSeen, suppressed]);
 
   useEffect(() => {
     loadSeen();

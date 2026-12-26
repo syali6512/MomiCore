@@ -130,7 +130,7 @@ export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppresse
           <div className="mt-0.5 truncate text-sm font-semibold">{label}</div>
           <div className="text-[10px] text-white/55">Welcome to the creator community</div>
         </div>
-        <button type="button" aria-label="Dismiss notification" onClick={() => setActive(null)} className="shrink-0 rounded-full p-1 text-white/55 hover:bg-white/10 hover:text-white">
+        <button type="button" aria-label="Dismiss notification" onClick={() => { if (hideTimer.current !== null) window.clearTimeout(hideTimer.current); hideTimer.current = null; busy.current = false; setActive(null); }} className="shrink-0 rounded-full p-1 text-white/55 hover:bg-white/10 hover:text-white">
           <X className="h-4 w-4" />
         </button>
       </div>

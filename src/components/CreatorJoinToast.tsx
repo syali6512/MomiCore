@@ -14,7 +14,7 @@ const SEEN_KEY = 'momicore_seen_creator_join_events_v1';
 
 export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppressed = false }) => {
   const [active, setActive] = useState<CreatorJoin | null>(null);
-  const [, setQueueVersion] = useState(0);
+  const [queueVersion, setQueueVersion] = useState(0);
   const queue = useRef<CreatorJoin[]>([]);
   const seen = useRef<Set<string>>(new Set());
   const mountedAt = useRef(Date.now());

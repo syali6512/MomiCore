@@ -50,6 +50,7 @@ export const CreatorJoinToast: React.FC<{ suppressed?: boolean }> = ({ suppresse
         .select('id, username, name, avatar, created_at')
         .eq('is_confirmed', true)
         .eq('is_admin', false)
+        .eq('role', 'creator')
         .gte('created_at', since)
         .order('created_at', { ascending: true })
         .limit(30);

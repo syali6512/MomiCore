@@ -1708,6 +1708,7 @@ async function startServer(): Promise<void> {
         trimmed.startsWith('/media/') ||
         trimmed.startsWith('/shorts-media/') ||
         trimmed.startsWith('/slides-media/') ||
+        trimmed.startsWith('/pioneers-media/') ||
         trimmed.startsWith('/src/assets/')) &&
       !trimmed.includes('..') &&
       !/[\s<>"'`\\]/.test(trimmed)
@@ -5026,6 +5027,261 @@ async function startServer(): Promise<void> {
     slidesStore = slidesStore.filter(s => s.slideNumber !== slideNumber);
     persistSlidesStore();
     res.json({ ok: true, slides: slidesStore });
+  });
+
+  // ---------------- MOMICORE PIONEERS CONSTELLATION STORE & API ----------------
+  type PioneerVisibilityServer = 'public' | 'private';
+
+  interface PioneerRecordServer {
+    id: string;
+    name: string;
+    imageUrl: string;
+    joinedAt: string;
+    role?: string;
+    handle?: string;
+    note?: string;
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  interface PioneersStoreServer {
+    visibility: PioneerVisibilityServer;
+    pioneers: PioneerRecordServer[];
+    updatedAt: string;
+  }
+
+  const PIONEERS_STORE_PATH = path.resolve(DATA_DIR, 'pioneers.json');
+  const PIONEERS_MEDIA_DIR = path.resolve(DATA_DIR, 'pioneers_media');
+  fs.mkdirSync(PIONEERS_MEDIA_DIR, { recursive: true });
+  app.use('/pioneers-media', express.static(PIONEERS_MEDIA_DIR, { maxAge: '7d' }));
+
+  function loadPioneersStore(): PioneersStoreServer {
+    try {
+      if (fs.existsSync(PIONEERS_STORE_PATH)) {
+        const raw = fs.readFileSync(PIONEERS_STORE_PATH, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          const visibility: PioneerVisibilityServer =
+            parsed.visibility === 'public' ? 'public' : 'private';
+          const pioneers: PioneerRecordServer[] = Array.isArray(parsed.pioneers)
+            ? parsed.pioneers.filter(
+                (item: any) =>
+                  item &&
+                  typeof item.id === 'string' &&
+                  typeof item.name === 'string' &&
+                  typeof item.imageUrl === 'string'
+              )
+            : [];
+          return {
+            visibility,
+            pioneers,
+            updatedAt:
+              typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+          };
+        }
+      }
+    } catch {
+      // Fallback to empty private archive
+    }
+    return {
+      visibility: 'private',
+      pioneers: [],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  let pioneersStore: PioneersStoreServer = loadPioneersStore();
+
+  function persistPioneersStore(): void {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = `${PIONEERS_STORE_PATH}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(pioneersStore, null, 2), {
+        encoding: 'utf8',
+        mode: 0o600,
+      });
+      fs.renameSync(tmp, PIONEERS_STORE_PATH);
+    } catch {
+      // Ignore write errors in restricted FS
+    }
+  }
+
+  // Public read: strictly hides pioneer records when visibility is private
+  app.get('/api/pioneers', (_req: Request, res: Response) => {
+    res.json({
+      visibility: pioneersStore.visibility,
+      pioneers: pioneersStore.visibility === 'public' ? pioneersStore.pioneers : [],
+      updatedAt: pioneersStore.updatedAt,
+    });
+  });
+
+  // Owner-only full read (works regardless of Public/Private toggle)
+  app.get('/api/admin/pioneers', requireOwner, (_req: Request, res: Response) => {
+    res.json(pioneersStore);
+  });
+
+  // Owner-only instant Public / Private toggle
+  app.put('/api/admin/pioneers/visibility', requireOwner, (req: Request, res: Response) => {
+    const rawVis = req.body?.visibility;
+    if (rawVis !== 'public' && rawVis !== 'private') {
+      res.status(400).json({ error: 'Visibility must be "public" or "private".' });
+      return;
+    }
+    pioneersStore = {
+      ...pioneersStore,
+      visibility: rawVis,
+      updatedAt: new Date().toISOString(),
+    };
+    persistPioneersStore();
+    res.json(pioneersStore);
+  });
+
+  // Owner-only untouched portrait upload (preserves exact original image bytes)
+  app.post(
+    '/api/admin/pioneers/upload',
+    requireOwner,
+    express.raw({ type: '*/*', limit: '20mb' }),
+    (req: Request, res: Response) => {
+      const contentType = String(req.headers['content-type'] || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      const ext = ALLOWED_SLIDE_IMAGE_MIME_EXT[contentType];
+      if (!ext) {
+        res.status(400).json({
+          error: 'Unsupported image format. Please upload JPG, PNG, WEBP, or GIF.',
+        });
+        return;
+      }
+      const buf = req.body;
+      if (!Buffer.isBuffer(buf) || buf.length === 0) {
+        res.status(400).json({ error: 'Uploaded portrait file was empty.' });
+        return;
+      }
+      if (buf.length > 20 * 1024 * 1024) {
+        res.status(413).json({ error: 'Portrait exceeds the 20MB upload limit.' });
+        return;
+      }
+
+      const fileName = `pioneer_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${ext}`;
+      const diskPath = path.resolve(PIONEERS_MEDIA_DIR, fileName);
+      if (!diskPath.startsWith(PIONEERS_MEDIA_DIR + path.sep)) {
+        res.status(400).json({ error: 'Invalid upload path.' });
+        return;
+      }
+      fs.writeFileSync(diskPath, buf, { mode: 0o644 });
+      res.status(201).json({
+        imageUrl: `/pioneers-media/${fileName}`,
+        bytes: buf.length,
+      });
+    }
+  );
+
+  // Owner-only add pioneer
+  app.post('/api/admin/pioneers', requireOwner, (req: Request, res: Response) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+    if (!name) {
+      res.status(400).json({ error: "Pioneer's exact name is required." });
+      return;
+    }
+    const imageUrl = sanitizeSafeMediaUrl(req.body?.imageUrl, '');
+    if (!imageUrl) {
+      res.status(400).json({ error: 'Please upload or provide a valid portrait image.' });
+      return;
+    }
+    const joinedAt =
+      typeof req.body?.joinedAt === 'string' && req.body.joinedAt.trim()
+        ? req.body.joinedAt.trim().slice(0, 60)
+        : new Date().toISOString().slice(0, 10);
+    const role = typeof req.body?.role === 'string' ? req.body.role.trim().slice(0, 60) : '';
+    const handle = typeof req.body?.handle === 'string' ? req.body.handle.trim().slice(0, 50) : '';
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 320) : '';
+    const now = new Date().toISOString();
+    const record: PioneerRecordServer = {
+      id: `pnr_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      name,
+      imageUrl,
+      joinedAt,
+      role: role || undefined,
+      handle: handle || undefined,
+      note: note || undefined,
+      createdAt: now,
+      updatedAt: now,
+    };
+    pioneersStore = {
+      ...pioneersStore,
+      pioneers: [...pioneersStore.pioneers, record],
+      updatedAt: now,
+    };
+    persistPioneersStore();
+    res.status(201).json({ pioneer: record, ...pioneersStore });
+  });
+
+  // Owner-only update pioneer
+  app.put('/api/admin/pioneers/:id', requireOwner, (req: Request, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    const existing = pioneersStore.pioneers.find(p => p.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Pioneer not found.' });
+      return;
+    }
+    const name =
+      typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : existing.name;
+    if (!name) {
+      res.status(400).json({ error: "Pioneer's exact name is required." });
+      return;
+    }
+    const imageUrl =
+      typeof req.body?.imageUrl === 'string'
+        ? sanitizeSafeMediaUrl(req.body.imageUrl, existing.imageUrl)
+        : existing.imageUrl;
+    const joinedAt =
+      typeof req.body?.joinedAt === 'string'
+        ? req.body.joinedAt.trim().slice(0, 60) || existing.joinedAt
+        : existing.joinedAt;
+    const role =
+      typeof req.body?.role === 'string' ? req.body.role.trim().slice(0, 60) : existing.role || '';
+    const handle =
+      typeof req.body?.handle === 'string'
+        ? req.body.handle.trim().slice(0, 50)
+        : existing.handle || '';
+    const note =
+      typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 320) : existing.note || '';
+    const now = new Date().toISOString();
+    const updated: PioneerRecordServer = {
+      ...existing,
+      name,
+      imageUrl,
+      joinedAt,
+      role: role || undefined,
+      handle: handle || undefined,
+      note: note || undefined,
+      updatedAt: now,
+    };
+    pioneersStore = {
+      ...pioneersStore,
+      pioneers: pioneersStore.pioneers.map(p => (p.id === id ? updated : p)),
+      updatedAt: now,
+    };
+    persistPioneersStore();
+    res.json({ pioneer: updated, ...pioneersStore });
+  });
+
+  // Owner-only delete pioneer
+  app.delete('/api/admin/pioneers/:id', requireOwner, (req: Request, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    const exists = pioneersStore.pioneers.some(p => p.id === id);
+    if (!exists) {
+      res.status(404).json({ error: 'Pioneer not found.' });
+      return;
+    }
+    pioneersStore = {
+      ...pioneersStore,
+      pioneers: pioneersStore.pioneers.filter(p => p.id !== id),
+      updatedAt: new Date().toISOString(),
+    };
+    persistPioneersStore();
+    res.json({ ok: true, ...pioneersStore });
   });
 
   const isProd = process.env.NODE_ENV === 'production';

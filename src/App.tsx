@@ -75,6 +75,11 @@ const LiveStreamsView = lazy(() =>
 const ChatHeadsDock = lazy(() =>
   import('./components/messenger/ChatHeadsDock').then(m => ({ default: m.ChatHeadsDock }))
 );
+const PioneersConstellationView = lazy(() =>
+  import('./components/pioneers/PioneersConstellationView').then(m => ({
+    default: m.PioneersConstellationView,
+  }))
+);
 
 export type AppRoute =
   | '/'
@@ -101,6 +106,7 @@ export type AppRoute =
   | '/sphere'
   | '/momisphere'
   | '/live'
+  | '/pioneers'
   | '/notifications'
   | '/assistant'
   | '/admin'
@@ -225,6 +231,7 @@ export default function App() {
     pathname === '/momisphere' ||
     pathname.startsWith('/momisphere/');
   const isLiveRoute = pathname === '/live' || pathname.startsWith('/live/');
+  const isPioneersRoute = pathname === '/pioneers' || pathname.startsWith('/pioneers/');
   const isNotificationsRoute =
     pathname === '/notifications' || pathname.startsWith('/notifications/');
   const isAssistantRoute = pathname === '/assistant' || pathname.startsWith('/assistant/');
@@ -756,6 +763,7 @@ export default function App() {
     !isLiteRoute &&
     !isMessengerRoute &&
     !isLiveRoute &&
+    !isPioneersRoute &&
     !isAuthRoute &&
     !isAssistantRoute &&
     !isJanuary13Route &&
@@ -767,6 +775,7 @@ export default function App() {
     isLiteRoute ||
     isMessengerRoute ||
     isLiveRoute ||
+    isPioneersRoute ||
     isAuthRoute ||
     isAssistantRoute ||
     isAdminRoute ||
@@ -803,7 +812,12 @@ export default function App() {
           </button>
         </div>
       )}
-      {isAdminAuthVerified && !isAssistantRoute && !isAuthRoute && !isAdminRoute && !isAdminSlidesRoute && (
+      {isAdminAuthVerified &&
+        !isAssistantRoute &&
+        !isAuthRoute &&
+        !isAdminRoute &&
+        !isAdminSlidesRoute &&
+        !isPioneersRoute && (
         <button
           type="button"
           onClick={() => navigateTo('/assistant')}
@@ -902,6 +916,19 @@ export default function App() {
         />
       ) : isForgotRoute ? (
         <ForgotPasswordPage onNavigate={navigateTo} />
+      ) : isPioneersRoute ? (
+        <Suspense
+          fallback={
+            <div className="min-h-[100dvh] bg-[#020A07] flex items-center justify-center text-xs font-label uppercase tracking-[0.22em] text-[#D4AF5A]">
+              Aligning constellation…
+            </div>
+          }
+        >
+          <PioneersConstellationView
+            isOwner={isOwner}
+            onBack={() => navigateTo('/')}
+          />
+        </Suspense>
       ) : isJanuary13Route ? (
         <January13Page
           currentUser={currentUser}
@@ -1325,6 +1352,7 @@ export default function App() {
             navigateTo('/');
           }}
           onOpenAdminSlides={() => navigateTo('/admin/slides')}
+          onOpenPioneers={() => navigateTo('/pioneers')}
           onOpenPrivateAnime={
             FEATURES.ANIME_ENABLED && isAdminAuthVerified
               ? () => {
@@ -1378,6 +1406,7 @@ export default function App() {
           isMusicPlaying={FEATURES.MUSIC_ENABLED ? isMusicPlaying : false}
           onPlayMusicTrack={FEATURES.MUSIC_ENABLED ? handlePlayMusicTrack : undefined}
           onOpenJanuary13={() => navigateTo('/january-13')}
+          onOpenPioneers={() => navigateTo('/pioneers')}
           onOpenProfile={() => {
             setViewedStudioTarget(null);
             navigateTo('/profile');
@@ -1397,7 +1426,7 @@ export default function App() {
       )}
 
       {/* Persistent Bottom Music Player (hidden when MUSIC_ENABLED is false) */}
-      {FEATURES.MUSIC_ENABLED && !isLiteRoute && !isMessengerRoute && !isLiveRoute && (
+      {FEATURES.MUSIC_ENABLED && !isLiteRoute && !isMessengerRoute && !isLiveRoute && !isPioneersRoute && (
         <BottomMusicPlayer
           track={currentMusicTrack}
           isPlaying={isMusicPlaying}
@@ -1423,6 +1452,7 @@ export default function App() {
               isMessengerRoute ||
               isChatRoute ||
               isLiveRoute ||
+              isPioneersRoute ||
               isLiteRoute ||
               isAuthRoute ||
               isAdminRoute ||
@@ -1506,6 +1536,7 @@ export default function App() {
         suppressed={
           isMessengerRoute ||
           isLiteRoute ||
+          isPioneersRoute ||
           isAuthRoute ||
           isAdminRoute ||
           isAdminSlidesRoute ||
@@ -1562,7 +1593,14 @@ export default function App() {
       />
 
       {/* Public creator-join social proof: only verified, non-admin creator profiles */}
-      <CreatorJoinToast suppressed={isAdminRoute || isAdminSlidesRoute || (isOwner && ownerMode !== 'none')} />
+      <CreatorJoinToast
+        suppressed={
+          isPioneersRoute ||
+          isAdminRoute ||
+          isAdminSlidesRoute ||
+          (isOwner && ownerMode !== 'none')
+        }
+      />
 
       {/* Mobile Offline / Back-Online Indicator */}
       <OfflineIndicator

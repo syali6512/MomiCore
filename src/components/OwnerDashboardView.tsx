@@ -12,6 +12,12 @@ const AdminToolsSection = lazy(() =>
 import { StudioAvatar, StudioCover } from './StudioMedia';
 import { applyMomiCoreWatermarkToImageFile } from '../utils/watermark';
 import { ownerFetch } from '../lib/ownerAuth';
+import {
+  PIONEERS_SYNC_EVENT,
+  fetchAdminPioneers,
+  updatePioneersVisibility,
+} from '../services/pioneersService';
+import type { PioneerVisibility } from '../types/pioneers';
 import { sanitizeCsvCell, sanitizeHttpUrl, sanitizeMediaSrc } from '../utils/safeUrl';
 import { resolveCreatorIdentity } from '../utils/creatorIdentity';
 import {
@@ -42,6 +48,7 @@ import {
   Lock,
   Sparkles,
   Award,
+  Globe,
   Wrench,
 } from 'lucide-react';
 
@@ -105,6 +112,7 @@ interface OwnerDashboardViewProps {
   currentUser: User;
   onPreviewVisitorPage: () => void;
   onOpenAdminSlides?: () => void;
+  onOpenPioneers?: () => void;
   onOpenPrivateAnime?: () => void;
   onOpenLegacyStudio?: () => void;
   onLogout: () => void;
@@ -128,10 +136,46 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   currentUser,
   onPreviewVisitorPage,
   onOpenAdminSlides,
+  onOpenPioneers,
   onOpenPrivateAnime,
   onOpenLegacyStudio,
   onLogout,
 }) => {
+  const [pioneersVis, setPioneersVis] = useState<PioneerVisibility>('private');
+  const [togglingPioneersVis, setTogglingPioneersVis] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const sync = async () => {
+      try {
+        const data = await fetchAdminPioneers();
+        if (active) setPioneersVis(data.visibility);
+      } catch {
+        // Ignore silent sync error
+      }
+    };
+    void sync();
+    window.addEventListener(PIONEERS_SYNC_EVENT, sync);
+    return () => {
+      active = false;
+      window.removeEventListener(PIONEERS_SYNC_EVENT, sync);
+    };
+  }, []);
+
+  const handleQuickTogglePioneers = async () => {
+    if (togglingPioneersVis) return;
+    setTogglingPioneersVis(true);
+    try {
+      const next: PioneerVisibility = pioneersVis === 'public' ? 'private' : 'public';
+      const updated = await updatePioneersVisibility(next);
+      setPioneersVis(updated.visibility);
+    } catch {
+      // Ignore silent failure
+    } finally {
+      setTogglingPioneersVis(false);
+    }
+  };
+
   const [activeTab, setActiveTab] = useState<
     'upload' | 'users' | 'showcase' | 'directory' | 'submissions' | 'waitlist' | 'countdown' | 'visitors' | 'analytics' | 'tools'
   >(() => {
@@ -1391,6 +1435,37 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                 <ImageIcon className="w-3.5 h-3.5" />
                 <span>Post Slides</span>
               </button>
+            )}
+
+            {onOpenPioneers && (
+              <div className="inline-flex items-center rounded-full border border-[#d4af5a]/45 bg-[#042117] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={onOpenPioneers}
+                  className="min-h-[36px] pl-3 pr-2.5 py-1.5 text-xs font-bold text-[#f4d992] hover:bg-[#083828] flex items-center gap-1.5 transition"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#d4af5a]" />
+                  <span>Pioneers</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleQuickTogglePioneers()}
+                  disabled={togglingPioneersVis}
+                  title={`Pioneers is ${pioneersVis}. Click to toggle Public / Private.`}
+                  className={`min-h-[36px] px-2.5 py-1.5 border-l border-[#d4af5a]/25 text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 transition disabled:opacity-60 ${
+                    pioneersVis === 'public'
+                      ? 'bg-emerald-900/70 text-emerald-200 hover:bg-emerald-800/80'
+                      : 'bg-black/35 text-[#d4af5a] hover:bg-black/55'
+                  }`}
+                >
+                  {pioneersVis === 'public' ? (
+                    <Globe className="w-3 h-3" />
+                  ) : (
+                    <Lock className="w-3 h-3" />
+                  )}
+                  <span>{pioneersVis}</span>
+                </button>
+              </div>
             )}
 
             {onOpenPrivateAnime && (

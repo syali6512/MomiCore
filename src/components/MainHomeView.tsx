@@ -187,6 +187,7 @@ interface MainHomeViewProps {
   isMusicPlaying?: boolean;
   onPlayMusicTrack?: (track: AudiusTrack, playlist: AudiusTrack[]) => void;
   onOpenJanuary13: () => void;
+  onOpenPioneers?: () => void;
   onOpenProfile: () => void;
   onOpenOwnerDashboard: () => void;
   onRefreshProfile?: () => void;
@@ -245,6 +246,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   isMusicPlaying = false,
   onPlayMusicTrack,
   onOpenJanuary13,
+  onOpenPioneers,
   onOpenProfile,
   onOpenOwnerDashboard,
   onRefreshProfile,
@@ -259,6 +261,27 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [suggestedStudios, setSuggestedStudios] = useState<StudioCard[]>(CURATED_STUDIOS);
   const [shortsShelf, setShortsShelf] = useState<ShortShelfCard[]>(CURATED_SHORTS_SHELF);
   const [loadingFeed, setLoadingFeed] = useState(true);
+  const [pioneersVisible, setPioneersVisible] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const checkVis = async () => {
+      try {
+        const res = await fetch('/api/pioneers', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active) setPioneersVisible(data?.visibility === 'public');
+      } catch {
+        // Ignore silent fetch errors
+      }
+    };
+    void checkVis();
+    window.addEventListener('momicore-pioneers-updated', checkVis);
+    return () => {
+      active = false;
+      window.removeEventListener('momicore-pioneers-updated', checkVis);
+    };
+  }, []);
   const [musicShelf, setMusicShelf] = useState<AudiusTrack[]>([]);
   const [loadingMusicShelf, setLoadingMusicShelf] = useState(true);
   const [failedMusicCovers, setFailedMusicCovers] = useState<Record<string, boolean>>({});
@@ -2250,6 +2273,15 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 className="hover:momi-text whitespace-nowrap shrink-0 transition"
               >
                 Market
+              </button>
+            )}
+            {onOpenPioneers && (isOwner || pioneersVisible) && (
+              <button
+                type="button"
+                onClick={onOpenPioneers}
+                className="text-[#0B6E4F] hover:text-[#05402E] font-semibold whitespace-nowrap shrink-0 transition"
+              >
+                Pioneers
               </button>
             )}
           </nav>

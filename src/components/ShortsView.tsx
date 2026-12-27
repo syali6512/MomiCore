@@ -2161,13 +2161,13 @@ export const ShortsView: React.FC<ShortsViewProps> = ({
                           videoRefs.current[item.id] = el;
                           getVideoRefObj(item.id).current = el;
                         }}
-                        src={mediaSrc}
+                        src={idx === activeIndex ? mediaSrc : undefined}
                         poster={thumbSrc}
                         crossOrigin={appliedShortFx.chromaKey ? 'anonymous' : undefined}
                         playsInline
                         loop
                         muted={isMuted}
-                        preload={Math.abs(idx - activeIndex) <= 1 ? 'auto' : 'metadata'}
+                        preload={idx === activeIndex ? 'auto' : 'none'}
                         onLoadedMetadata={e => {
                           const el = e.currentTarget;
                           el.playbackRate = effectiveShortSpeed;

@@ -320,8 +320,28 @@ function getSnapshot(): VisitorStatsSnapshot {
 async function startServer(): Promise<void> {
   const app = express();
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws/visitors' });
+  const wss = new WebSocketServer({ noServer: true });
+  const liveWss = new WebSocketServer({ noServer: true });
   const socketSessions = new Map<WebSocket, { sessionId: string; isAlive: boolean }>();
+
+  server.on('upgrade', (request, socket, head) => {
+    try {
+      const pathname = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`).pathname;
+      if (pathname === '/ws/visitors') {
+        wss.handleUpgrade(request, socket, head, ws => {
+          wss.emit('connection', ws, request);
+        });
+      } else if (pathname === '/ws/live') {
+        liveWss.handleUpgrade(request, socket, head, ws => {
+          liveWss.emit('connection', ws, request);
+        });
+      } else {
+        socket.destroy();
+      }
+    } catch {
+      socket.destroy();
+    }
+  });
 
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -437,6 +457,454 @@ async function startServer(): Promise<void> {
     }
   };
 
+  // ---------------- AUTHORITATIVE LIVE STREAMS HUB (/ws/live) ----------------
+  type LiveMoodServer = 'natural' | 'beauty' | 'scary' | 'funny';
+  type LiveStreamModeServer = 'camera' | 'screen' | 'external';
+  type LiveExternalKindServer = 'video' | 'hls' | 'youtube';
+
+  interface LiveRoomChatItem {
+    id: string;
+    roomId: string;
+    senderId: string;
+    senderName: string;
+    senderAvatar: string;
+    text: string;
+    createdAt: string;
+  }
+
+  interface LiveRoomRecord {
+    id: string;
+    hostClientId: string;
+    hostUserId: string;
+    hostName: string;
+    hostUsername: string;
+    hostAvatar: string;
+    title: string;
+    category: string;
+    mode: LiveStreamModeServer;
+    externalUrl?: string;
+    externalKind?: LiveExternalKindServer;
+    effectMood: LiveMoodServer;
+    startedAt: string;
+    messages: LiveRoomChatItem[];
+    clients: Set<string>;
+    hostGraceTimer?: ReturnType<typeof setTimeout>;
+  }
+
+  interface LiveSocketMeta {
+    clientId: string;
+    roomId: string | null;
+    role: 'host' | 'viewer' | 'lobby';
+    isAlive: boolean;
+  }
+
+  const liveRooms = new Map<string, LiveRoomRecord>();
+  const liveSockets = new Map<WebSocket, LiveSocketMeta>();
+  const liveClientToSocket = new Map<string, WebSocket>();
+
+  const VALID_LIVE_MOODS = new Set<LiveMoodServer>(['natural', 'beauty', 'scary', 'funny']);
+  const VALID_LIVE_REACTIONS = new Set(['❤️', '😂', '👻', '✨', '🔥', '👏']);
+
+  function serializeLiveRoom(room: LiveRoomRecord) {
+    return {
+      id: room.id,
+      hostUserId: room.hostUserId,
+      hostName: room.hostName,
+      hostUsername: room.hostUsername,
+      hostAvatar: room.hostAvatar,
+      title: room.title,
+      category: room.category,
+      mode: room.mode,
+      externalUrl: room.externalUrl,
+      externalKind: room.externalKind,
+      effectMood: room.effectMood,
+      viewerCount: Math.max(1, room.clients.size),
+      startedAt: room.startedAt,
+    };
+  }
+
+  function sanitizeExternalStreamUrl(raw: unknown): { url: string; kind: LiveExternalKindServer } | null {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+      const host = parsed.hostname.toLowerCase();
+      if (host.includes('youtube.com') || host === 'youtu.be') {
+        return { url: parsed.toString(), kind: 'youtube' };
+      }
+      if (/\.m3u8(\?|$)/i.test(parsed.pathname + parsed.search)) {
+        return { url: parsed.toString(), kind: 'hls' };
+      }
+      return { url: parsed.toString(), kind: 'video' };
+    } catch {
+      return null;
+    }
+  }
+
+  function sendJson(ws: WebSocket | undefined, payload: unknown): void {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    try {
+      ws.send(JSON.stringify(payload));
+    } catch {
+      // Ignore closed socket errors
+    }
+  }
+
+  function broadcastLiveDirectory(): void {
+    const rooms = Array.from(liveRooms.values())
+      .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))
+      .map(serializeLiveRoom);
+    const payload = JSON.stringify({ type: 'live:directory', rooms });
+    for (const client of liveWss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(payload);
+      }
+    }
+  }
+
+  function broadcastToLiveRoom(room: LiveRoomRecord, payload: unknown, excludeClientId?: string): void {
+    const encoded = JSON.stringify(payload);
+    for (const cid of room.clients) {
+      if (excludeClientId && cid === excludeClientId) continue;
+      const sock = liveClientToSocket.get(cid);
+      if (sock && sock.readyState === WebSocket.OPEN) {
+        sock.send(encoded);
+      }
+    }
+  }
+
+  function endLiveRoom(roomId: string, reason = 'Host ended the live stream'): void {
+    const room = liveRooms.get(roomId);
+    if (!room) return;
+    if (room.hostGraceTimer) clearTimeout(room.hostGraceTimer);
+    broadcastToLiveRoom(room, { type: 'live:ended', roomId, reason });
+    for (const cid of room.clients) {
+      const sock = liveClientToSocket.get(cid);
+      if (sock) {
+        const meta = liveSockets.get(sock);
+        if (meta && meta.roomId === roomId) {
+          meta.roomId = null;
+          meta.role = 'lobby';
+        }
+      }
+    }
+    liveRooms.delete(roomId);
+    broadcastLiveDirectory();
+  }
+
+  app.get('/api/live/rooms', (_req: Request, res: Response) => {
+    const rooms = Array.from(liveRooms.values())
+      .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))
+      .map(serializeLiveRoom);
+    res.json({ rooms });
+  });
+
+  liveWss.on('connection', (ws: WebSocket) => {
+    const clientId = `lc_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    const meta: LiveSocketMeta = {
+      clientId,
+      roomId: null,
+      role: 'lobby',
+      isAlive: true,
+    };
+    liveSockets.set(ws, meta);
+    liveClientToSocket.set(clientId, ws);
+
+    sendJson(ws, {
+      type: 'live:welcome',
+      clientId,
+      rooms: Array.from(liveRooms.values()).map(serializeLiveRoom),
+    });
+
+    ws.on('pong', () => {
+      meta.isAlive = true;
+    });
+
+    ws.on('message', (rawData: Buffer | string) => {
+      let msg: any;
+      try {
+        msg = JSON.parse(String(rawData));
+      } catch {
+        return;
+      }
+      const type = String(msg?.type || '');
+
+      if (type === 'live:list') {
+        sendJson(ws, {
+          type: 'live:directory',
+          rooms: Array.from(liveRooms.values()).map(serializeLiveRoom),
+        });
+        return;
+      }
+
+      if (type === 'live:create') {
+        const title = String(msg?.title || '').trim().slice(0, 90);
+        if (!title) {
+          sendJson(ws, { type: 'live:error', error: 'Please add a short stream title.' });
+          return;
+        }
+        const mode: LiveStreamModeServer =
+          msg?.mode === 'external'
+            ? 'external'
+            : msg?.mode === 'screen'
+            ? 'screen'
+            : 'camera';
+        let externalUrl: string | undefined;
+        let externalKind: LiveExternalKindServer | undefined;
+        if (mode === 'external') {
+          const checked = sanitizeExternalStreamUrl(msg?.externalUrl);
+          if (!checked) {
+            sendJson(ws, { type: 'live:error', error: 'Enter a valid http:// or https:// stream URL.' });
+            return;
+          }
+          externalUrl = checked.url;
+          externalKind = checked.kind;
+        }
+
+        const rawMood = String(msg?.effectMood || 'natural') as LiveMoodServer;
+        const effectMood: LiveMoodServer = VALID_LIVE_MOODS.has(rawMood) ? rawMood : 'natural';
+        const roomId = `live_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+
+        // Clean up any previous room hosted by this socket
+        if (meta.roomId && meta.role === 'host') {
+          endLiveRoom(meta.roomId, 'Host started a new live stream');
+        }
+
+        const room: LiveRoomRecord = {
+          id: roomId,
+          hostClientId: clientId,
+          hostUserId: String(msg?.hostUserId || clientId).slice(0, 80),
+          hostName: String(msg?.hostName || 'Creator').trim().slice(0, 60) || 'Creator',
+          hostUsername: String(msg?.hostUsername || 'creator').trim().replace(/^@+/, '').slice(0, 40) || 'creator',
+          hostAvatar: sanitizeSafeMediaUrl(msg?.hostAvatar, ''),
+          title,
+          category: String(msg?.category || 'Live').trim().slice(0, 32) || 'Live',
+          mode,
+          externalUrl,
+          externalKind,
+          effectMood,
+          startedAt: new Date().toISOString(),
+          messages: [],
+          clients: new Set([clientId]),
+        };
+
+        liveRooms.set(roomId, room);
+        meta.roomId = roomId;
+        meta.role = 'host';
+
+        sendJson(ws, {
+          type: 'live:created',
+          room: serializeLiveRoom(room),
+          messages: [],
+        });
+        broadcastLiveDirectory();
+        return;
+      }
+
+      if (type === 'live:join') {
+        const roomId = String(msg?.roomId || '');
+        const room = liveRooms.get(roomId);
+        if (!room) {
+          sendJson(ws, { type: 'live:error', error: 'This live stream has ended.' });
+          return;
+        }
+        // Leave prior room cleanly
+        if (meta.roomId && meta.roomId !== roomId) {
+          const prev = liveRooms.get(meta.roomId);
+          if (prev) {
+            prev.clients.delete(clientId);
+            broadcastToLiveRoom(prev, {
+              type: 'live:presence',
+              roomId: prev.id,
+              viewerCount: Math.max(1, prev.clients.size),
+            });
+            if (prev.hostClientId && prev.hostClientId !== clientId) {
+              sendJson(liveClientToSocket.get(prev.hostClientId), {
+                type: 'live:viewer-left',
+                roomId: prev.id,
+                viewerClientId: clientId,
+              });
+            }
+          }
+        }
+
+        room.clients.add(clientId);
+        meta.roomId = roomId;
+        meta.role = room.hostClientId === clientId ? 'host' : 'viewer';
+
+        sendJson(ws, {
+          type: 'live:joined',
+          room: serializeLiveRoom(room),
+          messages: room.messages.slice(-80),
+        });
+        broadcastToLiveRoom(room, {
+          type: 'live:presence',
+          roomId,
+          viewerCount: Math.max(1, room.clients.size),
+        });
+        if (room.mode !== 'external' && meta.role === 'viewer') {
+          sendJson(liveClientToSocket.get(room.hostClientId), {
+            type: 'live:viewer-joined',
+            roomId,
+            viewerClientId: clientId,
+          });
+        }
+        broadcastLiveDirectory();
+        return;
+      }
+
+      if (type === 'live:leave') {
+        const roomId = String(msg?.roomId || meta.roomId || '');
+        const room = liveRooms.get(roomId);
+        if (room) {
+          if (meta.role === 'host' && room.hostClientId === clientId) {
+            endLiveRoom(roomId);
+            return;
+          }
+          room.clients.delete(clientId);
+          broadcastToLiveRoom(room, {
+            type: 'live:presence',
+            roomId,
+            viewerCount: Math.max(1, room.clients.size),
+          });
+          sendJson(liveClientToSocket.get(room.hostClientId), {
+            type: 'live:viewer-left',
+            roomId,
+            viewerClientId: clientId,
+          });
+          broadcastLiveDirectory();
+        }
+        meta.roomId = null;
+        meta.role = 'lobby';
+        return;
+      }
+
+      if (type === 'live:end') {
+        const roomId = String(msg?.roomId || meta.roomId || '');
+        const room = liveRooms.get(roomId);
+        if (room && room.hostClientId === clientId) {
+          endLiveRoom(roomId);
+        }
+        return;
+      }
+
+      if (type === 'live:mood') {
+        const roomId = String(msg?.roomId || meta.roomId || '');
+        const room = liveRooms.get(roomId);
+        const nextMood = String(msg?.effectMood || '') as LiveMoodServer;
+        if (room && room.hostClientId === clientId && VALID_LIVE_MOODS.has(nextMood)) {
+          room.effectMood = nextMood;
+          broadcastToLiveRoom(room, { type: 'live:mood', roomId, effectMood: nextMood });
+          broadcastLiveDirectory();
+        }
+        return;
+      }
+
+      if (type === 'live:mode') {
+        const roomId = String(msg?.roomId || meta.roomId || '');
+        const room = liveRooms.get(roomId);
+        const nextMode = msg?.mode === 'screen' ? 'screen' : msg?.mode === 'camera' ? 'camera' : null;
+        if (room && room.hostClientId === clientId && room.mode !== 'external' && nextMode) {
+          room.mode = nextMode;
+          broadcastToLiveRoom(room, { type: 'live:mode', roomId, mode: nextMode });
+          broadcastLiveDirectory();
+        }
+        return;
+      }
+
+      if (type === 'live:chat') {
+        const roomId = String(msg?.roomId || meta.roomId || '');
+        const room = liveRooms.get(roomId);
+        const text = String(msg?.text || '').trim().slice(0, 320);
+        if (!room || !text) return;
+        const msgId = String(msg?.id || `lcmsg_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`).slice(0, 80);
+        if (room.messages.some(m => m.id === msgId)) return; // Idempotent guard
+        const item: LiveRoomChatItem = {
+          id: msgId,
+          roomId,
+          senderId: String(msg?.senderId || clientId).slice(0, 80),
+          senderName: String(msg?.senderName || 'Viewer').trim().slice(0, 50) || 'Viewer',
+          senderAvatar: sanitizeSafeMediaUrl(msg?.senderAvatar, ''),
+          text,
+          createdAt: new Date().toISOString(),
+        };
+        room.messages.push(item);
+        if (room.messages.length > 200) {
+          room.messages = room.messages.slice(-200);
+        }
+        broadcastToLiveRoom(room, { type: 'live:chat', roomId, message: item });
+        return;
+      }
+
+      if (type === 'live:react') {
+        const roomId = String(msg?.roomId || meta.roomId || '');
+        const room = liveRooms.get(roomId);
+        const emoji = String(msg?.emoji || '❤️');
+        if (!room || !VALID_LIVE_REACTIONS.has(emoji)) return;
+        broadcastToLiveRoom(room, {
+          type: 'live:react',
+          roomId,
+          event: {
+            id: `lre_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+            roomId,
+            emoji,
+            timestamp: Date.now(),
+          },
+        });
+        return;
+      }
+
+      // Relay WebRTC SDP offer/answer/ICE strictly inside the same room
+      if (type === 'webrtc:offer' || type === 'webrtc:answer' || type === 'webrtc:ice') {
+        const roomId = String(msg?.roomId || meta.roomId || '');
+        const toClientId = String(msg?.toClientId || '');
+        const room = liveRooms.get(roomId);
+        if (!room || !toClientId || !room.clients.has(clientId) || !room.clients.has(toClientId)) return;
+        sendJson(liveClientToSocket.get(toClientId), {
+          type,
+          roomId,
+          fromClientId: clientId,
+          sdp: msg?.sdp,
+          candidate: msg?.candidate,
+        });
+      }
+    });
+
+    ws.on('close', () => {
+      liveSockets.delete(ws);
+      liveClientToSocket.delete(clientId);
+      if (meta.roomId) {
+        const room = liveRooms.get(meta.roomId);
+        if (room) {
+          room.clients.delete(clientId);
+          if (room.hostClientId === clientId && meta.role === 'host') {
+            if (room.mode !== 'external') {
+              endLiveRoom(room.id, 'Host disconnected');
+            } else {
+              room.hostGraceTimer = setTimeout(() => {
+                endLiveRoom(room.id, 'Stream ended');
+              }, 120_000);
+            }
+          } else {
+            broadcastToLiveRoom(room, {
+              type: 'live:presence',
+              roomId: room.id,
+              viewerCount: Math.max(1, room.clients.size),
+            });
+            sendJson(liveClientToSocket.get(room.hostClientId), {
+              type: 'live:viewer-left',
+              roomId: room.id,
+              viewerClientId: clientId,
+            });
+            broadcastLiveDirectory();
+          }
+        }
+      }
+    });
+  });
+
   // Prune stale sockets & HTTP heartbeats periodically
   setInterval(() => {
     let changed = pruneExpiredHttpSessions();
@@ -447,6 +915,14 @@ async function startServer(): Promise<void> {
         activeSessions.delete(meta.sessionId);
         client.terminate();
         changed = true;
+        continue;
+      }
+      meta.isAlive = false;
+      client.ping();
+    }
+    for (const [client, meta] of liveSockets.entries()) {
+      if (!meta.isAlive) {
+        client.terminate();
         continue;
       }
       meta.isAlive = false;
@@ -3103,6 +3579,7 @@ async function startServer(): Promise<void> {
     senderAvatar: string;
     text: string;
     imageUrl?: string;
+    imageUrls?: string[];
     audioUrl?: string;
     audioDuration?: number;
     shortId?: string;
@@ -3297,7 +3774,18 @@ async function startServer(): Promise<void> {
     }
 
     const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 2000) : '';
-    const imageUrl = sanitizeSafeMediaUrl(req.body?.imageUrl, '') || undefined;
+    const rawImageUrls = Array.isArray(req.body?.imageUrls)
+      ? req.body.imageUrls
+          .map((u: unknown) => sanitizeSafeMediaUrl(String(u || ''), ''))
+          .filter(Boolean)
+          .slice(0, 8)
+      : [];
+    const singleImageUrl = sanitizeSafeMediaUrl(req.body?.imageUrl, '') || undefined;
+    const mergedImageUrls = Array.from(
+      new Set([...rawImageUrls, ...(singleImageUrl ? [singleImageUrl] : [])])
+    ).slice(0, 8);
+    const imageUrl = mergedImageUrls[0] || undefined;
+    const imageUrls = mergedImageUrls.length > 0 ? mergedImageUrls : undefined;
     const audioUrl = sanitizeSafeMediaUrl(req.body?.audioUrl, '') || undefined;
     const audioDuration =
       typeof req.body?.audioDuration === 'number' && Number.isFinite(req.body.audioDuration)
@@ -3336,6 +3824,7 @@ async function startServer(): Promise<void> {
       senderAvatar,
       text,
       imageUrl,
+      imageUrls,
       audioUrl,
       audioDuration,
       shortId,

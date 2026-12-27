@@ -24,6 +24,7 @@ import {
   splitCaptionWithHashtags,
 } from '../utils/hashtags';
 import type { StudioTargetInfo } from './StudioProfileView';
+import { LiveNowStrip } from './live/LiveNowStrip';
 import {
   Bell,
   Calendar,
@@ -95,6 +96,7 @@ interface ExploreStudiosViewProps {
   onOpenJanuary13: () => void;
   onOpenNotifications?: () => void;
   onOpenAuth: () => void;
+  onOpenLive?: (roomId?: string, startHost?: boolean) => void;
 }
 
 const STUDIO_CATEGORIES = [
@@ -143,6 +145,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
   onOpenJanuary13,
   onOpenNotifications,
   onOpenAuth,
+  onOpenLive,
 }) => {
   const [query, setQuery] = useState(initialQuery);
   const [activeCategory, setActiveCategory] = useState('All');
@@ -519,7 +522,12 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
     setQuery(prev => (prev.trim().toLowerCase() === clean.toLowerCase() ? '' : clean));
   };
 
-  const renderClickableCaption = (text: string, fallback: string, className: string) => {
+  const renderClickableCaption = (
+    text: string,
+    fallback: string,
+    className: string,
+    tagClassName = 'text-[#BA1D2F]'
+  ) => {
     const source = text || fallback;
     const parts = splitCaptionWithHashtags(source);
     return (
@@ -540,7 +548,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                   toggleHashtagFilter(p.value);
                 }
               }}
-              className="text-[#f4cf8e] font-bold hover:underline cursor-pointer"
+              className={`${tagClassName} font-bold hover:underline cursor-pointer`}
             >
               {p.value}
             </span>
@@ -577,30 +585,30 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
   return (
     <div className="min-h-[100dvh] w-full momi-shell pb-24">
       {/* Header */}
-      <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b px-3 sm:px-4 py-2.5">
-        <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+      <header className="sticky top-0 z-20 momi-header backdrop-blur-xl border-b momi-border px-4 sm:px-6 h-16 flex items-center">
+        <div className="max-w-4xl mx-auto w-full flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <MomiLogo size={32} />
-            <div className="leading-none">
-              <h1 className="font-display text-base font-bold momi-gold flex items-center gap-1.5">
-                <Compass className="w-4 h-4" />
+            <div className="leading-none min-w-0">
+              <h1 className="font-display text-lg font-bold momi-text flex items-center gap-1.5 truncate">
+                <Compass className="w-4 h-4 text-[#BA1D2F] shrink-0" />
                 <span>Explore</span>
               </h1>
-              <span className="text-[10px] momi-muted block mt-0.5">
-                Discover Shorts, Videos &amp; Studios
+              <span className="font-label text-[10px] momi-muted block mt-0.5 truncate">
+                Shorts, Videos &amp; Studios
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {onOpenMarket && (
               <button
                 type="button"
                 onClick={onOpenMarket}
                 aria-label="Marketplace"
-                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-3 rounded-xl text-xs font-bold text-[#1E1B18] flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
-                <ShoppingBag className="w-3.5 h-3.5" />
+                <ShoppingBag className="w-3.5 h-3.5 text-[#BA1D2F]" />
                 <span className="hidden sm:inline">Market</span>
               </button>
             )}
@@ -610,9 +618,9 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                 type="button"
                 onClick={onOpenEbooks}
                 aria-label="Ebooks"
-                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-3 rounded-xl text-xs font-bold text-[#1E1B18] flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
-                <BookOpen className="w-3.5 h-3.5" />
+                <BookOpen className="w-3.5 h-3.5 text-[#BA1D2F]" />
                 <span className="hidden sm:inline">Books</span>
               </button>
             )}
@@ -622,9 +630,9 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                 type="button"
                 onClick={onOpenMusic}
                 aria-label="Music"
-                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-3 rounded-xl text-xs font-bold text-[#1E1B18] flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
-                <Music className="w-3.5 h-3.5" />
+                <Music className="w-3.5 h-3.5 text-[#BA1D2F]" />
                 <span className="hidden sm:inline">Music</span>
               </button>
             )}
@@ -634,9 +642,9 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                 type="button"
                 onClick={onOpenAnime}
                 aria-label="Anime"
-                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-2.5 rounded-full text-[11px] font-bold momi-gold flex items-center justify-center gap-1 whitespace-nowrap"
+                className="mc-btn-raised h-9 w-9 sm:w-auto px-0 sm:px-3 rounded-xl text-xs font-bold text-[#1E1B18] flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Sparkles className="w-3.5 h-3.5 text-[#BA1D2F]" />
                 <span className="hidden sm:inline">Anime</span>
               </button>
             )}
@@ -646,11 +654,11 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                 type="button"
                 onClick={onOpenNotifications}
                 aria-label="Notifications"
-                className="mc-btn-raised h-9 w-9 rounded-full flex items-center justify-center relative shrink-0"
+                className="mc-btn-raised h-9 w-9 rounded-xl flex items-center justify-center relative shrink-0"
               >
-                <Bell className="w-4 h-4 momi-gold" />
+                <Bell className="w-4 h-4 text-[#1E1B18]" />
                 {unreadNotificationsCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-emerald-600 border border-[#eeb97a]/70 text-white text-[9px] font-mono-tabular font-bold flex items-center justify-center leading-none">
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#BA1D2F] border border-white text-white text-[9px] font-mono-tabular font-bold flex items-center justify-center leading-none">
                     {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
                   </span>
                 )}
@@ -660,10 +668,10 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
             <button
               type="button"
               onClick={onOpenJanuary13}
-              className="mc-btn-copper h-9 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+              className="hidden sm:inline-flex h-9 px-3 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_3px_0_#9E6200] active:translate-y-[2px] text-xs font-bold items-center gap-1.5 whitespace-nowrap transition"
             >
               <Calendar className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Jan 13</span>
+              <span>Jan 13</span>
             </button>
 
             <AppSwitcherButton
@@ -676,36 +684,45 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
               themeMode={themeMode}
               onSelectTheme={onSelectTheme}
               onCycleTheme={onCycleTheme}
+              compactOnXs
             />
           </div>
         </div>
       </header>
 
-      <main className="max-w-lg mx-auto px-3 sm:px-4 pt-3.5 space-y-4">
+      <main className="max-w-4xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
         {/* Search Input with Clear Button */}
         <div className="relative">
-          <Search className="absolute left-3.5 top-3 w-4 h-4 momi-gold pointer-events-none" />
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#BA1D2F] pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={e => setQuery(e.target.value)}
             placeholder="Search #hashtags, Shorts, Videos, @Studios..."
-            className="w-full min-h-[42px] rounded-full momi-input pl-10 pr-10 text-xs"
+            className="w-full min-h-[46px] rounded-2xl momi-input pl-11 pr-11 text-sm shadow-xs"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-[#eeb97a]"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-xl bg-[#F1E5D8] hover:bg-[#E9DDD2] border border-[#E9DDD2] flex items-center justify-center text-[#1E1B18] transition"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
+        {/* Live Now Strip */}
+        {onOpenLive && (
+          <LiveNowStrip
+            compact
+            onOpenLive={onOpenLive}
+          />
+        )}
+
         {/* Discovery Format Switcher (Keeps 9:16 Shorts and 16:9 Videos strictly separate) */}
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-4 gap-2">
           {[
             { id: 'all', label: 'All' },
             { id: 'shorts', label: `Shorts (${filteredShorts.length})` },
@@ -716,8 +733,10 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
               key={item.id}
               type="button"
               onClick={() => setDiscoveryTab(item.id as typeof discoveryTab)}
-              className={`min-h-[34px] rounded-full text-[11px] font-bold px-2 whitespace-nowrap truncate ${
-                discoveryTab === item.id ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+              className={`min-h-[38px] rounded-xl text-xs font-bold px-2 whitespace-nowrap truncate transition active:translate-y-[2px] ${
+                discoveryTab === item.id
+                  ? 'bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_3px_0_#53060F]'
+                  : 'bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1]'
               }`}
             >
               {item.label}
@@ -726,8 +745,8 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
         </div>
 
         {/* Sort + Category Filter Row */}
-        <div className="space-y-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
             {(
               [
                 { id: 'trending', label: 'Trending', icon: Flame },
@@ -742,23 +761,27 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => setSortMode(item.id)}
-                  className={`min-h-[28px] px-2.5 rounded-full text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                    active ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+                  className={`min-h-[34px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition active:translate-y-[2px] ${
+                    active
+                      ? 'bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_3px_0_#9E6200]'
+                      : 'bg-white text-[#6E6259] border border-[#E9DDD2] hover:text-[#1E1B18]'
                   }`}
                 >
-                  <Icon className="w-3 h-3" />
+                  <Icon className="w-3.5 h-3.5" />
                   <span>{item.label}</span>
                 </button>
               );
             })}
-            <span className="h-4 w-px bg-[#d89756]/30 shrink-0 mx-0.5" />
+            <span className="h-5 w-px bg-[#E9DDD2] shrink-0 mx-0.5" />
             {STUDIO_CATEGORIES.map(cat => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setActiveCategory(cat)}
-                className={`min-h-[28px] px-2.5 rounded-full text-[10.5px] font-bold whitespace-nowrap shrink-0 ${
-                  activeCategory === cat ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+                className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition ${
+                  activeCategory === cat
+                    ? 'bg-[#1E1B18] text-white'
+                    : 'bg-white text-[#6E6259] border border-[#E9DDD2] hover:text-[#1E1B18]'
                 }`}
               >
                 {cat}
@@ -768,8 +791,8 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
 
           {/* Trending Hashtags Strip (extracted from real posts) */}
           {trendingHashtags.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider momi-gold flex items-center gap-1 shrink-0 pr-0.5">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              <span className="font-label text-[10px] font-bold uppercase tracking-wider text-[#BA1D2F] flex items-center gap-1 shrink-0 pr-0.5">
                 <Hash className="w-3 h-3" />
                 <span>Tags</span>
               </span>
@@ -780,14 +803,14 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                     key={ht.tag}
                     type="button"
                     onClick={() => toggleHashtagFilter(ht.display)}
-                    className={`min-h-[26px] px-2.5 rounded-full text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 border transition ${
+                    className={`min-h-[30px] px-3 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 border transition ${
                       isSelected
-                        ? 'mc-btn-copper border-[#eeb97a]'
-                        : 'bg-[#063326]/75 border-[#d89756]/40 text-[#f4cf8e] hover:border-[#eeb97a]'
+                        ? 'bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white border-[#680915] shadow-[0_2px_0_#53060F]'
+                        : 'bg-[#FFFDFB] border-[#E9DDD2] text-[#1E1B18] hover:border-[#D6C3B1] hover:bg-[#F1E5D8]'
                     }`}
                   >
                     <span>{ht.display}</span>
-                    <span className="text-[9px] font-mono-tabular opacity-75">{ht.count}</span>
+                    <span className="text-[10px] font-mono-tabular opacity-75">{ht.count}</span>
                   </button>
                 );
               })}
@@ -797,16 +820,16 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
 
         {/* Trending Studios Quick Strip (when browsing All without active query) */}
         {discoveryTab === 'all' && qTokens.length === 0 && activeCategory === 'All' && trendingStudios.length > 0 && (
-          <section aria-label="Trending Studios" className="space-y-2">
+          <section aria-label="Trending Studios" className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-sm font-bold momi-text flex items-center gap-1.5">
-                <TrendingUp className="w-4 h-4 momi-gold" />
+              <h2 className="font-display text-base font-bold momi-text flex items-center gap-1.5">
+                <TrendingUp className="w-4 h-4 text-[#BA1D2F]" />
                 <span>Trending Studios</span>
               </h2>
               <button
                 type="button"
                 onClick={() => setDiscoveryTab('studios')}
-                className="text-xs font-semibold momi-gold hover:underline"
+                className="text-xs font-semibold text-[#BA1D2F] hover:underline"
               >
                 All ({studios.length})
               </button>
@@ -833,7 +856,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                           className="w-10 h-10 rounded-full border-2 border-[#d89756]"
                           textClassName="text-xs"
                         />
-                        <span className="text-[9.5px] font-mono-tabular font-bold px-1.5 py-0.5 rounded-full bg-[#470819]/90 border border-[#d89756]/50 text-[#f4cf8e]">
+                        <span className="text-[9.5px] font-mono-tabular font-bold px-2 py-0.5 rounded-full bg-[#F8B42E]/20 border border-[#D68907]/45 text-[#3A2200]">
                           #{rank + 1}
                         </span>
                       </div>
@@ -922,7 +945,8 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                       {renderClickableCaption(
                         short.caption,
                         'MomiCore 9:16 Short',
-                        'text-xs font-semibold text-white line-clamp-2 leading-snug'
+                        'text-xs font-semibold text-white line-clamp-2 leading-snug',
+                        'text-[#f4cf8e]'
                       )}
                       <span className="text-[10px] font-mono-tabular font-bold text-white/90 flex items-center gap-1">
                         <Heart className="w-3 h-3 fill-rose-500 text-rose-500" />
@@ -1150,15 +1174,15 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                           </p>
                           {!studio.isVerified && (
                             <div className="pt-1 flex items-center gap-2">
-                              <div className="flex-1 h-1.5 rounded-full bg-black/50 overflow-hidden border border-[#d89756]/30">
+                              <div className="flex-1 h-1.5 rounded-full bg-[#F1E5D8] overflow-hidden border border-[#E9DDD2]">
                                 <div
-                                  className="h-full bg-[linear-gradient(90deg,#10b981,#eab97c)]"
+                                  className="h-full bg-[linear-gradient(90deg,#F8B42E,#BA1D2F)]"
                                   style={{
                                     width: `${Math.min(100, (studio.videoUploadsCount / 5) * 100)}%`,
                                   }}
                                 />
                               </div>
-                              <span className="text-[9.5px] font-mono-tabular text-[#f4cf8e] shrink-0">
+                              <span className="text-[9.5px] font-mono-tabular font-semibold text-[#7B0D1B] shrink-0">
                                 {Math.min(5, studio.videoUploadsCount)}/5 Verified
                               </span>
                             </div>

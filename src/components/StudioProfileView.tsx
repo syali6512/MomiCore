@@ -612,30 +612,30 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                 type="button"
                 onClick={onBack}
                 aria-label="Back"
-                className="mc-btn-raised h-8 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 shrink-0"
+                className="mc-btn-raised h-9 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0"
               >
-                <ArrowLeft className="w-3.5 h-3.5 momi-gold" />
+                <ArrowLeft className="w-3.5 h-3.5 text-[#1E1B18]" />
                 <span>Back</span>
               </button>
             ) : (
-              <MomiLogo size={30} />
+              <MomiLogo size={32} />
             )}
-            <span className="font-display text-base font-bold momi-gold truncate">
+            <span className="font-display text-base sm:text-lg font-bold momi-text truncate">
               {studioTitle}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {onOpenNotifications && (
               <button
                 type="button"
                 onClick={onOpenNotifications}
                 aria-label="Notifications"
-                className="mc-btn-raised h-8 w-8 rounded-full flex items-center justify-center relative shrink-0"
+                className="mc-btn-raised h-9 w-9 rounded-xl flex items-center justify-center relative shrink-0"
               >
-                <Bell className="w-3.5 h-3.5 momi-gold" />
+                <Bell className="w-4 h-4 text-[#1E1B18]" />
                 {unreadNotificationsCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-emerald-600 border border-[#eeb97a]/70 text-white text-[9px] font-mono-tabular font-bold flex items-center justify-center leading-none">
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#BA1D2F] border border-white text-white text-[9px] font-mono-tabular font-bold flex items-center justify-center leading-none">
                     {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
                   </span>
                 )}
@@ -652,10 +652,10 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             <button
               type="button"
               onClick={onOpenJanuary13}
-              className="mc-btn-copper h-8 px-2.5 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+              className="hidden sm:inline-flex h-9 px-3 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_3px_0_#9E6200] active:translate-y-[2px] text-xs font-bold items-center gap-1.5 whitespace-nowrap transition"
             >
-              <Calendar className="w-3 h-3" />
-              <span className="hidden sm:inline">Jan 13</span>
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Jan 13</span>
             </button>
 
             {currentUser ? (
@@ -663,16 +663,16 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                 type="button"
                 onClick={() => void onLogout()}
                 aria-label="Sign Out"
-                className="mc-btn-raised h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
+                className="mc-btn-raised h-9 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap"
               >
-                <LogOut className="w-3.5 h-3.5 momi-gold" />
+                <LogOut className="w-3.5 h-3.5 text-[#BA1D2F]" />
                 <span>Sign Out</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="mc-btn-raised h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1 momi-gold whitespace-nowrap"
+                className="h-9 px-3 rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_3px_0_#53060F] active:translate-y-[2px] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Sign In</span>
@@ -682,44 +682,44 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
         </div>
       </header>
 
-      <main className="max-w-lg lg:max-w-3xl mx-auto px-3 sm:px-4 pt-3 space-y-3.5">
+      <main className="max-w-lg lg:max-w-3xl mx-auto px-3 sm:px-4 pt-4 space-y-4">
         {/* Studio Card: Cover Behind DP + Momi_Official + Pioneer + Analytics / Edit Studio + Metrics */}
-        <section className="momi-card rounded-2xl overflow-hidden">
+        <section className="momi-card rounded-3xl border border-[#E9DDD2] overflow-hidden">
           {/* Cover Banner Directly Behind DP (Empty gradient for new users until uploaded) */}
           <StudioCover src={coverSrc} alt={`${studioTitle} Cover`} className="h-32 sm:h-44 w-full">
-            <div className="absolute inset-0 bg-gradient-to-t from-[#160c11]/95 via-[#2f0613]/25 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
             {canEditStudio && !coverSrc && (
               <button
                 type="button"
                 onClick={handleOpenEdit}
-                className="absolute top-3 right-3 mc-btn-raised px-2.5 py-1 rounded-full text-[10px] font-bold momi-gold flex items-center gap-1"
+                className="absolute top-3 right-3 px-3 py-1.5 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] text-[11px] font-bold flex items-center gap-1.5 transition"
               >
-                <ImagePlus className="w-3 h-3" />
+                <ImagePlus className="w-3.5 h-3.5 text-[#BA1D2F]" />
                 <span>Add Cover</span>
               </button>
             )}
           </StudioCover>
 
-          <div className="px-4 pb-4 -mt-11 sm:-mt-12 relative z-10 space-y-3">
+          <div className="px-4 sm:px-5 pb-5 -mt-11 sm:-mt-12 relative z-10 space-y-3.5">
             {/* Circular DP Overlapping Cover + Analytics / Edit Studio / Follow Buttons */}
-            <div className="flex items-end justify-between gap-2">
+            <div className="flex items-end justify-between gap-2 flex-wrap">
               <div className="relative shrink-0">
                 <StudioAvatar
                   src={dpSrc}
                   name={studioTitle}
                   alt={studioTitle}
-                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border-2 border-[#eab97c] shadow-2xl"
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border-4 border-white shadow-lg"
                   textClassName="text-2xl sm:text-3xl"
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
+              <div className="flex flex-wrap items-center justify-end gap-2 pb-1">
                 <button
                   type="button"
                   onClick={() => setIsAnalyticsOpen(true)}
-                  className="mc-btn-raised min-h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+                  className="min-h-[38px] px-3 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
                 >
-                  <BarChart3 className="w-3.5 h-3.5 momi-gold" />
+                  <BarChart3 className="w-3.5 h-3.5 text-[#BA1D2F]" />
                   <span>Analytics</span>
                 </button>
 
@@ -727,9 +727,9 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   <button
                     type="button"
                     onClick={handleOpenEdit}
-                    className="mc-btn-raised min-h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+                    className="min-h-[38px] px-3 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
                   >
-                    <SlidersHorizontal className="w-3.5 h-3.5 momi-gold" />
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#BA1D2F]" />
                     <span>Edit Studio</span>
                   </button>
                 )}
@@ -748,9 +748,9 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                     else if (result === 'failed') showToast(`Link: ${shareUrl}`);
                   }}
                   aria-label="Share Studio"
-                  className="mc-btn-raised min-h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+                  className="min-h-[38px] px-3 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
                 >
-                  <Share2 className="w-3.5 h-3.5 momi-gold" />
+                  <Share2 className="w-3.5 h-3.5 text-[#1E1B18]" />
                   <span>Share</span>
                 </button>
 
@@ -758,9 +758,9 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onMessageStudio(studioUserIdForFollow)}
-                    className="mc-btn-raised min-h-[34px] px-2.5 sm:px-3 rounded-full text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+                    className="min-h-[38px] px-3 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
                   >
-                    <MessageCircle className="w-3.5 h-3.5 momi-gold" />
+                    <MessageCircle className="w-3.5 h-3.5 text-[#1E1B18]" />
                     <span>Message</span>
                   </button>
                 )}
@@ -770,8 +770,10 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   onClick={() =>
                     void toggleFollowAudience(studioKey, studioTitle, studioUserIdForFollow)
                   }
-                  className={`min-h-[34px] px-3 rounded-full text-[11px] font-bold whitespace-nowrap ${
-                    isFollowingStudio ? 'mc-btn-raised momi-gold' : 'mc-btn-copper'
+                  className={`min-h-[38px] px-4 rounded-xl text-xs font-bold whitespace-nowrap transition active:translate-y-[2px] ${
+                    isFollowingStudio
+                      ? 'bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1]'
+                      : 'bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_3px_0_#53060F]'
                   }`}
                 >
                   {isFollowingStudio ? 'Following' : 'Follow'}
@@ -780,9 +782,9 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             </div>
 
             {/* Handle + Verified + Badge (after 5 uploads) + Pioneer Title Row */}
-            <div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h1 className="font-display text-xl sm:text-2xl font-bold momi-text tracking-tight">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="font-display text-2xl font-bold momi-text tracking-tight">
                   {studioTitle}
                 </h1>
                 <VerifiedBadge
@@ -791,31 +793,31 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                   mode="icon"
                 />
                 {hasEarnedVerifiedBadge ? (
-                  <span className="px-2 py-0.5 rounded-full border border-[#d89756]/75 bg-[#2f0613]/85 text-[10px] font-bold tracking-wider uppercase mc-copper-glow">
-                    BADGE
+                  <span className="font-label px-2.5 py-0.5 rounded-lg border border-[#D68907]/45 bg-[#F8B42E]/20 text-[10px] font-bold tracking-wider uppercase text-[#3A2200]">
+                    Badge
                   </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full border border-[#d89756]/40 text-[10px] font-semibold momi-muted">
+                  <span className="font-label px-2.5 py-0.5 rounded-lg border border-[#E9DDD2] bg-[#F6F1EC] text-[10px] font-semibold momi-muted">
                     {pioneerProgress}/5 Uploads to Badge
                   </span>
                 )}
-                <span className="text-xs font-bold tracking-[0.14em] uppercase mc-copper-glow">
+                <span className="font-label text-[10px] font-bold tracking-[0.14em] uppercase text-[#BA1D2F]">
                   · Pioneer
                 </span>
               </div>
-              <p className="text-xs momi-gold font-mono-tabular mt-0.5">{studioHandle}</p>
-              <p className="text-xs momi-text opacity-90 mt-1.5 leading-relaxed">{studioBio}</p>
+              <p className="text-xs text-[#9E6200] font-mono-tabular font-semibold">{studioHandle}</p>
+              <p className="text-sm momi-text opacity-90 mt-1 leading-relaxed">{studioBio}</p>
             </div>
 
-            {/* 4-Column Metrics Strip: Audience | Like | Events | Views (Maroon/Emerald/Copper — No Blue Row) */}
-            <div className="grid grid-cols-4 border-y momi-border py-2.5 text-center divide-x divide-[#d89756]/25">
+            {/* 4-Column Metrics Strip */}
+            <div className="grid grid-cols-4 border-y momi-border py-3 text-center divide-x divide-[#E9DDD2]">
               <button
                 type="button"
                 onClick={() => setIsAudienceOpen(true)}
-                className="px-1 hover:opacity-85 transition"
+                className="px-1 hover:opacity-80 transition"
               >
-                <p className="text-sm font-bold font-mono-tabular momi-gold">{audienceCountLabel}</p>
-                <p className="text-[10px] momi-muted">Audience</p>
+                <p className="text-base font-bold font-mono-tabular momi-text">{audienceCountLabel}</p>
+                <p className="font-label text-[10px] uppercase tracking-wider momi-muted">Audience</p>
               </button>
 
               <button
@@ -1425,8 +1427,8 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             </div>
 
             {editError && (
-              <div className="p-3 rounded-xl bg-rose-950/85 border border-rose-400/50 text-rose-100 text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-xl bg-[#BA1D2F]/8 border border-[#BA1D2F]/30 text-[#7B0D1B] text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#BA1D2F]" />
                 <span>{editError}</span>
               </div>
             )}

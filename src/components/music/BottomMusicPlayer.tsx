@@ -88,7 +88,7 @@ export const BottomMusicPlayer: React.FC<BottomMusicPlayerProps> = ({
     <div
       role="region"
       aria-label="Music player"
-      className={`fixed left-0 right-0 z-40 border-t border-[#d89756]/55 bg-[linear-gradient(90deg,rgba(46,7,18,0.96)_0%,rgba(6,33,25,0.97)_100%)] backdrop-blur-xl shadow-[0_-10px_30px_rgba(0,0,0,0.65)] ${
+      className={`fixed left-0 right-0 z-40 border-t border-[#E9DDD2] bg-[#FFFDFB]/95 backdrop-blur-xl shadow-[0_-10px_28px_-12px_rgba(30,27,24,0.28)] ${
         aboveBottomNav ? 'bottom-16' : 'bottom-0 pb-safe'
       }`}
     >
@@ -128,22 +128,22 @@ export const BottomMusicPlayer: React.FC<BottomMusicPlayerProps> = ({
         aria-valuemax={Math.round(duration)}
         aria-valuenow={Math.round(currentTime)}
         onClick={handleSeek}
-        className="w-full h-1.5 bg-white/15 cursor-pointer relative group"
+        className="w-full h-1.5 bg-[#F1E5D8] cursor-pointer relative group"
       >
         <div
-          className="h-full bg-gradient-to-r from-[#8b1738] via-[#eab97c] to-[#10b981] transition-[width] duration-150"
+          className="h-full bg-gradient-to-r from-[#F8B42E] to-[#BA1D2F] transition-[width] duration-150"
           style={{ width: `${progressPct}%` }}
         />
       </div>
 
-      <div className="max-w-lg mx-auto px-3 py-2 flex items-center justify-between gap-2.5">
+      <div className="max-w-5xl mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-2.5">
         {/* Track Info */}
         <button
           type="button"
           onClick={onOpenMusicPage}
           className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
         >
-          <div className="w-11 h-11 rounded-xl overflow-hidden border border-[#d89756]/55 bg-[#2a0813] shrink-0 flex items-center justify-center">
+          <div className="w-11 h-11 rounded-xl overflow-hidden border border-[#E9DDD2] bg-[#7B0D1B] shrink-0 flex items-center justify-center">
             {track.coverUrl && !coverBroken ? (
               <img
                 src={track.coverUrl}
@@ -153,19 +153,19 @@ export const BottomMusicPlayer: React.FC<BottomMusicPlayerProps> = ({
                 className="w-full h-full object-cover"
               />
             ) : (
-              <Music className="w-5 h-5 text-[#eab97c]" />
+              <Music className="w-5 h-5 text-[#F8B42E]" />
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-[#fbf4e8] truncate">{track.title}</p>
-            <p className="text-[11px] text-[#d2c1ab] truncate">
+            <p className="font-display text-xs sm:text-sm font-bold text-[#1E1B18] truncate">{track.title}</p>
+            <p className="text-[11px] text-[#6A5E54] truncate">
               {streamError ? (
-                <span className="text-rose-300">{streamError}</span>
+                <span className="text-[#BA1D2F] font-semibold">{streamError}</span>
               ) : (
                 <>
                   {track.artistName}
                   {duration > 0 && (
-                    <span className="font-mono-tabular opacity-80">
+                    <span className="font-mono-tabular opacity-85">
                       {' '}· {formatTrackDuration(currentTime)} / {formatTrackDuration(duration)}
                     </span>
                   )}
@@ -182,7 +182,7 @@ export const BottomMusicPlayer: React.FC<BottomMusicPlayerProps> = ({
             onClick={onPrev}
             disabled={!hasPrev}
             aria-label="Previous song"
-            className="mc-btn-raised w-9 h-9 rounded-full flex items-center justify-center text-[#f4cf8e] disabled:opacity-35"
+            className="w-9 h-9 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] flex items-center justify-center disabled:opacity-35"
           >
             <SkipBack className="w-4 h-4 fill-current" />
           </button>
@@ -191,7 +191,7 @@ export const BottomMusicPlayer: React.FC<BottomMusicPlayerProps> = ({
             type="button"
             onClick={onTogglePlayPause}
             aria-label={isPlaying ? 'Pause song' : 'Play song'}
-            className="mc-btn-copper w-10 h-10 rounded-full flex items-center justify-center"
+            className="w-10 h-10 rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_3px_0_#53060F] active:translate-y-[2px] flex items-center justify-center"
           >
             {buffering && isPlaying ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -207,7 +207,7 @@ export const BottomMusicPlayer: React.FC<BottomMusicPlayerProps> = ({
             onClick={onNext}
             disabled={!hasNext}
             aria-label="Next song"
-            className="mc-btn-raised w-9 h-9 rounded-full flex items-center justify-center text-[#f4cf8e] disabled:opacity-35"
+            className="w-9 h-9 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] flex items-center justify-center disabled:opacity-35"
           >
             <SkipForward className="w-4 h-4 fill-current" />
           </button>
@@ -216,7 +216,7 @@ export const BottomMusicPlayer: React.FC<BottomMusicPlayerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close music player"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-[#d2c1ab] hover:text-white hover:bg-white/10 transition ml-0.5"
+            className="w-8 h-8 rounded-xl flex items-center justify-center text-[#6A5E54] hover:text-[#1E1B18] hover:bg-[#F1E5D8] transition ml-0.5"
           >
             <X className="w-4 h-4" />
           </button>

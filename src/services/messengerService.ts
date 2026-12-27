@@ -24,6 +24,7 @@ export interface ChatMessage {
   senderName: string;
   senderAvatar: string;
   imageUrl?: string;
+  imageUrls?: string[];
   audioUrl?: string;
   audioDuration?: number;
   replyToId?: string;
@@ -58,6 +59,7 @@ const META_SUFFIX = ']]';
 
 interface EmbeddedMeta {
   img?: string;
+  imgs?: string[];
   aud?: string;
   adur?: number;
   rid?: string;
@@ -72,7 +74,7 @@ interface EmbeddedMeta {
 function encodeMetaText(text: string, meta: EmbeddedMeta): string {
   const clean = text.trim();
   const hasMeta =
-    meta.img || meta.aud || meta.rid || meta.sid || meta.surl;
+    meta.img || (meta.imgs && meta.imgs.length > 0) || meta.aud || meta.rid || meta.sid || meta.surl;
   if (!hasMeta) return clean;
   return `${META_PREFIX}${JSON.stringify(meta)}${META_SUFFIX}${clean ? `\n${clean}` : ''}`;
 }
@@ -80,6 +82,13 @@ function encodeMetaText(text: string, meta: EmbeddedMeta): string {
 function decodeFallbackRow(row: any): ChatMessage {
   let rawText = String(row?.text || '');
   let imageUrl = row?.image_url ? String(row.image_url) : undefined;
+  let imageUrls: string[] = [];
+  if (Array.isArray(row?.image_urls)) {
+    imageUrls = row.image_urls
+      .map((u: unknown) => sanitizeMediaSrc(String(u || ''), ''))
+      .filter(Boolean)
+      .slice(0, 8);
+  }
   let audioUrl = row?.audio_url ? String(row.audio_url) : undefined;
   let audioDuration =
     typeof row?.audio_duration === 'number' ? row.audio_duration : undefined;
@@ -99,6 +108,12 @@ function decodeFallbackRow(row: any): ChatMessage {
       try {
         const parsed = JSON.parse(jsonStr) as EmbeddedMeta;
         if (!imageUrl && parsed.img) imageUrl = sanitizeMediaSrc(parsed.img, '');
+        if (Array.isArray(parsed.imgs) && parsed.imgs.length > 0 && imageUrls.length === 0) {
+          imageUrls = parsed.imgs
+            .map(u => sanitizeMediaSrc(String(u || ''), ''))
+            .filter(Boolean)
+            .slice(0, 8);
+        }
         if (!audioUrl && parsed.aud) audioUrl = sanitizeMediaSrc(parsed.aud, '');
         if (audioDuration === undefined && typeof parsed.adur === 'number') {
           audioDuration = parsed.adur;
@@ -123,7 +138,17 @@ function decodeFallbackRow(row: any): ChatMessage {
     text: rawText,
     senderName: String(row?.sender_name || 'Member'),
     senderAvatar: sanitizeMediaSrc(row?.sender_avatar, ''),
-    imageUrl: imageUrl ? sanitizeMediaSrc(imageUrl, '') || undefined : undefined,
+    imageUrl: (() => {
+      const primary = imageUrl ? sanitizeMediaSrc(imageUrl, '') : '';
+      if (primary) return primary;
+      return imageUrls[0] || undefined;
+    })(),
+    imageUrls: (() => {
+      const primary = imageUrl ? sanitizeMediaSrc(imageUrl, '') : '';
+      const merged = [primary, ...imageUrls].filter(Boolean);
+      const unique = Array.from(new Set(merged)).slice(0, 8);
+      return unique.length > 0 ? unique : undefined;
+    })(),
     audioUrl: audioUrl ? sanitizeMediaSrc(audioUrl, '') || undefined : undefined,
     audioDuration,
     replyToId,
@@ -146,6 +171,7 @@ export function getConversationChannelName(userA: string, userB: string): string
 export function getMessagePreviewText(msg: ChatMessage): string {
   if (msg.text.trim()) return msg.text.trim();
   if (msg.audioUrl) return 'Voice note';
+  if (msg.imageUrls && msg.imageUrls.length > 1) return `${msg.imageUrls.length} photos`;
   if (msg.imageUrl) return 'Photo';
   if (msg.shortUrl || msg.shortId) return 'Shared a Short';
   return 'Message';
@@ -358,6 +384,7 @@ export async function sendMessengerMessage(params: {
   receiverId: string;
   text: string;
   imageUrl?: string;
+  imageUrls?: string[];
   audioUrl?: string;
   audioDuration?: number;
   replyToId?: string;
@@ -369,8 +396,17 @@ export async function sendMessengerMessage(params: {
   shortThumbUrl?: string;
 }): Promise<ChatMessage> {
   const cleanText = params.text.trim();
-  if (!cleanText && !params.imageUrl && !params.audioUrl && !params.shortUrl && !params.shortId) {
-    throw new Error('Type a message, record a voice note, attach an image, or pick a Short.');
+  const normalizedImages = Array.from(
+    new Set(
+      [...(params.imageUrls || []), params.imageUrl || '']
+        .map(u => sanitizeMediaSrc(u, ''))
+        .filter(Boolean)
+    )
+  ).slice(0, 8);
+  const primaryImage = normalizedImages[0] || undefined;
+
+  if (!cleanText && normalizedImages.length === 0 && !params.audioUrl && !params.shortUrl && !params.shortId) {
+    throw new Error('Type a message, record a voice note, attach photos, or pick a Short.');
   }
 
   const basePayload = {
@@ -381,8 +417,9 @@ export async function sendMessengerMessage(params: {
     created_at: new Date().toISOString(),
   };
 
-  // Encode optional voice/reply metadata safely inside text so no DB migration is required
+  // Encode optional multi-photo/voice/reply metadata safely inside text so no DB migration is required
   const textWithExtraMeta = encodeMetaText(cleanText, {
+    imgs: normalizedImages.length > 1 ? normalizedImages : undefined,
     aud: params.audioUrl,
     adur: params.audioDuration,
     rid: params.replyToId,
@@ -393,7 +430,7 @@ export async function sendMessengerMessage(params: {
   const extendedPayload = {
     ...basePayload,
     text: textWithExtraMeta,
-    image_url: params.imageUrl || null,
+    image_url: primaryImage || null,
     short_id: params.shortId || null,
     short_url: params.shortUrl || null,
     short_caption: params.shortCaption || null,
@@ -409,7 +446,8 @@ export async function sendMessengerMessage(params: {
   // Graceful fallback if the optional extended columns haven't been migrated yet in Supabase
   if (error && /column|schema cache/i.test(error.message || '')) {
     const encodedText = encodeMetaText(cleanText, {
-      img: params.imageUrl,
+      img: primaryImage,
+      imgs: normalizedImages.length > 1 ? normalizedImages : undefined,
       aud: params.audioUrl,
       adur: params.audioDuration,
       rid: params.replyToId,

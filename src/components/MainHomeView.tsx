@@ -4,6 +4,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getOrCreateVisitorId } from '../lib/visitorTracker';
 import { MomiThemeMode } from '../lib/theme';
 import { FEATURES } from '../config/features';
+import { useDailyWelcomeEdition } from '../config/dailyWelcome';
 import {
   PublicEbookSummary,
   STARTER_EBOOKS,
@@ -24,6 +25,7 @@ import { ThemeMenuButton } from './ThemeMenuButton';
 import { VerifiedBadge } from './VerifiedBadge';
 import { StudioAvatar } from './StudioMedia';
 import type { StudioTargetInfo } from './StudioProfileView';
+import { LiveNowStrip } from './live/LiveNowStrip';
 import {
   AudiusTrack,
   fetchTrendingAudiusTracks,
@@ -86,6 +88,7 @@ import {
   Pause,
   Play,
   Plus,
+  Radio,
   Search,
   Send,
   Share2,
@@ -175,6 +178,10 @@ interface MainHomeViewProps {
   onOpenAnime?: () => void;
   onOpenMarket?: () => void;
   onOpenEbooks?: () => void;
+  onOpenMomiSphere?: () => void;
+  onOpenMessenger?: () => void;
+  onOpenLive?: (roomId?: string, startHost?: boolean) => void;
+  unreadChatCount?: number;
   onOpenMusic: () => void;
   currentMusicTrack?: AudiusTrack | null;
   isMusicPlaying?: boolean;
@@ -229,6 +236,10 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   onOpenAnime,
   onOpenMarket,
   onOpenEbooks,
+  onOpenMomiSphere,
+  onOpenMessenger,
+  onOpenLive,
+  unreadChatCount = 0,
   onOpenMusic,
   currentMusicTrack = null,
   isMusicPlaying = false,
@@ -254,6 +265,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
   const [animeShelf, setAnimeShelf] = useState<HomeAnimeCard[]>([]);
   const [loadingAnimeShelf, setLoadingAnimeShelf] = useState(false);
   const [freeBooksShelf, setFreeBooksShelf] = useState<PublicEbookSummary[]>([]);
+
+  const { edition: dailyBanner } = useDailyWelcomeEdition();
+  const [showOwnBanner, setShowOwnBanner] = useState(false);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1932,6 +1946,25 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     }
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (commentPost) {
+        setCommentPost(null);
+      } else if (vibeCommentsOpen) {
+        setVibeCommentsOpen(false);
+      } else if (activeVibeIndex !== null) {
+        setActiveVibeIndex(null);
+      } else if ((isCreateOpen || isVibeUploadOpen) && !queueRunning && !uploading) {
+        handleCloseCreateModal();
+      } else if (searchOpen) {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [commentPost, vibeCommentsOpen, activeVibeIndex, isCreateOpen, isVibeUploadOpen, queueRunning, uploading, searchOpen]);
+
   const renderLandscapeCard = (post: LandscapePost) => {
     const isPlaying = playingPostId === post.id;
     const isSaved = Boolean(savedPostIds[post.id]);
@@ -2201,6 +2234,15 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             >
               Shorts
             </button>
+            {FEATURES.MOMISPHERE_ENABLED && onOpenMomiSphere && (
+              <button
+                type="button"
+                onClick={onOpenMomiSphere}
+                className="hover:momi-text whitespace-nowrap shrink-0 transition"
+              >
+                MomiSphere
+              </button>
+            )}
             {onOpenMarket && (
               <button
                 type="button"
@@ -2222,6 +2264,22 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             >
               <Search className="w-4 h-4 text-[#1E1B18]" />
             </button>
+
+            {FEATURES.MESSENGER_ENABLED && onOpenMessenger && (
+              <button
+                type="button"
+                onClick={onOpenMessenger}
+                aria-label="Open Messenger"
+                className="relative mc-btn-raised w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              >
+                <MessageCircle className="w-4 h-4 text-[#1E1B18]" />
+                {unreadChatCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#BA1D2F] border border-white text-[9px] font-mono-tabular font-bold text-white flex items-center justify-center leading-none">
+                    {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <ThemeMenuButton
               themeMode={themeMode}
@@ -2301,8 +2359,13 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
       {/* Toast */}
       {toastMsg && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-[#1b080d]/95 border border-[#d89756]/60 text-[#fbf4e8] text-xs font-semibold shadow-xl">
-          {toastMsg}
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 max-w-[92vw] px-4 py-2.5 rounded-2xl bg-[#1E1B18] border border-[#E9DDD2]/25 text-[#FFFDFB] text-xs font-semibold shadow-[0_12px_28px_-8px_rgba(30,27,24,0.45)] flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#F8B42E] shrink-0" />
+          <span className="truncate">{toastMsg}</span>
         </div>
       )}
 
@@ -2327,13 +2390,16 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                   (currentHandle && p.username.toLowerCase() === currentHandle)
               );
               const hasUploads = ownPosts.length > 0;
-              const backdropSrc = currentUser.bannerUrl
+              const customCoverSrc = currentUser.bannerUrl
                 ? sanitizeMediaSrc(currentUser.bannerUrl, '')
                 : hasUploads && ownPosts[0].mediaType === 'image'
                 ? sanitizeMediaSrc(ownPosts[0].mediaUrl, '')
-                : hasUploads && ownPosts[0].thumbnailUrl
+                : hasUploads && ownPosts[0].thumbnailUrl && !ownPosts[0].thumbnailUrl.includes('poster_cinema_horizon.jpg')
                 ? sanitizeMediaSrc(ownPosts[0].thumbnailUrl, '')
                 : '';
+              const usingCustomCover = Boolean(showOwnBanner && customCoverSrc);
+              const backdropSrc = usingCustomCover ? customCoverSrc : dailyBanner.artworkUrl;
+              const focalClass = usingCustomCover ? 'object-top' : dailyBanner.focalClass;
 
               const openMyStudio = () =>
                 onOpenStudio({
@@ -2352,30 +2418,47 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                   aria-label="Welcome to your studio"
                   className="momi-card relative rounded-3xl overflow-hidden border border-[#E9DDD2]"
                 >
-                  {backdropSrc && (
-                    <div className="relative h-24 w-full overflow-hidden border-b border-[#E9DDD2]">
-                      <img
-                        src={backdropSrc}
-                        alt=""
-                        aria-hidden="true"
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/15 to-transparent" />
-                      <span className="absolute bottom-2.5 left-5 font-label text-[10px] font-semibold uppercase tracking-[0.16em] text-white/95 drop-shadow">
-                        Creator Studio
-                      </span>
+                  {/* Uncropped wide hero frame preserving upper half of banner artwork */}
+                  <div className="relative aspect-[16/9] sm:aspect-[16/7] min-h-[180px] sm:min-h-[224px] max-h-[300px] w-full overflow-hidden border-b border-[#E9DDD2] bg-[#1E1B18]">
+                    <img
+                      src={backdropSrc}
+                      alt={usingCustomCover ? `${displayName} studio cover` : dailyBanner.dayLabel}
+                      className={`w-full h-full object-cover transition-opacity duration-500 ${focalClass}`}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/68 via-black/18 to-black/10" />
+                    <div className="absolute inset-x-4 sm:inset-x-5 bottom-3 flex items-end justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-label text-[10px] font-semibold uppercase tracking-[0.16em] text-[#F8B42E] drop-shadow">
+                          {usingCustomCover ? 'Creator Studio Cover' : `${dailyBanner.kicker} · Daily Edition`}
+                        </p>
+                        <p className="text-xs sm:text-sm font-medium text-white/95 line-clamp-1 drop-shadow">
+                          {usingCustomCover ? displayName : dailyBanner.dayLabel}
+                        </p>
+                      </div>
+                      {customCoverSrc && (
+                        <button
+                          type="button"
+                          onClick={() => setShowOwnBanner(v => !v)}
+                          className="min-h-[34px] px-3 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] text-[11px] font-bold whitespace-nowrap shrink-0 transition"
+                        >
+                          {usingCustomCover ? 'Daily Art' : 'My Cover'}
+                        </button>
+                      )}
                     </div>
-                  )}
+                  </div>
 
                   <div className="p-5 sm:p-6 space-y-4">
-                    {/* Formal Salutation */}
-                    <div className="space-y-1">
+                    {/* Formal Salutation + 24h Rotating Greeting Note */}
+                    <div className="space-y-1.5">
                       <p className="font-label text-[11px] font-semibold uppercase tracking-[0.14em] text-[#BA1D2F]">
                         Welcome back to your studio
                       </p>
                       <h1 className="font-display text-2xl sm:text-[28px] font-bold momi-text leading-tight text-balance">
                         {salutation}, {firstName}.
                       </h1>
+                      <p className="text-xs sm:text-sm momi-muted leading-relaxed">
+                        {dailyBanner.note}
+                      </p>
                     </div>
 
                     {/* Studio Identity + Quiet Real Stats + 3D Actions */}
@@ -2506,6 +2589,13 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 </section>
               );
             })()}
+
+            {/* Live Now Strip (real active broadcasts + Go Live) */}
+            {onOpenLive && (
+              <LiveNowStrip
+                onOpenLive={onOpenLive}
+              />
+            )}
 
             {/* Mobile-first Creator Profile & Credits Wallet Cards (Desktop displays these in right sidebar) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 lg:hidden">
@@ -2901,25 +2991,25 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 );
               }
 
-              // Calm cinematic showcase when no posts have been uploaded yet
+              // Calm cinematic showcase rotating every 24 hours when no posts have been uploaded yet
               return (
                 <section
                   aria-label="Welcome to MomiCore"
-                  className="relative aspect-[16/9] sm:aspect-[21/10] w-full rounded-3xl overflow-hidden bg-black shadow-[0_14px_34px_-12px_rgba(30,27,24,0.28)] border border-[#E9DDD2]"
+                  className="relative aspect-[16/9] sm:aspect-[16/8] min-h-[220px] max-h-[380px] w-full rounded-3xl overflow-hidden bg-[#1E1B18] shadow-[0_14px_34px_-12px_rgba(30,27,24,0.28)] border border-[#E9DDD2]"
                 >
                   <img
-                    src="/media/posters/poster_cinema_horizon.jpg"
-                    alt="MomiCore cinematic showcase"
-                    className="w-full h-full object-cover"
+                    src={dailyBanner.artworkUrl}
+                    alt={dailyBanner.dayLabel}
+                    className={`w-full h-full object-cover ${dailyBanner.focalClass}`}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/45 to-black/15" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/38 to-black/10" />
                   <div className="absolute inset-x-0 bottom-0 p-5 sm:p-7 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                     <div className="space-y-1.5 max-w-md">
                       <p className="font-label text-[11px] font-medium text-[#F8B42E] uppercase tracking-wider">
-                        Cinema &amp; Social Moments
+                        {dailyBanner.kicker}
                       </p>
                       <h1 className="font-display text-2xl sm:text-3xl font-bold text-white leading-tight text-balance">
-                        Watch, share, and create together.
+                        {dailyBanner.visitorHeadline}
                       </h1>
                     </div>
                     <div className="flex items-center gap-2.5 shrink-0">
@@ -3817,12 +3907,18 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     </button>
                   </div>
                   <div className="flex-1 overflow-y-auto space-y-2">
-                    {activeComments.map(c => (
-                      <div key={c.id} className="momi-surface rounded-xl p-2.5 text-xs">
-                        <span className="font-bold momi-gold">@{c.author}</span>{' '}
-                        <span className="momi-text">{c.text}</span>
+                    {activeComments.length === 0 ? (
+                      <div className="py-6 text-center text-xs momi-muted">
+                        No replies yet — start the conversation.
                       </div>
-                    ))}
+                    ) : (
+                      activeComments.map(c => (
+                        <div key={c.id} className="momi-surface rounded-2xl border momi-border p-3 text-xs space-y-0.5">
+                          <span className="font-label text-[10px] font-bold text-[#BA1D2F]">@{c.author}</span>
+                          <p className="momi-text leading-relaxed">{c.text}</p>
+                        </div>
+                      ))
+                    )}
                   </div>
                   <form
                     onSubmit={e => {
@@ -3872,47 +3968,61 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       {commentPost && (
         <div
           onClick={() => setCommentPost(null)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center"
+          className="fixed inset-0 z-50 bg-[#1E1B18]/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Comments"
             onClick={e => e.stopPropagation()}
-            className="w-full max-w-md momi-modal rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[80dvh] flex flex-col"
+            className="w-full max-w-md momi-modal rounded-t-3xl sm:rounded-3xl border border-[#E9DDD2] p-5 space-y-4 max-h-[80dvh] flex flex-col"
           >
             <div className="flex items-center justify-between border-b momi-border pb-3">
-              <div>
-                <h3 className="font-display text-sm font-bold momi-text">Comments</h3>
-                <p className="text-[11px] momi-muted truncate">{commentPost.studioName}</p>
+              <div className="min-w-0">
+                <h3 className="font-display text-lg font-bold momi-text">Comments</h3>
+                <p className="font-label text-[10px] uppercase tracking-wider momi-muted truncate">
+                  {commentPost.studioName}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setCommentPost(null)}
                 aria-label="Close comments"
-                className="w-8 h-8 rounded-full momi-btn-secondary flex items-center justify-center"
+                className="w-9 h-9 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] flex items-center justify-center text-[#1E1B18] transition shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-3 py-1">
-              {commentsList.map(c => (
-                <div key={c.id} className="momi-surface rounded-xl p-3 text-xs space-y-1">
-                  <span className="font-bold momi-gold">@{c.author}</span>
-                  <p className="momi-text">{c.text}</p>
+            <div className="flex-1 overflow-y-auto space-y-2.5 py-1">
+              {commentsList.length === 0 ? (
+                <div className="py-8 px-4 text-center space-y-1.5">
+                  <MessageCircle className="w-7 h-7 momi-muted mx-auto opacity-60" />
+                  <p className="text-sm font-semibold momi-text">No comments yet</p>
+                  <p className="text-xs momi-muted">Be the first to leave a kind note.</p>
                 </div>
-              ))}
+              ) : (
+                commentsList.map(c => (
+                  <div key={c.id} className="momi-surface rounded-2xl border momi-border p-3 text-xs space-y-1">
+                    <span className="font-label text-[10px] font-bold text-[#BA1D2F]">@{c.author}</span>
+                    <p className="momi-text leading-relaxed">{c.text}</p>
+                  </div>
+                ))
+              )}
             </div>
 
-            <form onSubmit={handleAddComment} className="flex items-center gap-2 pt-2 border-t momi-border">
+            <form onSubmit={handleAddComment} className="flex items-center gap-2 pt-3 border-t momi-border">
               <input
                 type="text"
                 value={commentInput}
                 onChange={e => setCommentInput(e.target.value)}
                 placeholder="Write a comment..."
-                className="flex-1 min-h-[42px] rounded-xl momi-input px-3.5 text-xs"
+                className="flex-1 min-h-[42px] rounded-xl momi-input px-3.5 text-sm"
               />
               <button
                 type="submit"
-                className="mc-btn-copper min-h-[42px] px-4 rounded-xl text-xs font-bold whitespace-nowrap"
+                disabled={!commentInput.trim()}
+                className="min-h-[42px] px-4 rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-xs font-bold whitespace-nowrap disabled:opacity-45 transition"
               >
                 Post
               </button>
@@ -3945,23 +4055,29 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             onPointerDown={e => e.stopPropagation()}
             onTouchStart={e => e.stopPropagation()}
             onClick={handleCloseCreateModal}
-            className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center"
+            className="fixed inset-0 z-50 bg-[#1E1B18]/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
           >
             <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={isVibeMode ? 'Post 24h Vibe' : 'Upload to Studio'}
               onPointerDown={e => e.stopPropagation()}
               onTouchStart={e => e.stopPropagation()}
               onClick={e => e.stopPropagation()}
-              className="w-full max-w-md max-h-[94dvh] overflow-y-auto momi-modal rounded-t-3xl sm:rounded-3xl p-5 space-y-4"
+              className="w-full max-w-md max-h-[94dvh] overflow-y-auto momi-modal rounded-t-3xl sm:rounded-3xl border border-[#E9DDD2] p-5 sm:p-6 space-y-4"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3 border-b momi-border pb-3">
                 <div>
-                  <h2 className="font-display text-lg font-bold momi-gold">
+                  <span className="font-label text-[10px] font-semibold uppercase tracking-[0.14em] text-[#BA1D2F]">
+                    {isVibeMode ? '24-Hour Story' : 'Creator Studio'}
+                  </span>
+                  <h2 className="font-display text-xl font-bold momi-text">
                     {isVibeMode ? 'Post 24h Vibe' : 'Upload to Studio'}
                   </h2>
-                  <p className="text-xs momi-muted">
+                  <p className="text-xs momi-muted mt-0.5">
                     {isVibeMode
                       ? 'Visible for 24 hours in Vibes'
-                      : 'Pick 1 or multiple files — uploads one by one automatically'}
+                      : 'Choose 1 or more photos or videos — uploads automatically'}
                   </p>
                 </div>
                 <button
@@ -3971,7 +4087,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                   onTouchStart={e => e.stopPropagation()}
                   onClick={handleCloseCreateModal}
                   aria-label="Close upload dialog"
-                  className="w-9 h-9 rounded-full momi-btn-secondary flex items-center justify-center disabled:opacity-40"
+                  className="w-9 h-9 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] flex items-center justify-center text-[#1E1B18] disabled:opacity-40 transition shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -3979,19 +4095,19 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
               {uploadDoneLabel ? (
                 <div className="py-6 px-3 text-center space-y-4">
-                  <div className="w-16 h-16 mx-auto rounded-full bg-emerald-600/95 border-2 border-emerald-200/80 flex items-center justify-center text-white shadow-xl">
+                  <div className="w-16 h-16 mx-auto rounded-full bg-emerald-600 border-2 border-emerald-200 flex items-center justify-center text-white shadow-lg">
                     <CheckCircle2 className="w-9 h-9" />
                   </div>
                   <div className="space-y-1">
-                    <h3 className="font-display text-xl font-bold momi-gold">Done</h3>
-                    <p className="text-xs momi-text opacity-90">
-                      Published <span className="font-bold momi-gold">{uploadDoneLabel}</span>
+                    <h3 className="font-display text-2xl font-bold momi-text">Published</h3>
+                    <p className="text-xs momi-muted">
+                      Live in <span className="font-bold text-[#BA1D2F]">{uploadDoneLabel}</span>
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={handleCloseCreateModal}
-                    className="w-full min-h-[46px] rounded-full mc-btn-copper text-sm font-bold"
+                    className="w-full min-h-[46px] rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-sm font-bold transition"
                   >
                     Done
                   </button>
@@ -3999,8 +4115,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               ) : isVibeMode ? (
                 <>
                   {uploadError && (
-                    <div className="p-3 rounded-xl bg-rose-950/85 border border-rose-400/50 text-rose-100 text-xs flex items-start gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                    <div className="p-3 rounded-xl bg-[#BA1D2F]/8 border border-[#BA1D2F]/25 text-[#7B0D1B] text-xs flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#BA1D2F]" />
                       <span>{uploadError}</span>
                     </div>
                   )}
@@ -4083,7 +4199,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-2.5">
                       <label className="block cursor-pointer">
                         <input
                           type="file"
@@ -4091,8 +4207,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                           onChange={handlePickMedia}
                           className="hidden"
                         />
-                        <div className="w-full min-h-[44px] rounded-xl mc-btn-raised px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold">
-                          <UploadCloud className="w-4 h-4 momi-gold shrink-0" />
+                        <div className="w-full min-h-[44px] rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1] active:translate-y-[3px] px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold transition">
+                          <UploadCloud className="w-4 h-4 text-[#BA1D2F] shrink-0" />
                           <span className="truncate">
                             {selectedFile ? 'Change Media' : 'Pick Media'}
                           </span>
@@ -4102,12 +4218,26 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setIsVibeRecorderOpen(true)}
-                        className="w-full min-h-[44px] rounded-xl mc-btn-raised border border-[#d89756]/50 px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-[#f7e7c4]"
+                        className="w-full min-h-[44px] rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1] active:translate-y-[3px] px-3 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold transition"
                       >
-                        <Video className="w-4 h-4 text-[#eab97c] shrink-0" />
+                        <Video className="w-4 h-4 text-[#BA1D2F] shrink-0" />
                         <span className="truncate">Record with FX</span>
                       </button>
                     </div>
+
+                    {onOpenLive && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsCreateOpen(false);
+                          onOpenLive(undefined, true);
+                        }}
+                        className="w-full min-h-[44px] rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] px-3 py-2.5 flex items-center justify-center gap-2 text-xs font-bold transition"
+                      >
+                        <Radio className="w-4 h-4 shrink-0" />
+                        <span>Go Live · Beauty, Scary & Funny FX</span>
+                      </button>
+                    )}
 
                     {mediaType && (
                       <VideoEffectsPanel
@@ -4154,13 +4284,13 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
 
                     {uploading && (
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs font-bold momi-gold">
+                        <div className="flex items-center justify-between text-xs font-bold text-[#BA1D2F]">
                           <span>Uploading...</span>
                           <span className="font-mono-tabular">{uploadProgress}%</span>
                         </div>
-                        <div className="h-2 rounded-full bg-black/50 border border-[#d89756]/35 overflow-hidden">
+                        <div className="h-2.5 rounded-full bg-[#E9DDD2] overflow-hidden">
                           <div
-                            className="h-full bg-gradient-to-r from-[#8b1738] via-[#d89756] to-[#10b981] transition-all duration-300"
+                            className="h-full bg-gradient-to-r from-[#BA1D2F] via-[#D68907] to-[#F8B42E] transition-all duration-300"
                             style={{ width: `${uploadProgress}%` }}
                           />
                         </div>
@@ -4170,7 +4300,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     <button
                       type="submit"
                       disabled={uploading || inspectingMedia || !selectedFile}
-                      className="w-full min-h-[48px] rounded-full mc-btn-copper text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-45"
+                      className="w-full min-h-[48px] rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-45 transition"
                     >
                       {uploading ? (
                         <>
@@ -4186,21 +4316,21 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               ) : (
                 <>
                   {uploadError && (
-                    <div className="p-3 rounded-xl bg-rose-950/85 border border-rose-400/50 text-rose-100 text-xs flex items-start gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                    <div className="p-3 rounded-xl bg-[#BA1D2F]/8 border border-[#BA1D2F]/25 text-[#7B0D1B] text-xs flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#BA1D2F]" />
                       <span>{uploadError}</span>
                     </div>
                   )}
 
                   {queueSummaryLabel && (
-                    <div className="p-3 rounded-xl bg-amber-950/60 border border-[#d89756]/50 text-[#f9eed4] text-xs font-medium">
+                    <div className="p-3 rounded-xl bg-[#F8B42E]/18 border border-[#D68907]/35 text-[#3A2200] text-xs font-medium">
                       {queueSummaryLabel}
                     </div>
                   )}
 
                   <form onSubmit={e => void runUploadQueue(e)} className="space-y-3.5">
                     {totalQueueCount === 0 ? (
-                      <label className="relative w-full aspect-video rounded-2xl overflow-hidden bg-black/75 border border-dashed border-[#d89756]/55 flex flex-col items-center justify-center gap-2 text-center p-4 cursor-pointer hover:bg-black/60 transition">
+                      <label className="relative w-full aspect-video rounded-2xl overflow-hidden bg-[#F6F1EC] border-2 border-dashed border-[#D6C3B1] flex flex-col items-center justify-center gap-2 text-center p-5 cursor-pointer hover:bg-[#F1E5D8] transition">
                         <input
                           type="file"
                           accept={MEDIA_FILE_ACCEPT}
@@ -4208,12 +4338,14 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                           onChange={handlePickMultipleMedia}
                           className="hidden"
                         />
-                        <UploadCloud className="w-9 h-9 momi-gold" />
+                        <span className="w-12 h-12 rounded-2xl bg-white border border-[#E9DDD2] shadow-sm flex items-center justify-center">
+                          <UploadCloud className="w-6 h-6 text-[#BA1D2F]" />
+                        </span>
                         <span className="text-sm font-bold momi-text">
-                          Tap to pick photo(s) or video(s)
+                          Tap to choose photo(s) or video(s)
                         </span>
                         <span className="text-[11px] momi-muted">
-                          All video formats supported · Max {MAX_VIDEO_SIZE_LABEL} · resumable chunks
+                          All video formats supported · Up to {MAX_VIDEO_SIZE_LABEL}
                         </span>
                       </label>
                     ) : singleQueueItem ? (
@@ -4262,9 +4394,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                         </div>
 
                         {singleAutoDest && (
-                          <div className="rounded-xl px-3.5 py-2.5 border border-[#d89756]/45 bg-black/35 flex items-center justify-between gap-2 text-xs">
-                            <span className="momi-muted font-medium">Auto-detected:</span>
-                            <span className="font-bold momi-gold">{singleAutoDest.label}</span>
+                          <div className="rounded-xl px-3.5 py-2.5 border border-[#E9DDD2] bg-[#F6F1EC] flex items-center justify-between gap-2 text-xs">
+                            <span className="font-label text-[10px] uppercase tracking-wider momi-muted font-semibold">
+                              Auto-detected
+                            </span>
+                            <span className="font-bold text-[#BA1D2F]">{singleAutoDest.label}</span>
                           </div>
                         )}
 
@@ -4312,9 +4446,9 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                                 {singleQueueItem.progress}%
                               </span>
                             </div>
-                            <div className="h-2 rounded-full bg-black/50 border border-[#d89756]/35 overflow-hidden">
+                            <div className="h-2.5 rounded-full bg-[#E9DDD2] overflow-hidden">
                               <div
-                                className="h-full bg-gradient-to-r from-[#8b1738] via-[#d89756] to-[#10b981] transition-all duration-300"
+                                className="h-full bg-gradient-to-r from-[#BA1D2F] via-[#D68907] to-[#F8B42E] transition-all duration-300"
                                 style={{ width: `${singleQueueItem.progress}%` }}
                               />
                             </div>
@@ -4366,8 +4500,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                             onChange={handlePickMultipleMedia}
                             className="hidden"
                           />
-                          <div className="w-full min-h-[42px] rounded-xl mc-btn-raised px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-bold">
-                            <UploadCloud className="w-4 h-4 momi-gold" />
+                          <div className="w-full min-h-[42px] rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] px-3 py-2 flex items-center justify-center gap-1.5 text-xs font-bold transition">
+                            <UploadCloud className="w-4 h-4 text-[#BA1D2F]" />
                             <span>{totalQueueCount === 0 ? 'Choose Files' : 'Add More Files'}</span>
                           </div>
                         </label>
@@ -4375,7 +4509,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                           <button
                             type="button"
                             onClick={resetCreateForm}
-                            className="min-h-[42px] px-3.5 rounded-xl border border-white/15 bg-black/40 text-xs font-semibold momi-muted hover:text-white"
+                            className="min-h-[42px] px-4 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] text-xs font-bold transition"
                           >
                             Clear
                           </button>
@@ -4386,7 +4520,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     <button
                       type="submit"
                       disabled={queueRunning || inspectingMedia || queuedReadyCount === 0}
-                      className="w-full min-h-[48px] rounded-full mc-btn-copper text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-45"
+                      className="w-full min-h-[48px] rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] active:shadow-[0_1px_0_#53060F] text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-45 transition"
                     >
                       {queueRunning ? (
                         <>

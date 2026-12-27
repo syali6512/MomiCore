@@ -2,12 +2,13 @@ import React from 'react';
 import { User } from '../types';
 import { FEATURES } from '../config/features';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
-import { BookOpen, Compass, Film, Home, MessageCircle, Plus, User as UserIcon } from 'lucide-react';
+import { BookOpen, Compass, Film, Home, Library, MessageCircle, Plus, User as UserIcon } from 'lucide-react';
 
 export type BottomNavTab =
   | 'home'
   | 'explore'
   | 'shorts'
+  | 'sphere'
   | 'ebooks'
   | 'chat'
   | 'profile'
@@ -22,6 +23,7 @@ interface BottomNavBarProps {
   onGoExplore: () => void;
   onCreate: () => void;
   onGoShorts: () => void;
+  onGoMomiSphere?: () => void;
   onGoEbooks?: () => void;
   onGoChat: () => void;
   onOpenProfile: () => void;
@@ -35,13 +37,15 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   onGoExplore,
   onCreate,
   onGoShorts,
+  onGoMomiSphere,
   onGoEbooks,
   onGoChat,
   onOpenProfile,
 }) => {
-  const showChatTab = FEATURES.MESSENGER_ENABLED;
-  const showBooksTab = !showChatTab && FEATURES.EBOOKS_ENABLED && Boolean(onGoEbooks);
-  const gridCols = showChatTab || showBooksTab ? 'grid-cols-6' : 'grid-cols-5';
+  const showSphereTab = FEATURES.MOMISPHERE_ENABLED && Boolean(onGoMomiSphere);
+  const showChatTab = !showSphereTab && FEATURES.MESSENGER_ENABLED;
+  const showBooksTab = !showSphereTab && !showChatTab && FEATURES.EBOOKS_ENABLED && Boolean(onGoEbooks);
+  const gridCols = showSphereTab || showChatTab || showBooksTab ? 'grid-cols-6' : 'grid-cols-5';
 
   return (
     <nav
@@ -112,7 +116,27 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           </span>
         </button>
 
-        {/* 5. Ebooks (replaces hidden Chat cleanly) */}
+        {/* 5. MomiSphere (Ebooks, Audiobooks & Music) */}
+        {showSphereTab && (
+          <button
+            type="button"
+            onClick={onGoMomiSphere}
+            aria-label="MomiSphere"
+            aria-current={activeTab === 'sphere' ? 'page' : undefined}
+            className={`h-full min-w-[40px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
+              activeTab === 'sphere' ? 'text-[#BA1D2F]' : 'momi-muted hover:momi-text'
+            }`}
+          >
+            <Library
+              className={`w-[18px] h-[18px] ${activeTab === 'sphere' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`}
+            />
+            <span className="font-label text-[9px] font-semibold leading-none tracking-tight whitespace-nowrap">
+              Sphere
+            </span>
+          </button>
+        )}
+
+        {/* 5 (legacy fallback). Ebooks */}
         {showBooksTab && (
           <button
             type="button"
@@ -132,7 +156,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
           </button>
         )}
 
-        {/* 5. Chat (Momi Messenger — only when enabled) */}
+        {/* 5 (legacy fallback). Chat */}
         {showChatTab && (
           <button
             type="button"

@@ -66,6 +66,15 @@ const MomiCoreAssistant = lazy(() =>
 const EbooksView = lazy(() =>
   import('./components/EbooksView').then(m => ({ default: m.EbooksView }))
 );
+const MomiSphereView = lazy(() =>
+  import('./components/MomiSphereView').then(m => ({ default: m.MomiSphereView }))
+);
+const LiveStreamsView = lazy(() =>
+  import('./components/live/LiveStreamsView').then(m => ({ default: m.LiveStreamsView }))
+);
+const ChatHeadsDock = lazy(() =>
+  import('./components/messenger/ChatHeadsDock').then(m => ({ default: m.ChatHeadsDock }))
+);
 
 export type AppRoute =
   | '/'
@@ -89,6 +98,9 @@ export type AppRoute =
   | '/ebooks'
   | '/books'
   | '/music'
+  | '/sphere'
+  | '/momisphere'
+  | '/live'
   | '/notifications'
   | '/assistant'
   | '/admin'
@@ -162,6 +174,8 @@ export default function App() {
   const [initialPostId, setInitialPostId] = useState<string | null>(null);
   const [initialVibeId, setInitialVibeId] = useState<string | null>(null);
   const [chatPeerId, setChatPeerId] = useState<string | null>(null);
+  const [liveInitialRoomId, setLiveInitialRoomId] = useState<string | null>(null);
+  const [liveAutoHost, setLiveAutoHost] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
   const [hasSupabaseAuthSession, setHasSupabaseAuthSession] = useState(false);
@@ -205,6 +219,12 @@ export default function App() {
     pathname === '/books' ||
     pathname.startsWith('/books/');
   const isMusicRoute = pathname === '/music' || pathname.startsWith('/music/');
+  const isSphereRoute =
+    pathname === '/sphere' ||
+    pathname.startsWith('/sphere/') ||
+    pathname === '/momisphere' ||
+    pathname.startsWith('/momisphere/');
+  const isLiveRoute = pathname === '/live' || pathname.startsWith('/live/');
   const isNotificationsRoute =
     pathname === '/notifications' || pathname.startsWith('/notifications/');
   const isAssistantRoute = pathname === '/assistant' || pathname.startsWith('/assistant/');
@@ -237,16 +257,33 @@ export default function App() {
       : 'home'
   );
 
-  const navigateTo = useCallback((nextPath: AppRoute) => {
+  const navigateTo = useCallback((nextPath: AppRoute | string) => {
     if (typeof window === 'undefined') return;
-    if (window.location.pathname !== nextPath) {
+    const currentFull = `${window.location.pathname}${window.location.search}`;
+    if (currentFull !== nextPath) {
       window.history.pushState({}, '', nextPath);
     }
+    const cleanPath = nextPath.split('?')[0] || '/';
     setHomeCreateNonce(0);
     setOpenUploadNonce(0);
-    setPathname(nextPath);
+    setPathname(cleanPath);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
+
+  const handleOpenLive = useCallback(
+    (roomId?: string, startHost = false) => {
+      setLiveInitialRoomId(roomId || null);
+      setLiveAutoHost(Boolean(startHost));
+      if (roomId) {
+        navigateTo(`/live?room=${encodeURIComponent(roomId)}`);
+      } else if (startHost) {
+        navigateTo('/live?host=1');
+      } else {
+        navigateTo('/live');
+      }
+    },
+    [navigateTo]
+  );
 
   useEffect(() => {
     applyThemeMode(themeMode);
@@ -318,6 +355,14 @@ export default function App() {
     ) {
       setChatPeerId(toParam);
     }
+    const roomParam = params.get('room')?.trim();
+    if (roomParam && window.location.pathname.startsWith('/live')) {
+      setLiveInitialRoomId(roomParam);
+      setLiveAutoHost(false);
+    } else if (params.get('host') === '1' && window.location.pathname.startsWith('/live')) {
+      setLiveInitialRoomId(null);
+      setLiveAutoHost(true);
+    }
     const studioParam = (params.get('studio') || params.get('u'))?.trim();
     if (studioParam && window.location.pathname.startsWith('/studio')) {
       setViewedStudioTarget({
@@ -363,15 +408,16 @@ export default function App() {
   // Redirect hidden feature routes (/ebooks, /books, /anime, /music, /chat, /messenger) cleanly to /shorts
   useEffect(() => {
     const blocked =
-      (!FEATURES.EBOOKS_ENABLED && isEbooksRoute) ||
+      (!FEATURES.MOMISPHERE_ENABLED && isSphereRoute) ||
+      (!FEATURES.MOMISPHERE_ENABLED && !FEATURES.EBOOKS_ENABLED && isEbooksRoute) ||
       (!FEATURES.ANIME_ENABLED && isAnimeRoute) ||
-      (!FEATURES.MUSIC_ENABLED && isMusicRoute) ||
+      (!FEATURES.MOMISPHERE_ENABLED && !FEATURES.MUSIC_ENABLED && isMusicRoute) ||
       (!FEATURES.MESSENGER_ENABLED && (isChatRoute || isMessengerRoute));
     if (blocked && typeof window !== 'undefined') {
       window.history.replaceState({}, '', '/shorts');
       setPathname('/shorts');
     }
-  }, [isEbooksRoute, isAnimeRoute, isMusicRoute, isChatRoute, isMessengerRoute]);
+  }, [isSphereRoute, isEbooksRoute, isAnimeRoute, isMusicRoute, isChatRoute, isMessengerRoute]);
 
   const handleRefreshProfile = useCallback(async () => {
     if (!isSupabaseConfigured) return;
@@ -681,6 +727,8 @@ export default function App() {
     ? shortsProfileOpen
       ? 'profile'
       : 'shorts'
+    : (isSphereRoute || (FEATURES.MOMISPHERE_ENABLED && (isEbooksRoute || isMusicRoute)))
+    ? 'sphere'
     : isEbooksRoute && FEATURES.EBOOKS_ENABLED
     ? 'ebooks'
     : isChatRoute && FEATURES.MESSENGER_ENABLED
@@ -695,9 +743,19 @@ export default function App() {
     ? 'profile'
     : 'home';
 
+  const sphereInitialTab: 'ebooks' | 'audiobooks' | 'music' = (() => {
+    if (isMusicRoute) return 'music';
+    if (typeof window !== 'undefined') {
+      const t = new URLSearchParams(window.location.search).get('tab');
+      if (t === 'music' || t === 'audiobooks' || t === 'ebooks') return t;
+    }
+    return 'ebooks';
+  })();
+
   const showBottomNav =
     !isLiteRoute &&
     !isMessengerRoute &&
+    !isLiveRoute &&
     !isAuthRoute &&
     !isAssistantRoute &&
     !isJanuary13Route &&
@@ -708,6 +766,7 @@ export default function App() {
   const suppressInstallBanner =
     isLiteRoute ||
     isMessengerRoute ||
+    isLiveRoute ||
     isAuthRoute ||
     isAssistantRoute ||
     isAdminRoute ||
@@ -955,13 +1014,21 @@ export default function App() {
           onOpenStudio={studio => handleOpenStudioPage(studio, '/explore')}
           onOpenAnime={FEATURES.ANIME_ENABLED && isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
           onOpenMarket={() => navigateTo('/market')}
-          onOpenEbooks={FEATURES.EBOOKS_ENABLED ? () => navigateTo('/ebooks') : undefined}
+          onOpenEbooks={
+            FEATURES.MOMISPHERE_ENABLED
+              ? () => navigateTo('/sphere?tab=ebooks')
+              : FEATURES.EBOOKS_ENABLED
+              ? () => navigateTo('/ebooks')
+              : undefined
+          }
           onOpenMusic={() => {
-            if (FEATURES.MUSIC_ENABLED) navigateTo('/music');
+            if (FEATURES.MOMISPHERE_ENABLED) navigateTo('/sphere?tab=music');
+            else if (FEATURES.MUSIC_ENABLED) navigateTo('/music');
           }}
           onOpenJanuary13={() => navigateTo('/january-13')}
           onOpenNotifications={() => navigateTo('/notifications')}
           onOpenAuth={() => openUploadAuth('stay', 'signin')}
+          onOpenLive={handleOpenLive}
         />
       ) : isNotificationsRoute ? (
         <NotificationsView
@@ -1006,6 +1073,50 @@ export default function App() {
             onUpdateUser={updated => setCurrentUser(updated)}
             onRequireAuth={() => openUploadAuth('stay', 'signin')}
             onBack={() => navigateTo('/')}
+          />
+        </Suspense>
+      ) : isLiveRoute ? (
+        <Suspense
+          fallback={
+            <div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs font-label momi-muted">
+              Loading Live Streams...
+            </div>
+          }
+        >
+          <LiveStreamsView
+            key={liveInitialRoomId || (liveAutoHost ? 'host' : 'lobby')}
+            currentUser={currentUser}
+            initialRoomId={liveInitialRoomId}
+            autoOpenHost={liveAutoHost}
+            themeMode={themeMode}
+            onSelectTheme={handleSelectTheme}
+            onCycleTheme={handleCycleTheme}
+            onOpenAuth={() => openUploadAuth('stay', 'signin')}
+            onBackHome={() => {
+              setLiveAutoHost(false);
+              setLiveInitialRoomId(null);
+              navigateTo('/');
+            }}
+          />
+        </Suspense>
+      ) : FEATURES.MOMISPHERE_ENABLED && (isSphereRoute || isEbooksRoute || isMusicRoute) ? (
+        <Suspense
+          fallback={
+            <div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs font-label momi-muted">
+              Loading MomiSphere...
+            </div>
+          }
+        >
+          <MomiSphereView
+            currentUser={currentUser}
+            initialTab={sphereInitialTab}
+            themeMode={themeMode}
+            onSelectTheme={handleSelectTheme}
+            onCycleTheme={handleCycleTheme}
+            currentTrack={currentMusicTrack}
+            isPlaying={isMusicPlaying}
+            onPlayTrack={handlePlayMusicTrack}
+            onBackHome={() => navigateTo('/')}
           />
         </Suspense>
       ) : isEbooksRoute && FEATURES.EBOOKS_ENABLED ? (
@@ -1248,9 +1359,20 @@ export default function App() {
           onOpenStudio={studio => handleOpenStudioPage(studio, '/')}
           onOpenAnime={FEATURES.ANIME_ENABLED && isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
           onOpenMarket={() => navigateTo('/market')}
-          onOpenEbooks={FEATURES.EBOOKS_ENABLED ? () => navigateTo('/ebooks') : undefined}
+          onOpenEbooks={
+            FEATURES.MOMISPHERE_ENABLED
+              ? () => navigateTo('/sphere?tab=ebooks')
+              : FEATURES.EBOOKS_ENABLED
+              ? () => navigateTo('/ebooks')
+              : undefined
+          }
+          onOpenMomiSphere={FEATURES.MOMISPHERE_ENABLED ? () => navigateTo('/sphere') : undefined}
+          onOpenMessenger={FEATURES.MESSENGER_ENABLED ? () => navigateTo('/chat') : undefined}
+          onOpenLive={handleOpenLive}
+          unreadChatCount={unreadChatCount}
           onOpenMusic={() => {
-            if (FEATURES.MUSIC_ENABLED) navigateTo('/music');
+            if (FEATURES.MOMISPHERE_ENABLED) navigateTo('/sphere?tab=music');
+            else if (FEATURES.MUSIC_ENABLED) navigateTo('/music');
           }}
           currentMusicTrack={FEATURES.MUSIC_ENABLED ? currentMusicTrack : null}
           isMusicPlaying={FEATURES.MUSIC_ENABLED ? isMusicPlaying : false}
@@ -1275,7 +1397,7 @@ export default function App() {
       )}
 
       {/* Persistent Bottom Music Player (hidden when MUSIC_ENABLED is false) */}
-      {FEATURES.MUSIC_ENABLED && !isLiteRoute && !isMessengerRoute && (
+      {FEATURES.MUSIC_ENABLED && !isLiteRoute && !isMessengerRoute && !isLiveRoute && (
         <BottomMusicPlayer
           track={currentMusicTrack}
           isPlaying={isMusicPlaying}
@@ -1285,9 +1407,35 @@ export default function App() {
           onTogglePlayPause={handleToggleMusicPlayPause}
           onPrev={handlePrevMusicTrack}
           onNext={handleNextMusicTrack}
-          onOpenMusicPage={() => navigateTo('/music')}
+          onOpenMusicPage={() =>
+            navigateTo(FEATURES.MOMISPHERE_ENABLED ? '/sphere?tab=music' : '/music')
+          }
           onClose={handleCloseMusicPlayer}
         />
+      )}
+
+      {/* Compact Pill Floating Chat Heads (draggable & edge-snapping) */}
+      {FEATURES.MESSENGER_ENABLED && currentUser && (
+        <Suspense fallback={null}>
+          <ChatHeadsDock
+            currentUser={currentUser}
+            hidden={
+              isMessengerRoute ||
+              isChatRoute ||
+              isLiveRoute ||
+              isLiteRoute ||
+              isAuthRoute ||
+              isAdminRoute ||
+              isAdminSlidesRoute ||
+              isAssistantRoute
+            }
+            aboveBottomNav={showBottomNav}
+            onOpenFullChat={peerId => {
+              setChatPeerId(peerId || null);
+              navigateTo('/chat');
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Fixed 6-Tab Bottom Navigation Bar */}
@@ -1323,10 +1471,19 @@ export default function App() {
             setCloseProfileNonce(n => n + 1);
             navigateTo('/shorts');
           }}
+          onGoMomiSphere={
+            FEATURES.MOMISPHERE_ENABLED
+              ? () => {
+                  setShortsProfileOpen(false);
+                  setCloseProfileNonce(n => n + 1);
+                  navigateTo('/sphere');
+                }
+              : undefined
+          }
           onGoEbooks={() => {
             setShortsProfileOpen(false);
             setCloseProfileNonce(n => n + 1);
-            navigateTo('/ebooks');
+            navigateTo(FEATURES.MOMISPHERE_ENABLED ? '/sphere?tab=ebooks' : '/ebooks');
           }}
           onGoChat={() => {
             if (!FEATURES.MESSENGER_ENABLED) return;

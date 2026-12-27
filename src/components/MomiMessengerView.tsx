@@ -25,6 +25,7 @@ import { StudioAvatar } from './StudioMedia';
 import { MomiLogo } from './MomiLogo';
 import { VerifiedBadge } from './VerifiedBadge';
 import { VoiceNoteBubble } from './messenger/VoiceNoteBubble';
+import { PhotoLightboxModal, PhotoStack } from './messenger/PhotoStack';
 import {
   CreateRoomModal,
   RoomThreadView,
@@ -228,8 +229,9 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [pendingPhotos, setPendingPhotos] = useState<Array<{ file: File; previewUrl: string }>>([]);
   const [isUploadingVoice, setIsUploadingVoice] = useState(false);
-  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [lightboxState, setLightboxState] = useState<{ images: string[]; index: number } | null>(null);
   const [isBeautyCamOpen, setIsBeautyCamOpen] = useState(false);
 
   const [isRecording, setIsRecording] = useState(false);
@@ -774,6 +776,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
       payload: {
         text: string;
         imageUrl?: string;
+        imageUrls?: string[];
         audioUrl?: string;
         audioDuration?: number;
         shortId?: string;
@@ -816,10 +819,44 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   const handleSendText = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const clean = composerText.trim();
-    if (!clean || isSending) return;
+    const photosSnapshot = pendingPhotos;
+    if ((!clean && photosSnapshot.length === 0) || isSending || isUploadingImage) return;
     const replySnapshot = replyingTo;
     setComposerText('');
     setReplyingTo(null);
+
+    if (photosSnapshot.length > 0 && currentUser && activePeerId) {
+      setIsUploadingImage(true);
+      try {
+        const uploadedUrls = await Promise.all(
+          photosSnapshot.map(p => uploadMessengerImage(p.file, currentUser.id))
+        );
+        photosSnapshot.forEach(p => URL.revokeObjectURL(p.previewUrl));
+        setPendingPhotos([]);
+        const linkedShortId = extractShortIdFromText(clean);
+        await dispatchMessage({
+          text: clean,
+          imageUrl: uploadedUrls[0],
+          imageUrls: uploadedUrls,
+          shortId: linkedShortId || undefined,
+          shortUrl: linkedShortId ? clean : undefined,
+          replyToId: replySnapshot?.id,
+          replyToText: replySnapshot ? getMessagePreviewText(replySnapshot) : undefined,
+          replyToSender: replySnapshot
+            ? replySnapshot.senderId === currentUser.id
+              ? 'You'
+              : activePeer?.name || replySnapshot.senderName || 'Member'
+            : undefined,
+        });
+        showToast(uploadedUrls.length > 1 ? `${uploadedUrls.length} photos sent as stack` : 'Photo sent');
+      } catch (err: any) {
+        showToast(err?.message || 'Photo upload failed');
+      } finally {
+        setIsUploadingImage(false);
+      }
+      return;
+    }
+
     const linkedShortId = extractShortIdFromText(clean);
     await dispatchMessage({
       text: clean,
@@ -835,33 +872,28 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     });
   };
 
-  const handlePickImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handlePickImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/'));
     e.target.value = '';
-    if (!file || !currentUser || !activePeerId) return;
-    setIsUploadingImage(true);
-    try {
-      const publicUrl = await uploadMessengerImage(file, currentUser.id);
-      const replySnapshot = replyingTo;
-      setReplyingTo(null);
-      await dispatchMessage({
-        text: composerText.trim(),
-        imageUrl: publicUrl,
-        replyToId: replySnapshot?.id,
-        replyToText: replySnapshot ? getMessagePreviewText(replySnapshot) : undefined,
-        replyToSender: replySnapshot
-          ? replySnapshot.senderId === currentUser.id
-            ? 'You'
-            : activePeer?.name || 'Member'
-          : undefined,
-      });
-      if (composerText.trim()) setComposerText('');
-      showToast('Photo sent');
-    } catch (err: any) {
-      showToast(err?.message || 'Photo upload failed');
-    } finally {
-      setIsUploadingImage(false);
-    }
+    if (fileList.length === 0) return;
+    setPendingPhotos(prev => {
+      const remaining = Math.max(0, 8 - prev.length);
+      if (remaining === 0) {
+        showToast('Up to 8 photos per stack');
+        return prev;
+      }
+      const nextSlice = fileList.slice(0, remaining);
+      if (fileList.length > remaining) {
+        showToast(`Added ${remaining} photo${remaining === 1 ? '' : 's'} (max 8 per stack)`);
+      }
+      return [
+        ...prev,
+        ...nextSlice.map(file => ({
+          file,
+          previewUrl: URL.createObjectURL(file),
+        })),
+      ];
+    });
   };
 
   const handleSendBeautyPhoto = async (file: File, label: string) => {
@@ -1377,7 +1409,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
   if (activePeerId && activePeer) {
     const isPeerOnline = onlineUserIds.has(activePeer.userId);
     const peerLastSeen = lastSeenByUser[activePeer.userId];
-    const hasDraft = Boolean(composerText.trim());
+    const hasDraft = Boolean(composerText.trim()) || pendingPhotos.length > 0;
 
     return (
       <div
@@ -1479,6 +1511,13 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
                 const isMine = msg.senderId === currentUser.id;
                 const linkedShortId = msg.shortId || extractShortIdFromText(msg.text);
                 const cleanImg = msg.imageUrl ? sanitizeMediaSrc(msg.imageUrl, '') : '';
+                const cleanImgs = Array.from(
+                  new Set(
+                    [...(msg.imageUrls || []), cleanImg]
+                      .map(u => sanitizeMediaSrc(u || '', ''))
+                      .filter(Boolean)
+                  )
+                ).slice(0, 8);
                 const cleanAudio = msg.audioUrl ? sanitizeMediaSrc(msg.audioUrl, '') : '';
                 const cleanShortThumb = msg.shortThumbUrl
                   ? sanitizeMediaSrc(msg.shortThumbUrl, '')
@@ -1536,22 +1575,12 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
                             </button>
                           )}
 
-                          {cleanImg && (
-                            <button
-                              type="button"
-                              onClick={e => {
-                                e.stopPropagation();
-                                setLightboxImage(cleanImg);
-                              }}
-                              className="block rounded-xl overflow-hidden border border-[#d89756]/40 active:scale-[0.98] transition"
-                            >
-                              <img
-                                src={cleanImg}
-                                alt="Shared in chat"
-                                className="max-h-56 w-full object-cover"
-                                loading="lazy"
-                              />
-                            </button>
+                          {cleanImgs.length > 0 && (
+                            <PhotoStack
+                              images={cleanImgs}
+                              altPrefix="Shared in chat"
+                              onOpenIndex={idx => setLightboxState({ images: cleanImgs, index: idx })}
+                            />
                           )}
 
                           {cleanAudio && (
@@ -1710,6 +1739,61 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           </div>
         )}
 
+        {/* Multi-Photo Stack Preview Tray */}
+        {pendingPhotos.length > 0 && (
+          <div className="shrink-0 bg-[#05231a] border-t border-[#d89756]/40 px-3 py-2">
+            <div className="max-w-lg mx-auto space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-[#f4cf8e]">
+                <span className="font-mono-tabular font-semibold">
+                  {pendingPhotos.length} {pendingPhotos.length === 1 ? 'photo' : 'photos'} selected (max 8)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pendingPhotos.forEach(p => URL.revokeObjectURL(p.previewUrl));
+                    setPendingPhotos([]);
+                  }}
+                  className="text-[10px] font-bold text-[#e7d7be] hover:text-white underline"
+                >
+                  Clear all
+                </button>
+              </div>
+              <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+                {pendingPhotos.map((item, idx) => (
+                  <div key={`${item.previewUrl}-${idx}`} className="relative w-14 h-14 rounded-xl overflow-hidden border border-[#d89756]/60 shrink-0">
+                    <img
+                      src={item.previewUrl}
+                      alt={`Pending photo ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        URL.revokeObjectURL(item.previewUrl);
+                        setPendingPhotos(prev => prev.filter((_, i) => i !== idx));
+                      }}
+                      aria-label={`Remove photo ${idx + 1}`}
+                      className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/75 text-white flex items-center justify-center"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+                {pendingPhotos.length < 8 && (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Add more photos"
+                    className="w-14 h-14 rounded-xl border border-dashed border-[#d89756]/60 text-[#f4cf8e] flex items-center justify-center shrink-0 hover:bg-white/5"
+                  >
+                    <ImagePlus className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Compact Embossed WhatsApp-Style Composer */}
         <form
           onSubmit={e => void handleSendText(e)}
@@ -1719,7 +1803,8 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
             ref={fileInputRef}
             type="file"
             accept="image/*"
-            onChange={e => void handlePickImage(e)}
+            multiple
+            onChange={handlePickImage}
             className="hidden"
           />
 
@@ -2049,26 +2134,13 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
           }}
         />
 
-        {/* Image Lightbox */}
-        {lightboxImage && (
-          <div
-            onClick={() => setLightboxImage(null)}
-            className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
-          >
-            <button
-              type="button"
-              onClick={() => setLightboxImage(null)}
-              aria-label="Close image"
-              className="absolute top-4 right-4 mc-btn-raised w-9 h-9 rounded-full flex items-center justify-center"
-            >
-              <X className="w-4 h-4 momi-gold" />
-            </button>
-            <img
-              src={lightboxImage}
-              alt="Full size"
-              className="max-h-[85dvh] max-w-full rounded-xl border border-[#d89756]/50 object-contain"
-            />
-          </div>
+        {/* Multi-Photo Stack Lightbox */}
+        {lightboxState && (
+          <PhotoLightboxModal
+            images={lightboxState.images}
+            initialIndex={lightboxState.index}
+            onClose={() => setLightboxState(null)}
+          />
         )}
 
         {toastMsg && (

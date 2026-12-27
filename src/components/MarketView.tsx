@@ -293,16 +293,16 @@ export const MarketView: React.FC<MarketViewProps> = ({
       )}
       <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 pb-24 pt-3 sm:pt-4 space-y-5 sm:space-y-6 overflow-x-clip">
       {/* Formal Atelier Banner */}
-      <div className="momi-hero rounded-2xl p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="momi-card rounded-3xl border border-[#E9DDD2] p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
-          <p className="text-[10px] uppercase tracking-[0.22em] momi-gold font-semibold flex items-center gap-2 mb-1.5">
+          <p className="font-label text-[10px] uppercase tracking-[0.18em] text-[#BA1D2F] font-semibold flex items-center gap-2 mb-1.5">
             <ShoppingBag className="w-3.5 h-3.5" />
             <span>MomiCore Official Market · Open to Everyone</span>
           </p>
-          <h2 className="font-display text-xl md:text-2xl font-bold tracking-wide momi-text mb-1">
+          <h2 className="font-display text-2xl md:text-3xl font-bold tracking-tight momi-text mb-1">
             Curated Atelier &amp; Easypaisa Topup
           </h2>
-          <p className="text-xs momi-muted">
+          <p className="text-sm momi-muted">
             {currentUser
               ? 'Acquire flagship essentials with wallet credits or verify Easypaisa transfers directly.'
               : 'Browse all products publicly. Sign in only when you are ready to add to cart or place an order.'}
@@ -311,11 +311,13 @@ export const MarketView: React.FC<MarketViewProps> = ({
 
         <div className="flex flex-wrap items-center gap-3">
           {currentUser ? (
-            <div className="momi-surface-elevated rounded-xl px-4 py-2.5 flex items-center gap-3 border momi-border">
-              <Wallet className="w-5 h-5 momi-gold shrink-0" />
+            <div className="bg-[#F6F1EC] rounded-2xl px-4 py-2.5 flex items-center gap-3 border border-[#E9DDD2]">
+              <span className="w-9 h-9 rounded-xl bg-[#F8B42E]/20 border border-[#D68907]/30 flex items-center justify-center shrink-0">
+                <Wallet className="w-4 h-4 text-[#9E6200]" />
+              </span>
               <div>
-                <p className="text-[10px] momi-muted uppercase tracking-[0.15em] font-medium">Wallet Balance</p>
-                <p className="text-sm font-bold momi-gold font-mono-tabular">
+                <p className="font-label text-[9px] momi-muted uppercase tracking-[0.14em] font-semibold">Wallet Balance</p>
+                <p className="text-sm font-bold momi-text font-mono-tabular">
                   {currentUser.isAdmin ? '∞ Unlimited (Owner)' : `Rs. ${(currentUser.coins * 10).toLocaleString()} PKR`}
                 </p>
               </div>
@@ -324,16 +326,16 @@ export const MarketView: React.FC<MarketViewProps> = ({
             <button
               type="button"
               onClick={() => onRequireAuth?.()}
-              className="min-h-[44px] px-4 py-2.5 mc-btn-raised momi-gold rounded-xl flex items-center gap-2 font-semibold text-xs whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] text-[#1E1B18] border border-[#E9DDD2] shadow-[0_4px_0_#D6C3B1] active:translate-y-[3px] flex items-center gap-2 font-bold text-xs whitespace-nowrap transition"
             >
-              <LogIn className="w-4 h-4" />
+              <LogIn className="w-4 h-4 text-[#BA1D2F]" />
               <span>Sign In to Order</span>
             </button>
           )}
 
           <button
             onClick={() => (currentUser ? setShowDepositModal(true) : onRequireAuth?.())}
-            className="min-h-[44px] px-4 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl flex items-center gap-2 font-semibold text-xs shadow-lg transition-all whitespace-nowrap"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_4px_0_#9E6200] active:translate-y-[3px] flex items-center gap-2 font-bold text-xs transition whitespace-nowrap"
           >
             <CreditCard className="w-4 h-4" />
             <span>Easypaisa Deposit</span>
@@ -341,7 +343,7 @@ export const MarketView: React.FC<MarketViewProps> = ({
 
           <button
             onClick={() => (currentUser ? setShowCartModal(true) : onRequireAuth?.())}
-            className="min-h-[44px] relative px-4 py-2.5 momi-btn-primary rounded-xl flex items-center gap-2 font-semibold text-xs transition-all whitespace-nowrap"
+            className="min-h-[44px] relative px-4 py-2.5 rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_4px_0_#53060F] active:translate-y-[3px] flex items-center gap-2 font-bold text-xs transition whitespace-nowrap"
           >
             <ShoppingCart className="w-4 h-4" />
             <span className="font-mono-tabular">Cart ({cart.reduce((s, i) => s + i.quantity, 0)})</span>
@@ -351,42 +353,47 @@ export const MarketView: React.FC<MarketViewProps> = ({
 
       {statusMessage && (
         <div
-          className={`p-3.5 rounded-xl flex items-center gap-2 text-xs font-medium border ${
+          role="status"
+          className={`p-3.5 rounded-2xl flex items-center gap-2.5 text-xs font-semibold border ${
             statusMessage.type === 'error'
-              ? 'bg-red-500/15 border-red-500/40 text-red-400'
-              : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+              ? 'bg-[#BA1D2F]/8 border-[#BA1D2F]/25 text-[#7B0D1B]'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
           }`}
         >
-          {statusMessage.type === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+          {statusMessage.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 shrink-0 text-[#BA1D2F]" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+          )}
           <span>{statusMessage.text}</span>
         </div>
       )}
 
       {/* Easypaisa Deposit Modal */}
       {showDepositModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
-          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-5 sm:p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B18]/55 backdrop-blur-sm p-3 sm:p-4">
+          <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto momi-modal rounded-3xl border border-[#E9DDD2] p-5 sm:p-6">
             <button
               onClick={() => setShowDepositModal(false)}
               aria-label="Close deposit modal"
-              className="absolute top-4 right-4 w-9 h-9 rounded-xl momi-btn-secondary flex items-center justify-center"
+              className="absolute top-4 right-4 w-9 h-9 rounded-xl bg-gradient-to-b from-[#FFFDFB] to-[#F1E5D8] border border-[#E9DDD2] shadow-[0_3px_0_#D6C3B1] active:translate-y-[2px] flex items-center justify-center text-[#1E1B18] transition"
             >
               <X className="w-4 h-4" />
             </button>
 
             <div className="text-center mb-6">
-              <div className="w-14 h-14 bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 rounded-2xl mx-auto flex items-center justify-center text-2xl font-bold mb-3">
+              <div className="w-14 h-14 bg-[#F8B42E]/20 text-[#9E6200] border border-[#D68907]/35 rounded-2xl mx-auto flex items-center justify-center text-2xl font-bold mb-3">
                 ₨
               </div>
-              <h3 className="font-display text-xl font-bold momi-text">Easypaisa Treasury Topup</h3>
+              <h3 className="font-display text-2xl font-bold momi-text">Easypaisa Treasury Topup</h3>
               <p className="text-xs momi-muted mt-1">
                 Transfer to Admin Easypaisa: <strong className="momi-text font-mono-tabular">0300-1234567</strong>
               </p>
             </div>
 
             {depositSuccess ? (
-              <div className="p-4 bg-emerald-500/15 border border-emerald-500/40 rounded-xl text-emerald-400 text-xs font-medium text-center">
-                <CheckCircle2 className="w-6 h-6 mx-auto mb-1" />
+              <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 text-xs font-medium text-center">
+                <CheckCircle2 className="w-6 h-6 mx-auto mb-1 text-emerald-700" />
                 Deposit submitted to Supabase. Admin will verify your TID and credit your wallet.
               </div>
             ) : (
@@ -552,10 +559,10 @@ export const MarketView: React.FC<MarketViewProps> = ({
           <span>Loading catalog from Supabase...</span>
         </div>
       ) : loadError ? (
-        <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-8 text-center text-xs text-red-400 space-y-2">
+        <div className="bg-[#BA1D2F]/8 border border-[#BA1D2F]/30 rounded-2xl p-8 text-center text-xs text-[#7B0D1B] space-y-2">
           <AlertCircle className="w-6 h-6 mx-auto" />
           <p className="font-semibold">Could not load products from Supabase</p>
-          <p className="opacity-80">{loadError}</p>
+          <p className="opacity-85">{loadError}</p>
         </div>
       ) : filtered.length === 0 ? (
         <div className="momi-card rounded-2xl p-10 text-center text-xs momi-muted space-y-3">
@@ -645,13 +652,13 @@ export const MarketView: React.FC<MarketViewProps> = ({
 
       {/* Cart Modal */}
       {showCartModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4">
-          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-5 sm:p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1B18]/55 backdrop-blur-sm p-3 sm:p-4">
+          <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-3xl border border-[#E9DDD2] p-5 sm:p-6">
             <h3 className="font-display text-xl font-bold mb-4 momi-text">Shopping Cart ({cart.length})</h3>
 
             {checkoutSuccess && (
-              <div className="mb-4 p-3 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-emerald-400 text-xs font-medium">
-                <CheckCircle2 className="w-5 h-5 shrink-0" />
+              <div className="mb-4 p-3 bg-emerald-50 border border-emerald-300 rounded-xl flex items-center gap-2 text-emerald-900 text-xs font-medium">
+                <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-700" />
                 <span>Order placed successfully. Wallet ledger updated.</span>
               </div>
             )}
@@ -677,7 +684,7 @@ export const MarketView: React.FC<MarketViewProps> = ({
                       </span>
                       <button
                         onClick={() => handleRemoveFromCart(item.product.id)}
-                        className="p-2 rounded-lg momi-btn-secondary hover:text-red-400 transition-colors"
+                        className="p-2 rounded-lg momi-btn-secondary hover:text-[#BA1D2F] transition-colors"
                         title="Remove from cart"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

@@ -58,3 +58,24 @@ The first implementation should preserve the existing in-memory data structures 
 - No secrets are committed to GitHub.
 - No paid Render plan, Supabase upgrade, custom domain, or other paid service is authorized.
 - Render preview is not production-ready until the persistence and feature tests pass.
+
+
+## Additional implementation findings (29 December 2026)
+
+Inspection of the current `server.ts` confirms that this is not safe to solve by swapping file writes for remote calls mechanically:
+
+- The visitor store is loaded synchronously at module initialization and written through a debounced synchronous file write.
+- Other stores use separate load/write functions and have different validation and cleanup rules (including removal of demo records).
+- Messenger room persistence includes synchronous read/write operations.
+- Slides, Shorts, and Pioneers each create local media directories and serve those directories as static paths. A persistent JSON database alone does not preserve those uploaded files.
+- Additional media paths observed include `.data/shorts_media`, `.data/slides_media`, and `.data/pioneers_media`.
+
+### Required changes before preview deployment
+
+1. Inventory every `.data` file, media directory, upload endpoint, and static media route; identify whether any other routes write files outside the three confirmed media directories.
+2. Design a server-side persistence layer that respects the existing synchronous call sites. Do not introduce unawaited asynchronous writes or silently return empty state when remote storage is unavailable.
+3. Move user-uploaded media to Supabase Storage (or another approved persistent object store) and preserve existing public/private access rules and URLs. Database JSONB migration alone is insufficient.
+4. Implement startup loading, serialized writes/locking, retries, explicit health failures, and a safe legacy import that never overwrites existing remote state.
+5. Add integration tests for media upload/read, restart persistence, concurrent updates, and remote-service failure before creating a preview service.
+
+No application code or database schema was changed by this inspection. The current preview configuration remains manual-deploy only.

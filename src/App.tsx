@@ -75,6 +75,9 @@ const LiveStreamsView = lazy(() =>
 const ChatHeadsDock = lazy(() =>
   import('./components/messenger/ChatHeadsDock').then(m => ({ default: m.ChatHeadsDock }))
 );
+const ReferralDashboard = lazy(() =>
+  import('./components/ReferralDashboard').then(m => ({ default: m.ReferralDashboard }))
+);
 const PioneersConstellationView = lazy(() =>
   import('./components/pioneers/PioneersConstellationView').then(m => ({
     default: m.PioneersConstellationView,
@@ -107,6 +110,7 @@ export type AppRoute =
   | '/momisphere'
   | '/live'
   | '/pioneers'
+  | '/referrals'
   | '/notifications'
   | '/assistant'
   | '/admin'
@@ -232,6 +236,7 @@ export default function App() {
     pathname.startsWith('/momisphere/');
   const isLiveRoute = pathname === '/live' || pathname.startsWith('/live/');
   const isPioneersRoute = pathname === '/pioneers' || pathname.startsWith('/pioneers/');
+  const isReferralsRoute = pathname === '/referrals' || pathname.startsWith('/referrals/');
   const isNotificationsRoute =
     pathname === '/notifications' || pathname.startsWith('/notifications/');
   const isAssistantRoute = pathname === '/assistant' || pathname.startsWith('/assistant/');
@@ -916,6 +921,21 @@ export default function App() {
         />
       ) : isForgotRoute ? (
         <ForgotPasswordPage onNavigate={navigateTo} />
+      ) : isReferralsRoute ? (
+        currentUser ? (
+          <Suspense fallback={<div className="min-h-[100dvh] flex items-center justify-center">Loading referrals…</div>}>
+            <ReferralDashboard currentUser={currentUser} onBack={() => navigateTo('/profile')} />
+          </Suspense>
+        ) : (
+          <AuthScreen
+            initialTab="signin"
+            themeMode={themeMode}
+            onCycleTheme={handleCycleTheme}
+            onSelectTheme={handleSelectTheme}
+            onNavigate={navigateTo}
+            onAuthSuccess={user => { setCurrentUser(user); void handleRefreshProfile(); }}
+          />
+        )
       ) : isPioneersRoute ? (
         <Suspense
           fallback={

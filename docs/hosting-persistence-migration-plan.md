@@ -111,3 +111,21 @@ The three media routes also require Supabase Storage bucket design, upload/downl
 ### Audit boundary
 
 This audit covers all file-system data paths found in the current `server.ts` (seven JSON documents and three media directories). Static build assets and the three HTML entrypoint reads are deployment artifacts, not user data stores. No runtime code was changed and no migration was applied.
+
+
+## Preview configuration gaps
+
+The current `render.yaml` lists the browser-safe Supabase URL and publishable key, Gemini key, and app URL. It does not yet define the server-only credential needed for the proposed persistence adapter. Before any preview deploy, configure `SUPABASE_SERVICE_ROLE_KEY` as a private Render environment secret (never a `VITE_*` variable); do not commit its value to GitHub. The server must fail closed if this secret is missing rather than start with empty stores.
+
+The existing `render.yaml` remains `autoDeploy: false`. No Render service has been created or connected, and no credentials have been requested or stored.
+
+## Next implementation sequence
+
+1. Refactor server startup to asynchronously load all remote JSON documents and validate them before opening the HTTP listener.
+2. Introduce a server-only repository with per-key serialized writes, explicit error propagation, and no automatic empty-state fallback on remote failure.
+3. Add Supabase Storage integration for the three upload classes, retaining the existing relative URL endpoints as compatibility proxies.
+4. Add a non-destructive import command that reads a verified backup, reports counts and hashes, and refuses to overwrite any populated remote key or object path.
+5. Add tests and run the production build/type check on the preview branch.
+6. Only after review, configure Render secrets and create a private preview service. No public URL cutover is part of this step.
+
+The repository currently has no verified copy of the live host's `.data` folder or uploaded media. A deployment cannot safely preserve the current live data until an owner-accessible backup/export is obtained.

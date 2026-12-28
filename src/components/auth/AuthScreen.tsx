@@ -132,6 +132,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               username: resolvedHandle,
               avatar: '',
               banner_url: '',
+              referral_code: new URLSearchParams(window.location.search).get('ref')?.trim().toUpperCase() || null,
             },
           },
         });

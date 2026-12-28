@@ -79,3 +79,35 @@ Inspection of the current `server.ts` confirms that this is not safe to solve by
 5. Add integration tests for media upload/read, restart persistence, concurrent updates, and remote-service failure before creating a preview service.
 
 No application code or database schema was changed by this inspection. The current preview configuration remains manual-deploy only.
+
+
+## Storage audit from `server.ts` (29 December 2026)
+
+### JSON documents and behavior
+
+| Key / file | Current behavior | Migration concern |
+|---|---|---|
+| `daily_visitors.json` | Loaded before server startup; debounced writes; in-memory sessions and visitor history | Must be loaded before accepting traffic; concurrent instances need atomic updates or a single-writer design. |
+| `landing_store.json` | Loaded during server startup; sanitizes demo entries and may rewrite migrated data | Preserve its filtering/migration rules and seeded fallback values. |
+| `creator_analytics.json` | Loaded during server startup; debounced writes; filters demo records | Preserve filters and avoid losing rapid analytics events during async writes. |
+| `shorts_store.json` | Loaded during server startup; filters demo profiles/posts; writes on mutations | Preserve filtering and coordinate updates with media object storage. |
+| `messenger_rooms.json` | Read and written synchronously by room operations | Convert every caller to awaited operations or provide a deliberate single-process persistence boundary; do not use fire-and-forget remote writes. |
+| `slides_store.json` | Loaded during startup; writes on admin slide changes | Preserve slide ordering/validation and ensure image objects exist before publishing references. |
+| `pioneers.json` | Loaded during startup; private visibility is the default; owner controls visibility | Preserve private-by-default behavior and owner-only writes. |
+
+### Local media and routes confirmed
+
+- Shorts uploads: `POST /api/shorts/upload-media`; up to 75 MB; currently written under `.data/shorts_media` and served at `/shorts-media/*`.
+- Slide image uploads: `POST /api/admin/slides/upload`; owner-only; up to 20 MB; currently written under `.data/slides_media` and served at `/slides-media/*`.
+- Pioneer portrait uploads: `POST /api/admin/pioneers/upload`; owner-only; up to 20 MB; currently written under `.data/pioneers_media` and served at `/pioneers-media/*`.
+- These routes return relative URLs which are saved into the JSON documents. A migration must either preserve those paths through server proxy routes or update stored URLs and clients in a backwards-compatible way.
+
+### Architecture decision required
+
+The current stores are synchronous and are initialized inside `startServer()` before the listener starts. Supabase network calls are asynchronous. A safe migration therefore requires an explicit async startup phase that loads all seven documents before `server.listen`, followed by converting every write call site to await a serialized persistence queue (or another concurrency-safe repository layer). It is unsafe to insert Supabase calls into the existing synchronous functions, or to keep swallowing persistence failures as the current local-file fallback does.
+
+The three media routes also require Supabase Storage bucket design, upload/download authorization, object naming, content-type and size enforcement, cache behavior, and compatibility for existing relative URLs. Existing media files on the current live host are not automatically available to a new host; they must be backed up and imported from a source the owner can access before cutover.
+
+### Audit boundary
+
+This audit covers all file-system data paths found in the current `server.ts` (seven JSON documents and three media directories). Static build assets and the three HTML entrypoint reads are deployment artifacts, not user data stores. No runtime code was changed and no migration was applied.

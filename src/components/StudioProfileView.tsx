@@ -203,6 +203,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   const [posts, setPosts] = useState<StudioPostTile[]>([]);
   const [resolvedStudio, setResolvedStudio] = useState<StudioTargetInfo | null>(viewedStudio);
   const [ownStudioName, setOwnStudioName] = useState<string>('');
+  const [ownStudioCover, setOwnStudioCover] = useState<string>('');
   const [loading, setLoading] = useState(false);
 
   const [isEditing, setIsEditing] = useState(false);
@@ -374,11 +375,12 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
       if (!viewedStudio && resolvedUid) {
         const ownStRes = await supabase
           .from('studios')
-          .select('name, bio, avatar, cover_url, banner_url')
+          .select('name, bio, avatar, cover_url')
           .eq('user_id', resolvedUid)
           .maybeSingle();
-        if (!ownStRes.error && ownStRes.data?.name) {
-          setOwnStudioName(String(ownStRes.data.name));
+        if (!ownStRes.error && ownStRes.data) {
+          if (ownStRes.data.name) setOwnStudioName(String(ownStRes.data.name));
+          if (ownStRes.data.cover_url) setOwnStudioCover(String(ownStRes.data.cover_url));
         }
       }
 
@@ -443,11 +445,61 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     showToast(res.isFollowing ? `Following ${displayName}` : `Unfollowed ${displayName}`);
   };
 
+  const uploadStudioImage = async (file: File, kind: 'avatar' | 'cover', ownerId: string): Promise<string> => {
+    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+    const contentType = file.type || 'image/jpeg';
+
+    if (isSupabaseConfigured) {
+      try {
+        const filePath = `uploads/${kind}_${ownerId}_${Date.now()}.${ext}`;
+        const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, file, {
+          upsert: true,
+          contentType,
+        });
+        if (!upErr) {
+          const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+          if (pubData?.publicUrl) return pubData.publicUrl;
+        }
+      } catch {
+        // Fall through to Express upload endpoint
+      }
+    }
+
+    const { data: sessionData } = isSupabaseConfigured
+      ? await supabase.auth.getSession()
+      : { data: { session: null } };
+    const token = sessionData?.session?.access_token;
+    if (token) {
+      const upRes = await fetch('/api/shorts/upload-media', {
+        method: 'POST',
+        headers: {
+          'Content-Type': contentType,
+          Authorization: `Bearer ${token}`,
+        },
+        body: file,
+      });
+      const upJson = await upRes.json().catch(() => null);
+      if (upRes.ok && upJson?.mediaUrl) {
+        return String(upJson.mediaUrl);
+      }
+      throw new Error(upJson?.error || `Could not upload ${kind} image.`);
+    }
+
+    throw new Error(`Could not upload ${kind} image. Please sign in again and try.`);
+  };
+
   const handleOpenEdit = () => {
     if (!currentUser) {
       onOpenAuth();
       return;
     }
+    const editingExternal = isViewingExternalStudio && resolvedStudio;
+    setEditName(editingExternal ? resolvedStudio.name || resolvedStudio.username : currentUser.name);
+    setEditBio(editingExternal ? resolvedStudio.bio || '' : currentUser.bio || '');
+    setAvatarPreview(editingExternal ? resolvedStudio.avatar || '' : currentUser.avatar || '');
+    setCoverPreview(
+      editingExternal ? resolvedStudio.coverUrl || '' : currentUser.bannerUrl || ownStudioCover || ''
+    );
     setEditError('');
     setAvatarFile(null);
     setCoverFile(null);
@@ -460,40 +512,55 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     setSaving(true);
     setEditError('');
     try {
-      let nextAvatar = currentUser.avatar || '';
-      let nextCover = currentUser.bannerUrl || '';
+      const editingExternal = Boolean(isViewingExternalStudio && resolvedStudio);
+      const targetUserId = editingExternal
+        ? resolvedStudio!.userId || resolvedStudio!.id
+        : currentUser.id;
+      let nextAvatar = editingExternal ? resolvedStudio!.avatar || '' : currentUser.avatar || '';
+      let nextCover = editingExternal
+        ? resolvedStudio!.coverUrl || ''
+        : currentUser.bannerUrl || ownStudioCover || '';
 
-      if (avatarFile && isSupabaseConfigured) {
-        const ext = avatarFile.name.split('.').pop() || 'jpg';
-        const filePath = `uploads/avatar_${currentUser.id}_${Date.now()}.${ext}`;
-        const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, avatarFile, {
-          upsert: true,
-          contentType: avatarFile.type || 'image/jpeg',
-        });
-        if (upErr) throw new Error(upErr.message);
-        const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
-        if (pubData?.publicUrl) nextAvatar = pubData.publicUrl;
+      if (avatarFile) {
+        nextAvatar = await uploadStudioImage(avatarFile, 'avatar', targetUserId);
       }
 
-      if (coverFile && isSupabaseConfigured) {
-        const ext = coverFile.name.split('.').pop() || 'jpg';
-        const filePath = `uploads/cover_${currentUser.id}_${Date.now()}.${ext}`;
-        const { error: upErr } = await supabase.storage.from('shorts').upload(filePath, coverFile, {
-          upsert: true,
-          contentType: coverFile.type || 'image/jpeg',
-        });
-        if (upErr) throw new Error(upErr.message);
-        const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
-        if (pubData?.publicUrl) nextCover = pubData.publicUrl;
+      if (coverFile) {
+        nextCover = await uploadStudioImage(coverFile, 'cover', targetUserId);
       }
 
-      const updated = await supabaseService.updateProfile(currentUser.id, {
-        name: editName.trim() || currentUser.name,
+      const updated = await supabaseService.updateProfile(targetUserId, {
+        name:
+          editName.trim() ||
+          (editingExternal
+            ? resolvedStudio!.name || resolvedStudio!.username
+            : currentUser.name),
         bio: editBio.trim(),
         avatar: nextAvatar,
         bannerUrl: nextCover,
       });
-      onUpdateUser(updated);
+
+      if (avatarPreview.startsWith('blob:')) URL.revokeObjectURL(avatarPreview);
+      if (coverPreview.startsWith('blob:')) URL.revokeObjectURL(coverPreview);
+
+      if (editingExternal) {
+        setResolvedStudio(prev =>
+          prev
+            ? {
+                ...prev,
+                name: updated.name,
+                bio: updated.bio,
+                avatar: updated.avatar,
+                coverUrl: updated.bannerUrl || nextCover,
+              }
+            : prev
+        );
+      } else {
+        setOwnStudioCover(updated.bannerUrl || nextCover);
+        setOwnStudioName(updated.name);
+        onUpdateUser(updated);
+      }
+
       setIsEditing(false);
       setAvatarFile(null);
       setCoverFile(null);
@@ -582,7 +649,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
   const coverSrc = isViewingExternalStudio && resolvedStudio
     ? sanitizeMediaSrc(resolvedStudio.coverUrl, '')
     : currentUser
-    ? sanitizeMediaSrc(currentUser.bannerUrl, '')
+    ? sanitizeMediaSrc(currentUser.bannerUrl || ownStudioCover, '')
     : CURATED_COVER_URL;
   const dpSrc = isViewingExternalStudio && resolvedStudio
     ? sanitizeMediaSrc(resolvedStudio.avatar, '')
@@ -1450,7 +1517,9 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                     className="hidden"
                     onChange={e => {
                       const f = e.target.files?.[0];
+                      e.target.value = '';
                       if (!f) return;
+                      if (coverPreview.startsWith('blob:')) URL.revokeObjectURL(coverPreview);
                       setCoverFile(f);
                       setCoverPreview(URL.createObjectURL(f));
                     }}
@@ -1477,7 +1546,9 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                     className="hidden"
                     onChange={e => {
                       const f = e.target.files?.[0];
+                      e.target.value = '';
                       if (!f) return;
+                      if (avatarPreview.startsWith('blob:')) URL.revokeObjectURL(avatarPreview);
                       setAvatarFile(f);
                       setAvatarPreview(URL.createObjectURL(f));
                     }}

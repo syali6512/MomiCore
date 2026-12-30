@@ -147,25 +147,64 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setErrorMsg('');
     try {
       const watermarkedDataUrl = await applyMomiCoreWatermarkToImageFile(file, target);
+      let finalUrl = watermarkedDataUrl;
+
+      // Upload to permanent Storage / Express media endpoint to avoid huge base64 DB/localStorage payloads
+      try {
+        const blobRes = await fetch(watermarkedDataUrl);
+        const blob = await blobRes.blob();
+        const contentType = blob.type || 'image/jpeg';
+        const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
+        const { supabase, isSupabaseConfigured } = await import('../lib/supabase');
+
+        let uploaded = '';
+        if (isSupabaseConfigured) {
+          const filePath = `uploads/${target}_${currentUser.id}_${Date.now()}.${ext}`;
+          const { error: upErr } = await supabase.storage
+            .from('shorts')
+            .upload(filePath, blob, { upsert: true, contentType });
+          if (!upErr) {
+            const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+            if (pubData?.publicUrl) uploaded = pubData.publicUrl;
+          }
+        }
+        if (!uploaded && isSupabaseConfigured) {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const token = sessionData?.session?.access_token;
+          if (token) {
+            const upRes = await fetch('/api/shorts/upload-media', {
+              method: 'POST',
+              headers: { 'Content-Type': contentType, Authorization: `Bearer ${token}` },
+              body: blob,
+            });
+            const upJson = await upRes.json().catch(() => null);
+            if (upRes.ok && upJson?.mediaUrl) uploaded = String(upJson.mediaUrl);
+          }
+        }
+        if (uploaded) finalUrl = uploaded;
+      } catch {
+        // Fall back to watermarked data URL
+      }
+
       if (target === 'avatar') {
-        setAvatar(watermarkedDataUrl);
+        setAvatar(finalUrl);
       } else {
-        setBannerUrl(watermarkedDataUrl);
+        setBannerUrl(finalUrl);
       }
       if (saveImmediately) {
         const updated = await supabaseService.updateProfile(currentUser.id, {
           name: currentUser.name,
           bio: currentUser.bio,
-          avatar: target === 'avatar' ? watermarkedDataUrl : currentUser.avatar,
-          bannerUrl: target === 'banner' ? watermarkedDataUrl : currentUser.bannerUrl,
+          avatar: target === 'avatar' ? finalUrl : currentUser.avatar,
+          bannerUrl: target === 'banner' ? finalUrl : currentUser.bannerUrl,
         });
         onUpdateUser(updated);
         await onRefresh?.();
         setSuccessMsg(
-          `${target === 'avatar' ? 'Studio Profile Image' : 'Studio Art'} updated & watermarked live.`
+          `${target === 'avatar' ? 'Studio Profile Image' : 'Studio Art'} updated & synced live.`
         );
       } else {
-        setSuccessMsg(`${target === 'avatar' ? 'DP' : 'Studio Art'} uploaded with automated MomiCore watermark.`);
+        setSuccessMsg(`${target === 'avatar' ? 'DP' : 'Studio Art'} uploaded — tap Save to apply.`);
       }
       setTimeout(() => setSuccessMsg(''), 2500);
     } catch (err: any) {

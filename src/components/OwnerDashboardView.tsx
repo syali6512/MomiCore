@@ -110,6 +110,7 @@ interface AdminPlatformTotals {
 
 interface OwnerDashboardViewProps {
   currentUser: User;
+  onUpdateUser?: (user: User) => void;
   onPreviewVisitorPage: () => void;
   onOpenAdminSlides?: () => void;
   onOpenPioneers?: () => void;
@@ -134,6 +135,7 @@ function toDatetimeLocalInput(iso: string): string {
 
 export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   currentUser,
+  onUpdateUser,
   onPreviewVisitorPage,
   onOpenAdminSlides,
   onOpenPioneers,
@@ -585,6 +587,33 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         }
       }
 
+      // 1. Prefer Supabase Storage so cover/DP URLs persist permanently across devices & restarts
+      if (isSupabaseConfigured) {
+        try {
+          const ext = contentType.includes('png')
+            ? 'png'
+            : contentType.includes('webp')
+            ? 'webp'
+            : contentType.includes('gif')
+            ? 'gif'
+            : 'jpg';
+          const filePath = `uploads/admin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+          const { error: sbUpErr } = await supabase.storage
+            .from('shorts')
+            .upload(filePath, blob, { upsert: true, contentType });
+          if (!sbUpErr) {
+            const { data: pubData } = supabase.storage.from('shorts').getPublicUrl(filePath);
+            if (pubData?.publicUrl) {
+              setter(String(pubData.publicUrl));
+              notify('success', 'Image uploaded and ready — click Save User Changes to apply.');
+              return;
+            }
+          }
+        } catch {
+          // Fall through to Express upload endpoint
+        }
+      }
+
       const uploadRes = await ownerFetch('/api/shorts/upload-media', {
         method: 'POST',
         headers: { 'Content-Type': contentType },
@@ -593,13 +622,13 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       const data = await parseJsonSafe(uploadRes);
       if (uploadRes.ok && data?.mediaUrl) {
         setter(String(data.mediaUrl));
-        notify('success', 'Image uploaded and ready.');
+        notify('success', 'Image uploaded and ready — click Save User Changes to apply.');
         return;
       }
 
       const cleanDataUrl = await applyMomiCoreWatermarkToImageFile(file, 'media');
       setter(cleanDataUrl);
-      notify('success', 'Image prepared for upload.');
+      notify('success', 'Image prepared for upload — click Save User Changes to apply.');
     } catch (err: any) {
       notify('error', err?.message || 'Could not process image file.');
     } finally {
@@ -728,25 +757,83 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     setUserSaving(true);
     try {
       if (editingUserId) {
+        const cleanName = userName.trim();
+        const cleanHandle = userHandle.trim();
+        const cleanCat = userCategory.trim() || 'General';
+        const cleanRole = userRole.trim() || 'Creator';
+        const cleanBio = userBio.trim();
+        const cleanAvatar = userAvatar.trim();
+        const cleanCover = userCover.trim();
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(editingUserId);
+
+        let supabaseSyncedUser: User | null = null;
+        if (isSupabaseConfigured && isUuid) {
+          supabaseSyncedUser = await supabaseService.updateProfile(editingUserId, {
+            name: cleanName,
+            bio: cleanBio,
+            avatar: cleanAvatar,
+            bannerUrl: cleanCover,
+            username: cleanHandle || undefined,
+            category: cleanCat,
+            isVerified: userVerified,
+          });
+        }
+
         const res = await ownerFetch(`/api/owner/users/${encodeURIComponent(editingUserId)}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            name: userName.trim(),
-            username: userHandle.trim(),
-            category: userCategory.trim() || 'General',
-            role: userRole.trim() || 'Creator',
-            bio: userBio.trim(),
-            avatar: userAvatar.trim() || undefined,
-            coverUrl: userCover.trim() || undefined,
+            name: cleanName,
+            username: cleanHandle,
+            category: cleanCat,
+            role: cleanRole,
+            bio: cleanBio,
+            avatar: cleanAvatar || undefined,
+            coverUrl: cleanCover || undefined,
             isVerified: userVerified,
             isMonetized: userMonetized,
           }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data?.error || 'Could not update user.');
-        const updated: ManagedUserItem = data.user || data;
-        setPlatformUsers(prev => prev.map(u => (u.id === editingUserId ? updated : u)));
+        const data = await parseJsonSafe(res);
+        if (!res.ok && !supabaseSyncedUser) {
+          throw new Error(data?.error || 'Could not update user.');
+        }
+
+        const serverUser: ManagedUserItem | undefined = data?.user;
+        const updated: ManagedUserItem = {
+          ...(serverUser || {
+            id: editingUserId,
+            username: cleanHandle || currentUser.username,
+            name: cleanName,
+            category: cleanCat,
+            role: cleanRole,
+            bio: cleanBio,
+            avatar: cleanAvatar,
+            coverUrl: cleanCover,
+            isVerified: userVerified,
+            isMonetized: userMonetized,
+            createdAt: new Date().toISOString(),
+          }),
+          name: supabaseSyncedUser?.name || serverUser?.name || cleanName,
+          bio: supabaseSyncedUser?.bio ?? serverUser?.bio ?? cleanBio,
+          avatar: supabaseSyncedUser?.avatar ?? serverUser?.avatar ?? cleanAvatar,
+          coverUrl: supabaseSyncedUser?.bannerUrl ?? serverUser?.coverUrl ?? cleanCover,
+          defaultCover: supabaseSyncedUser?.bannerUrl ?? serverUser?.coverUrl ?? cleanCover,
+        };
+
+        if (supabaseSyncedUser && editingUserId === currentUser.id) {
+          onUpdateUser?.(supabaseSyncedUser);
+        } else if (editingUserId === currentUser.id) {
+          onUpdateUser?.({
+            ...currentUser,
+            name: updated.name,
+            bio: updated.bio,
+            avatar: updated.avatar,
+            bannerUrl: updated.coverUrl,
+          });
+        }
+
+        setPlatformUsers(prev => prev.map(u => (u.id === editingUserId ? { ...u, ...updated } : u)));
         setShowcaseEntries(prev =>
           prev.map(entry =>
             entry.creatorId === editingUserId
@@ -762,7 +849,11 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         );
         resetUserForm();
         broadcastSync();
-        notify('success', `Updated user "${updated.name}" (DP, Cover & profile synced).`);
+        if (data?.supabaseError && !supabaseSyncedUser) {
+          notify('error', `Saved locally, but Supabase sync failed: ${data.supabaseError}`);
+        } else {
+          notify('success', `Updated "${updated.name}" — DP, Cover & profile synced everywhere.`);
+        }
       } else {
         const res = await ownerFetch('/api/owner/users', {
           method: 'POST',

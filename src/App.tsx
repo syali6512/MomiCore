@@ -202,7 +202,17 @@ export default function App() {
   useEffect(() => {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    const onProfileUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<User>).detail;
+      if (detail?.id) {
+        setCurrentUser(prev => (prev && prev.id === detail.id ? { ...prev, ...detail } : prev));
+      }
+    };
+    window.addEventListener('momicore-profile-updated', onProfileUpdated);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+      window.removeEventListener('momicore-profile-updated', onProfileUpdated);
+    };
   }, []);
 
   const isAdminAuthVerified = Boolean(
@@ -1347,6 +1357,7 @@ export default function App() {
       ) : isOwner && (isAdminRoute || ownerMode === 'dashboard') ? (
         <OwnerDashboardView
           currentUser={currentUser!}
+          onUpdateUser={updated => setCurrentUser(updated)}
           onPreviewVisitorPage={() => {
             setOwnerMode('none');
             navigateTo('/');

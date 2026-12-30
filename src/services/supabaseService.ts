@@ -369,6 +369,27 @@ export const supabaseService = {
           return null;
         }
 
+        // Fallback to studios.cover_url / avatar if profiles row is missing them
+        if (!data.banner_url || !data.avatar) {
+          try {
+            const { data: studioRow } = await supabase
+              .from('studios')
+              .select('cover_url, avatar')
+              .eq('user_id', authUser.id)
+              .maybeSingle();
+            if (studioRow) {
+              if (!data.banner_url && studioRow.cover_url) {
+                profile.bannerUrl = String(studioRow.cover_url).trim();
+              }
+              if (!data.avatar && studioRow.avatar) {
+                profile.avatar = String(studioRow.avatar).trim();
+              }
+            }
+          } catch {
+            // Non-fatal studio fallback
+          }
+        }
+
         // If owner, ensure Supabase DB has master admin and unlimited credits
         if (isOwner && (!data.is_admin || data.coins < 999999999)) {
           (async () => {
@@ -441,8 +462,8 @@ export const supabaseService = {
       email,
       username: fallbackUsername,
       name: fallbackName,
-      avatar: authUser.user_metadata?.avatar || '',
-      bannerUrl: '',
+      avatar: authUser.user_metadata?.avatar || getLocalProfileAvatar(authUser.id) || '',
+      bannerUrl: authUser.user_metadata?.banner_url || getLocalProfileBanner(authUser.id) || '',
       bio: isOwner ? 'MomiCore Platform Owner & Master Administrator' : 'MomiCore Creator ✨',
       isAdmin: isOwner || Boolean(authUser.user_metadata?.is_admin),
       isOwner,
@@ -863,29 +884,39 @@ export const supabaseService = {
 
   async updateProfile(
     userId: string,
-    updates: { name: string; bio: string; avatar: string; bannerUrl?: string }
+    updates: {
+      name: string;
+      bio: string;
+      avatar: string;
+      bannerUrl?: string;
+      username?: string;
+      category?: string;
+      isVerified?: boolean;
+    }
   ): Promise<User> {
     const cleanAvatar = updates.avatar.trim();
-    const cleanBanner = updates.bannerUrl?.trim();
-    if (cleanAvatar) {
-      saveLocalProfileAvatar(userId, cleanAvatar);
-    }
-    if (cleanBanner) {
-      saveLocalProfileBanner(userId, cleanBanner);
-    }
+    const hasBannerUpdate = updates.bannerUrl !== undefined;
+    const cleanBanner = updates.bannerUrl?.trim() ?? '';
 
-    const basePayload = {
+    const basePayload: Record<string, unknown> = {
       name: updates.name.trim(),
       bio: updates.bio.trim(),
       avatar: cleanAvatar,
     };
+    if (updates.username?.trim()) {
+      basePayload.username = updates.username.trim();
+    }
+    if (typeof updates.isVerified === 'boolean') {
+      basePayload.is_verified = updates.isVerified;
+    }
 
-    const fullPayload = cleanBanner
+    const fullPayload: Record<string, unknown> = hasBannerUpdate
       ? { ...basePayload, banner_url: cleanBanner }
       : basePayload;
 
     let data: any = null;
     let error: any = null;
+    let studioSynced = false;
 
     if (isSupabaseConfigured) {
       const updateRes = await supabase
@@ -898,7 +929,7 @@ export const supabaseService = {
       data = updateRes.data;
       error = updateRes.error;
 
-      if (error && cleanBanner && String(error.message || '').toLowerCase().includes('banner_url')) {
+      if (error && hasBannerUpdate && String(error.message || '').toLowerCase().includes('banner_url')) {
         const retry = await supabase
           .from('profiles')
           .update(basePayload)
@@ -913,7 +944,9 @@ export const supabaseService = {
       if (!data && (!error || error.code === 'PGRST116')) {
         const cached = this.getLocallyStoredUser();
         const fallbackUsername =
-          cached?.username || `user_${String(userId).replace(/[^a-z0-9]/gi, '').slice(0, 8) || Date.now()}`;
+          updates.username?.trim() ||
+          (cached?.id === userId ? cached.username : '') ||
+          `user_${String(userId).replace(/[^a-z0-9]/gi, '').slice(0, 8) || Date.now()}`;
         const upsertRes = await supabase
           .from('profiles')
           .upsert(
@@ -929,16 +962,73 @@ export const supabaseService = {
         if (upsertRes.data) {
           data = upsertRes.data;
           error = null;
+        } else if (upsertRes.error) {
+          error = upsertRes.error;
         }
+      }
+
+      // CRITICAL: Keep public.studios synchronized so Home, Explore, Shorts, Studio & Admin
+      // NEVER display a stale studios.cover_url over the updated profiles.banner_url.
+      const studioPatch: Record<string, unknown> = {
+        name: basePayload.name,
+        bio: basePayload.bio,
+        avatar: cleanAvatar,
+      };
+      if (hasBannerUpdate) studioPatch.cover_url = cleanBanner;
+      if (updates.category?.trim()) studioPatch.category = updates.category.trim();
+      if (typeof updates.isVerified === 'boolean') studioPatch.is_verified = updates.isVerified;
+
+      try {
+        const { data: stUpdated, error: stErr } = await supabase
+          .from('studios')
+          .update(studioPatch)
+          .eq('user_id', userId)
+          .select('id')
+          .maybeSingle();
+
+        if (!stErr && stUpdated) {
+          studioSynced = true;
+        } else if (!stErr && !stUpdated) {
+          // Ensure a studio row exists so cover_url persists cleanly everywhere
+          const stUsername = String(
+            updates.username?.trim() ||
+              data?.username ||
+              `studio_${String(userId).replace(/[^a-z0-9]/gi, '').slice(0, 8)}`
+          );
+          const { error: stInsErr } = await supabase.from('studios').upsert(
+            {
+              user_id: userId,
+              username: stUsername,
+              name: String(basePayload.name || stUsername),
+              bio: String(basePayload.bio || ''),
+              category: updates.category?.trim() || 'Studio',
+              avatar: cleanAvatar,
+              cover_url: hasBannerUpdate ? cleanBanner : '',
+              ...(typeof updates.isVerified === 'boolean' ? { is_verified: updates.isVerified } : {}),
+            },
+            { onConflict: 'user_id' }
+          );
+          if (!stInsErr) studioSynced = true;
+        }
+      } catch {
+        // Non-fatal if studios table is not deployed yet
+      }
+
+      // Do NOT silently lie about saving if Supabase returned a real error
+      if (error && !data && !studioSynced) {
+        throw new Error(error.message || 'Could not save profile changes to the database.');
       }
 
       // Keep auth user metadata synchronized when updating own profile
       try {
         const { data: authData } = await supabase.auth.getUser();
         if (authData?.user?.id === userId) {
-          const authMetaPayload: Record<string, string> = { name: basePayload.name };
+          const authMetaPayload: Record<string, string> = { name: String(basePayload.name) };
           if (cleanAvatar && !cleanAvatar.startsWith('data:')) {
             authMetaPayload.avatar = cleanAvatar;
+          }
+          if (hasBannerUpdate && cleanBanner && !cleanBanner.startsWith('data:')) {
+            authMetaPayload.banner_url = cleanBanner;
           }
           await supabase.auth.updateUser({ data: authMetaPayload });
         }
@@ -947,30 +1037,45 @@ export const supabaseService = {
       }
     }
 
+    if (cleanAvatar) {
+      saveLocalProfileAvatar(userId, cleanAvatar);
+    }
+    if (hasBannerUpdate && cleanBanner) {
+      saveLocalProfileBanner(userId, cleanBanner);
+    }
+
     if (!data) {
+      if (isSupabaseConfigured && !studioSynced) {
+        throw new Error(error?.message || 'Could not find user profile to update.');
+      }
       const cached = this.getLocallyStoredUser();
       if (cached && cached.id === userId) {
         const merged: User = {
           ...cached,
-          name: basePayload.name,
-          bio: basePayload.bio,
+          name: String(basePayload.name),
+          bio: String(basePayload.bio),
           avatar: cleanAvatar || cached.avatar,
-          bannerUrl: cleanBanner || cached.bannerUrl,
+          bannerUrl: hasBannerUpdate ? cleanBanner : cached.bannerUrl,
         };
         this.saveLocallyStoredUser(merged);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('momicore-profile-updated', { detail: merged }));
+        }
         return merged;
       }
-      if (error) throw error;
-      throw new Error('Could not find user profile to update.');
+      throw new Error(error?.message || 'Could not find user profile to update.');
     }
 
     const profile = mapProfile(data);
     if (cleanAvatar) profile.avatar = cleanAvatar;
-    if (cleanBanner) profile.bannerUrl = cleanBanner;
+    if (hasBannerUpdate) profile.bannerUrl = cleanBanner;
 
     const cached = this.getLocallyStoredUser();
     if (cached && cached.id === userId) {
       this.saveLocallyStoredUser({ ...cached, ...profile });
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('momicore-profile-updated', { detail: profile }));
     }
     return profile;
   },

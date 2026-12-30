@@ -4129,7 +4129,7 @@ async function startServer(): Promise<void> {
   });
 
   // Owner or Self Profile Edit (DP, Cover Image, Name, Category, Bio)
-  app.patch('/api/shorts/profiles/:profileId', requireAuthenticatedUser, (req: Request, res: Response) => {
+  app.patch('/api/shorts/profiles/:profileId', requireAuthenticatedUser, async (req: Request, res: Response) => {
     const authUser = (req as Request & { authUser?: VerifiedSupabaseUser }).authUser!;
     const profileId = req.params.profileId;
     let target = resolveShortsProfile(profileId);
@@ -4206,6 +4206,45 @@ async function startServer(): Promise<void> {
     }
 
     persistShortsStore();
+
+    // Best-effort sync to Supabase profiles & studios using the verified caller token
+    const callerAuthHeader = String(req.headers.authorization || '');
+    const callerToken = /^Bearer\s+(.+)$/i.exec(callerAuthHeader)?.[1]?.trim() || '';
+    const isUuidProfile = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(target.userId);
+    if (isUuidProfile && SUPABASE_URL && SUPABASE_KEY && callerToken) {
+      await Promise.all([
+        fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(target.userId)}`, {
+          method: 'PATCH',
+          headers: {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${callerToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            name: target.name,
+            bio: target.bio,
+            avatar: target.avatar,
+            banner_url: target.coverUrl,
+          }),
+        }).catch(() => null),
+        fetch(`${SUPABASE_URL}/rest/v1/studios?user_id=eq.${encodeURIComponent(target.userId)}`, {
+          method: 'PATCH',
+          headers: {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${callerToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            name: target.name,
+            bio: target.bio,
+            category: target.category,
+            avatar: target.avatar,
+            cover_url: target.coverUrl,
+          }),
+        }).catch(() => null),
+      ]);
+    }
+
     res.json({ profile: target });
   });
 
@@ -4758,27 +4797,100 @@ async function startServer(): Promise<void> {
     persistLandingStore();
     broadcastLandingUpdate();
 
-    // Best-effort sync to Supabase public.profiles if row exists & UUID-formatted
+    // Sync to Supabase public.profiles AND public.studios if row exists & UUID-formatted
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
+    let supabaseSynced = false;
+    let supabaseError = '';
     if (isUuid && SUPABASE_URL && SUPABASE_KEY && ownerToken) {
-      await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
-        method: 'PATCH',
-        headers: {
-          apikey: SUPABASE_KEY,
-          Authorization: `Bearer ${ownerToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: nextName,
-          username: nextUsername,
-          bio: nextBio,
-          avatar: nextAvatar,
-          banner_url: nextCover,
-          is_verified: nextVerified,
-          is_banned: nextBanned,
-        }),
-      }).catch(() => null);
+      const [profSyncRes, studioSyncRes] = await Promise.all([
+        fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+          method: 'PATCH',
+          headers: {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${ownerToken}`,
+            'Content-Type': 'application/json',
+            Prefer: 'return=representation',
+          },
+          body: JSON.stringify({
+            name: nextName,
+            username: nextUsername,
+            bio: nextBio,
+            avatar: nextAvatar,
+            banner_url: nextCover,
+            is_verified: nextVerified,
+            is_banned: nextBanned,
+          }),
+        }).catch(err => ({ ok: false, status: 500, _err: err } as any)),
+        fetch(`${SUPABASE_URL}/rest/v1/studios?user_id=eq.${encodeURIComponent(userId)}`, {
+          method: 'PATCH',
+          headers: {
+            apikey: SUPABASE_KEY,
+            Authorization: `Bearer ${ownerToken}`,
+            'Content-Type': 'application/json',
+            Prefer: 'return=representation',
+          },
+          body: JSON.stringify({
+            name: nextName,
+            username: nextUsername,
+            category: nextCategory,
+            bio: nextBio,
+            avatar: nextAvatar,
+            cover_url: nextCover,
+            is_verified: nextVerified,
+          }),
+        }).catch(err => ({ ok: false, status: 500, _err: err } as any)),
+      ]);
+
+      const profOk = Boolean(profSyncRes?.ok);
+      const studioOk = Boolean(studioSyncRes?.ok);
+      supabaseSynced = profOk || studioOk;
+
+      if (!profOk) {
+        const errPayload =
+          typeof profSyncRes?.json === 'function'
+            ? await profSyncRes.json().catch(() => null)
+            : null;
+        supabaseError =
+          errPayload?.message || errPayload?.details || profSyncRes?._err?.message || 'Could not update profiles row in Supabase.';
+      }
+      if (!studioOk && !supabaseError) {
+        const errPayload =
+          typeof studioSyncRes?.json === 'function'
+            ? await studioSyncRes.json().catch(() => null)
+            : null;
+        supabaseError =
+          errPayload?.message || errPayload?.details || studioSyncRes?._err?.message || 'Could not update studios row in Supabase.';
+      }
+      // If studio row didn't exist yet (200 with []), create it so cover_url sticks everywhere
+      if (studioOk && typeof studioSyncRes?.json === 'function') {
+        const stRows = await studioSyncRes.json().catch(() => null);
+        if (Array.isArray(stRows) && stRows.length === 0) {
+          await fetch(`${SUPABASE_URL}/rest/v1/studios?on_conflict=user_id`, {
+            method: 'POST',
+            headers: {
+              apikey: SUPABASE_KEY,
+              Authorization: `Bearer ${ownerToken}`,
+              'Content-Type': 'application/json',
+              Prefer: 'resolution=merge-duplicates',
+            },
+            body: JSON.stringify({
+              user_id: userId,
+              username: nextUsername,
+              name: nextName,
+              category: nextCategory,
+              bio: nextBio,
+              avatar: nextAvatar,
+              cover_url: nextCover,
+              is_verified: nextVerified,
+            }),
+          }).catch(() => null);
+        }
+      }
     }
+
+    const isOwnerAccount =
+      nextUsername.toLowerCase() === 'syali6512' ||
+      nextUsername.toLowerCase() === OWNER_EMAIL.split('@')[0];
 
     const updatedUser: ManagedPlatformUser = {
       id: userId,
@@ -4791,19 +4903,23 @@ async function startServer(): Promise<void> {
       coverUrl: nextCover,
       isVerified: nextVerified,
       isMonetized: nextMonetized,
-      isAdmin: false,
-      isOwner: nextUsername.toLowerCase() === 'syali6512',
+      isAdmin: isOwnerAccount,
+      isOwner: isOwnerAccount,
       isBanned: nextBanned,
       postsCount:
         shortsStore.shorts.filter(s => s.userId === userId || s.profileId === userId).length +
         shortsStore.longVideos.filter(v => v.userId === userId || v.profileId === userId).length +
         landingStore.showcaseEntries.filter(e => e.creatorId === userId).length,
-      source: 'platform',
+      source: supabaseSynced ? 'supabase+managed' : 'platform',
       createdAt: showcaseTarget?.createdAt || nowIso,
       updatedAt: nowIso,
     };
 
-    res.json({ user: updatedUser });
+    res.json({
+      user: updatedUser,
+      supabaseSynced,
+      ...(supabaseError ? { supabaseError } : {}),
+    });
   });
 
   app.delete('/api/owner/users/:id', requireOwner, async (req: Request, res: Response) => {

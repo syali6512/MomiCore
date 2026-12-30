@@ -930,8 +930,29 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
     const syncFollows = () => {
       setFollowedStudios(getCachedFollowedStudios());
     };
+    const syncProfileCard = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ id?: string; name?: string; bio?: string; avatar?: string; bannerUrl?: string }>).detail;
+      if (!detail?.id) return;
+      setSuggestedStudios(prev =>
+        prev.map(st =>
+          st.userId === detail.id || st.id === detail.id
+            ? {
+                ...st,
+                name: detail.name || st.name,
+                bio: detail.bio ?? st.bio,
+                avatar: detail.avatar !== undefined ? sanitizeMediaSrc(detail.avatar, st.avatar) : st.avatar,
+                coverUrl: detail.bannerUrl !== undefined ? sanitizeMediaSrc(detail.bannerUrl, '') : st.coverUrl,
+              }
+            : st
+        )
+      );
+    };
     window.addEventListener('momicore-follows-updated', syncFollows);
-    return () => window.removeEventListener('momicore-follows-updated', syncFollows);
+    window.addEventListener('momicore-profile-updated', syncProfileCard);
+    return () => {
+      window.removeEventListener('momicore-follows-updated', syncFollows);
+      window.removeEventListener('momicore-profile-updated', syncProfileCard);
+    };
   }, []);
 
   const handleToggleFollowStudio = async (

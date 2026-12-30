@@ -88,6 +88,8 @@ export default defineConfig(({ mode }) => {
             /^\/rest\//,
             /^\/storage\//,
             /^\/shorts-media\//,
+            /^\/slides-media\//,
+            /^\/pioneers-media\//,
             /^\/lite(?:\/|$)/,
             /^\/lite-manifest\.webmanifest$/,
             /^\/lite-pwa-/,

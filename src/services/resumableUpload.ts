@@ -118,7 +118,9 @@ export async function uploadVideoResumable(
 
     const upload = new tus.Upload(file, {
       endpoint,
-      retryDelays: [0, 2000, 5000, 10000, 20000, 30000],
+      // Keep retrying transient mobile-network failures for longer before exposing a manual Retry.
+      // TUS resumes from the server-confirmed offset, so successful chunks are not resent.
+      retryDelays: [0, 2000, 5000, 10000, 20000, 30000, 45000, 60000, 90000, 120000],
       headers: {
         authorization: `Bearer ${accessToken}`,
         apikey: supabaseClientKey,

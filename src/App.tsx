@@ -123,7 +123,7 @@ function checkIsOwner(user: User | null): boolean {
 }
 
 function getInitialStartupPathname(): string {
-  if (typeof window === 'undefined') return '/shorts';
+  if (typeof window === 'undefined') return '/';
   const rawPath = window.location.pathname || '/';
   const params = new URLSearchParams(window.location.search);
   const hash = window.location.hash || '';
@@ -144,7 +144,7 @@ function getInitialStartupPathname(): string {
     search.includes('access_token=');
 
   if (rawPath === '/' && !hasHomeOrAuthDeepLink) {
-    return '/shorts';
+    return '/';
   }
   return rawPath;
 }
@@ -416,8 +416,9 @@ export default function App() {
       !window.location.search &&
       !window.location.hash
     ) {
-      window.history.replaceState({}, '', '/shorts');
-      setPathname('/shorts');
+      // Keep the root route on Home for first-time visitors.
+      window.history.replaceState({}, '', '/');
+      setPathname('/');
     }
     applyUrlDeepLinks();
   }, [applyUrlDeepLinks]);

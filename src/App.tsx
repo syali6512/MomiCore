@@ -46,7 +46,7 @@ import {
 import { PWAInstallPrompt } from './components/PWAInstallPrompt';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { CreatorJoinToast } from './components/CreatorJoinToast';
-import { RefreshCw, X as CloseIcon, Lock, Sparkles } from 'lucide-react';
+import { RefreshCw, X as CloseIcon, Lock } from 'lucide-react';
 
 const AdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard }))
@@ -822,22 +822,6 @@ export default function App() {
             <CloseIcon className="h-3.5 w-3.5" />
           </button>
         </div>
-      )}
-      {isAdminAuthVerified &&
-        !isAssistantRoute &&
-        !isAuthRoute &&
-        !isAdminRoute &&
-        !isAdminSlidesRoute &&
-        !isPioneersRoute && (
-        <button
-          type="button"
-          onClick={() => navigateTo('/assistant')}
-          aria-label="Open MomiCore AI"
-          className={`fixed right-4 z-[60] flex min-h-[44px] items-center gap-2 rounded-full border border-[#eeb97a]/55 bg-gradient-to-r from-[#4b091a] to-[#07513a] px-4 py-2.5 text-xs font-bold text-[#fff4df] shadow-2xl shadow-black/40 transition hover:brightness-110 ${showBottomNav ? 'bottom-24' : 'bottom-5'}`}
-        >
-          <Sparkles className="h-4 w-4 text-[#eeb97a]" />
-          <span>MomiCore AI</span>
-        </button>
       )}
       {/* Web App Update Notification */}
       {availableUpdate && !updateDismissed && (

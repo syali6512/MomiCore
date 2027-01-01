@@ -82,7 +82,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
     <>
       {/* Floating Mobile PWA Install Banner */}
       <aside
-        aria-label="Install MomiCore App"
+        aria-label="Install MoMi App"
         className={`fixed left-4 right-4 z-50 mx-auto max-w-md momi-modal rounded-3xl p-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-xl pb-[calc(0.875rem+env(safe-area-inset-bottom))] animate-in fade-in slide-in-from-bottom-6 duration-300 ${bottomOffsetClass}`}
       >
         <div className="flex items-start gap-3">
@@ -90,7 +90,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
 
           <div className="min-w-0 flex-1 space-y-1">
             <h2 className="font-display font-bold text-sm momi-text leading-tight">
-              Install MomiCore
+              Install MoMi
             </h2>
             <p className="text-[11px] momi-muted leading-snug">
               Instant launch · Offline cache · Full-screen app
@@ -103,7 +103,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
                 className="min-h-[38px] px-4 py-1.5 rounded-xl mc-btn-copper text-xs font-bold shadow-md flex items-center gap-1.5 transition active:scale-[0.98]"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Install MomiCore</span>
+                <span>Install MoMi</span>
               </button>
 
               <button
@@ -149,7 +149,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
                   )}
                 </div>
                 <h3 className="font-display text-base font-bold momi-text leading-tight">
-                  Install MomiCore on Your Phone
+                  Install MoMi on Your Phone
                 </h3>
               </div>
               <button
@@ -181,7 +181,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
                   </p>
                   <p className="flex items-start gap-2">
                     <span className="font-bold momi-gold shrink-0">3.</span>
-                    <span>Then add MomiCore to your home screen for the full app experience.</span>
+                    <span>Then add MoMi to your home screen for the full app experience.</span>
                   </p>
                 </>
               ) : isSafariIOS ? (
@@ -204,7 +204,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
                     <span className="font-bold momi-gold shrink-0">3.</span>
                     <span>
                       Tap <strong className="momi-text">Add</strong> in the top right corner to
-                      install MomiCore.
+                      install MoMi.
                     </span>
                   </p>
                 </>
@@ -226,7 +226,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
                   <p className="flex items-start gap-2">
                     <span className="font-bold momi-gold shrink-0">3.</span>
                     <span>
-                      Tap <strong className="momi-text">Add</strong> to launch MomiCore full screen.
+                      Tap <strong className="momi-text">Add</strong> to launch MoMi full screen.
                     </span>
                   </p>
                 </>
@@ -248,7 +248,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({
                   </p>
                   <p className="flex items-start gap-2">
                     <span className="font-bold momi-gold shrink-0">3.</span>
-                    <span>Confirm to add MomiCore to your device for instant launch.</span>
+                    <span>Confirm to add MoMi to your device for instant launch.</span>
                   </p>
                 </>
               )}

@@ -96,8 +96,8 @@ interface StudioProfileViewProps {
   themeMode: MomiThemeMode;
   onSelectTheme: (mode: MomiThemeMode) => void;
   onOpenAuth: () => void;
-  onOpenShorts: () => void;
-  onOpenJanuary13: () => void;
+  onOpenShorts?: () => void;
+  onOpenJanuary13?: () => void;
   onOpenOwnerDashboard: () => void;
   onOpenPrivateAnime?: () => void;
   onOpenMarket?: () => void;
@@ -159,7 +159,7 @@ const DEFAULT_STUDIO_AUDIENCE: StudioAudienceMember[] = [];
 const STUDIO_EVENTS: StudioEventItem[] = [
   {
     id: 'ev-launch',
-    title: 'MomiCore Global Launch',
+    title: 'MoMi Global Launch',
     dateLabel: 'Jan 13, 2027',
     detail: 'First 100 Pioneers Verified Badge & Extra 25% Revenue tier activation.',
   },
@@ -641,11 +641,11 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
     ? `@${currentUser.username}`
     : '@Momi_Official';
   const studioBio = isViewingExternalStudio && resolvedStudio
-    ? resolvedStudio.bio?.trim() || 'MomiCore Pioneer Studio — 9:16 Vertical Shorts & 16:9 Cinema.'
+    ? resolvedStudio.bio?.trim() || 'MoMi Creator Studio — Videos & Posts.'
     : currentUser?.bio?.trim() ||
       (currentUser
-        ? 'MomiCore Studio — 9:16 Vertical Shorts & 16:9 Cinema.'
-        : 'Official Pioneer Studio — 9:16 Vertical Shorts, 16:9 Cinema & Curated Playlists.');
+        ? 'MoMi Studio — Videos & Posts.'
+        : 'Official MoMi Studio — Videos, Posts & Curated Playlists.');
   const coverSrc = isViewingExternalStudio && resolvedStudio
     ? sanitizeMediaSrc(resolvedStudio.coverUrl, '')
     : currentUser
@@ -709,21 +709,16 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
               </button>
             )}
 
-            <AppSwitcherButton
-              currentApp="core"
-              compact
-              unreadNotificationsCount={unreadNotificationsCount}
-              onOpenNotifications={onOpenNotifications}
-            />
-
-            <button
-              type="button"
-              onClick={onOpenJanuary13}
-              className="hidden sm:inline-flex h-9 px-3 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_3px_0_#9E6200] active:translate-y-[2px] text-xs font-bold items-center gap-1.5 whitespace-nowrap transition"
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Jan 13</span>
-            </button>
+            {FEATURES.JAN13_ENABLED && onOpenJanuary13 && (
+              <button
+                type="button"
+                onClick={onOpenJanuary13}
+                className="hidden sm:inline-flex h-9 px-3 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_3px_0_#9E6200] active:translate-y-[2px] text-xs font-bold items-center gap-1.5 whitespace-nowrap transition"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Jan 13</span>
+              </button>
+            )}
 
             {currentUser ? (
               <button
@@ -807,8 +802,8 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                     const cleanHandle = studioHandle.replace(/^@+/, '').trim() || studioKey;
                     const shareUrl = buildShareUrl('studio', cleanHandle);
                     const result = await shareExactLink({
-                      title: `${studioTitle} on MomiCore`,
-                      text: studioBio || `Visit @${cleanHandle} on MomiCore`,
+                      title: `${studioTitle} on MoMi`,
+                      text: studioBio || `Visit @${cleanHandle} on MoMi`,
                       url: shareUrl,
                     });
                     if (result === 'copied') showToast('Studio link copied!');
@@ -1014,8 +1009,8 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
           </div>
         </section>
 
-        {/* 4-Tab Content Switcher: Videos / Shorts / Posts / Playlists */}
-        <div className="grid grid-cols-4 gap-1.5">
+        {/* Tab Content Switcher */}
+        <div className={`grid ${FEATURES.SHORTS_ENABLED ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5`}>
           <button
             type="button"
             onClick={() => setTab('videos')}
@@ -1027,16 +1022,18 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
             <span>Videos</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setTab('shorts')}
-            className={`min-h-[38px] rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap px-1 ${
-              tab === 'shorts' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
-            }`}
-          >
-            <Film className="w-3.5 h-3.5 shrink-0" />
-            <span>Shorts</span>
-          </button>
+          {FEATURES.SHORTS_ENABLED && (
+            <button
+              type="button"
+              onClick={() => setTab('shorts')}
+              className={`min-h-[38px] rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap px-1 ${
+                tab === 'shorts' ? 'mc-btn-copper' : 'mc-btn-raised momi-muted'
+              }`}
+            >
+              <Film className="w-3.5 h-3.5 shrink-0" />
+              <span>Shorts</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1130,7 +1127,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={onOpenShorts}
+                  onClick={() => onOpenShorts?.()}
                   className="relative aspect-[3/4] rounded-xl overflow-hidden bg-black border border-[#d89756]/35 group text-left"
                 >
                   <img
@@ -1191,7 +1188,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
               <button
                 key={pl.id}
                 type="button"
-                onClick={() => (pl.target === 'shorts' ? onOpenShorts() : setTab('videos'))}
+                onClick={() => (pl.target === 'shorts' && FEATURES.SHORTS_ENABLED && onOpenShorts ? onOpenShorts() : setTab('videos'))}
                 className="momi-card rounded-2xl overflow-hidden text-left flex items-center gap-3 p-2.5 group"
               >
                 <div className="relative w-24 h-16 rounded-xl overflow-hidden shrink-0 bg-black border border-[#d89756]/40">
@@ -1237,7 +1234,7 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
                       playingVideo.id
                     );
                     const result = await shareExactLink({
-                      title: playingVideo.caption || `${studioTitle} on MomiCore`,
+                      title: playingVideo.caption || `${studioTitle} on MoMi`,
                       text: playingVideo.caption || studioTitle,
                       url: shareUrl,
                     });
@@ -1343,16 +1340,18 @@ export const StudioProfileView: React.FC<StudioProfileViewProps> = ({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setIsAnalyticsOpen(false);
-                onOpenJanuary13();
-              }}
-              className="w-full min-h-[42px] rounded-full mc-btn-copper text-xs font-bold"
-            >
-              View 13 January Pioneer Terms
-            </button>
+            {FEATURES.JAN13_ENABLED && onOpenJanuary13 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAnalyticsOpen(false);
+                  onOpenJanuary13();
+                }}
+                className="w-full min-h-[42px] rounded-full mc-btn-copper text-xs font-bold"
+              >
+                View 13 January Pioneer Terms
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -46,9 +46,9 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ isOpen, 
         <div className="text-center mb-6">
           <div className="relative inline-block mx-auto mb-3">
             <img
-              src="/assets/aistudio/momiroot_custom_logo.jpg"
-              alt="MomiCore Logo"
-              className="w-16 h-16 rounded-2xl object-cover border momi-border-strong shadow-xl"
+              src="/logo.png"
+              alt="MoMi Logo"
+              className="w-16 h-16 rounded-full object-cover border momi-border-strong shadow-xl"
               referrerPolicy="no-referrer"
             />
             <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/50 flex items-center justify-center">
@@ -56,7 +56,7 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({ isOpen, 
             </div>
           </div>
           <h2 className="font-display text-2xl font-bold tracking-wide momi-text">Set New Password</h2>
-          <p className="text-[10px] uppercase tracking-[0.24em] momi-gold mt-1 font-semibold">MomiCore Security</p>
+          <p className="text-[10px] uppercase tracking-[0.24em] momi-gold mt-1 font-semibold">MoMi Security</p>
           <p className="text-xs momi-muted mt-1">Enter your new secure password below.</p>
         </div>
 

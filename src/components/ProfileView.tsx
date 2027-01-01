@@ -520,7 +520,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto momi-modal rounded-2xl p-6 space-y-4">
             <h3 className="font-display text-base font-bold momi-text">Edit Studio Art, DP &amp; Dossier</h3>
             <p className="text-[11px] momi-muted">
-              Uploaded Studio Art &amp; DP images are automatically stamped with the MomiCore watermark.
+              Uploaded Studio Art &amp; DP images are automatically stamped with the MoMi watermark.
             </p>
             <form onSubmit={handleSaveProfile} className="space-y-4">
               {/* Studio Art Upload & Preview */}
@@ -785,7 +785,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[10px] uppercase tracking-[0.2em] momi-gold font-semibold">In-Game Currency &amp; Perks</p>
-                <h3 className="font-display text-lg font-bold momi-text">MomiCore Coin Packages &amp; Verified Benefits</h3>
+                <h3 className="font-display text-lg font-bold momi-text">MoMi Coin Packages &amp; Verified Benefits</h3>
               </div>
               <Coins className="w-8 h-8 momi-gold shrink-0" />
             </div>

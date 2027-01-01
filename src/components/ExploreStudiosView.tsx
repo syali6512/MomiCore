@@ -87,13 +87,13 @@ interface ExploreStudiosViewProps {
   unreadNotificationsCount?: number;
   onSelectTheme?: (mode: MomiThemeMode) => void;
   onCycleTheme: () => void;
-  onOpenShorts: (shortId?: string) => void;
+  onOpenShorts?: (shortId?: string) => void;
   onOpenStudio: (studio: StudioTargetInfo) => void;
   onOpenAnime?: () => void;
   onOpenMarket?: () => void;
   onOpenEbooks?: () => void;
-  onOpenMusic: () => void;
-  onOpenJanuary13: () => void;
+  onOpenMusic?: () => void;
+  onOpenJanuary13?: () => void;
   onOpenNotifications?: () => void;
   onOpenAuth: () => void;
   onOpenLive?: (roomId?: string, startHost?: boolean) => void;
@@ -319,7 +319,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
               coverUrl: sanitizeMediaSrc(st?.cover_url || st?.banner_url || p.banner_url, ''),
               category: String(st?.category || 'Cinema'),
               baseAudienceCount: Number(st?.audience_count || 0),
-              bio: String(st?.bio || p.bio || 'MomiCore Pioneer Studio'),
+              bio: String(st?.bio || p.bio || 'MoMi Creator'),
               isVerified: Boolean(p.is_verified || st?.is_verified || uploads >= 5),
               videoUploadsCount: uploads,
             };
@@ -595,13 +595,13 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                 <span>Explore</span>
               </h1>
               <span className="font-label text-[10px] momi-muted block mt-0.5 truncate">
-                Shorts, Videos &amp; Studios
+                Creators, Videos &amp; Studios
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {onOpenMarket && (
+            {FEATURES.MARKET_ENABLED && onOpenMarket && (
               <button
                 type="button"
                 onClick={onOpenMarket}
@@ -625,7 +625,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
               </button>
             )}
 
-            {FEATURES.MUSIC_ENABLED && (
+            {FEATURES.MUSIC_ENABLED && onOpenMusic && (
               <button
                 type="button"
                 onClick={onOpenMusic}
@@ -665,20 +665,16 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={onOpenJanuary13}
-              className="hidden sm:inline-flex h-9 px-3 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_3px_0_#9E6200] active:translate-y-[2px] text-xs font-bold items-center gap-1.5 whitespace-nowrap transition"
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Jan 13</span>
-            </button>
-
-            <AppSwitcherButton
-              currentApp="core"
-              unreadNotificationsCount={unreadNotificationsCount}
-              onOpenNotifications={onOpenNotifications}
-            />
+            {FEATURES.JAN13_ENABLED && onOpenJanuary13 && (
+              <button
+                type="button"
+                onClick={onOpenJanuary13}
+                className="hidden sm:inline-flex h-9 px-3 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_3px_0_#9E6200] active:translate-y-[2px] text-xs font-bold items-center gap-1.5 whitespace-nowrap transition"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Jan 13</span>
+              </button>
+            )}
 
             <ThemeMenuButton
               themeMode={themeMode}
@@ -713,19 +709,21 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
           )}
         </div>
 
-        {/* Live Now Strip */}
-        {onOpenLive && (
+        {/* Live Now Strip (hidden when LIVE_ENABLED is false) */}
+        {FEATURES.LIVE_ENABLED && onOpenLive && (
           <LiveNowStrip
             compact
             onOpenLive={onOpenLive}
           />
         )}
 
-        {/* Discovery Format Switcher (Keeps 9:16 Shorts and 16:9 Videos strictly separate) */}
-        <div className="grid grid-cols-4 gap-2">
+        {/* Discovery Format Switcher */}
+        <div className={`grid ${FEATURES.SHORTS_ENABLED ? 'grid-cols-4' : 'grid-cols-3'} gap-2`}>
           {[
             { id: 'all', label: 'All' },
-            { id: 'shorts', label: `Shorts (${filteredShorts.length})` },
+            ...(FEATURES.SHORTS_ENABLED
+              ? [{ id: 'shorts', label: `Shorts (${filteredShorts.length})` }]
+              : []),
             { id: 'videos', label: `Videos (${filteredVideos.length})` },
             { id: 'studios', label: `Studios (${filteredStudios.length})` },
           ].map(item => (
@@ -889,8 +887,8 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
           </section>
         )}
 
-        {/* 1. Trending Shorts (9:16 Vertical Only) */}
-        {(discoveryTab === 'all' || discoveryTab === 'shorts') && (
+        {/* 1. Trending Shorts (hidden when SHORTS_ENABLED is false) */}
+        {FEATURES.SHORTS_ENABLED && onOpenShorts && (discoveryTab === 'all' || discoveryTab === 'shorts') && (
           <section aria-label="Trending Shorts" className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-sm font-bold momi-text flex items-center gap-1.5">
@@ -916,7 +914,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                   <button
                     key={short.id}
                     type="button"
-                    onClick={() => onOpenShorts(short.isDbPost ? short.id : undefined)}
+                    onClick={() => onOpenShorts?.(short.isDbPost ? short.id : undefined)}
                     className="relative aspect-[9/16] rounded-2xl overflow-hidden bg-black border border-[#d89756]/40 text-left group"
                   >
                     <img
@@ -944,7 +942,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                       </div>
                       {renderClickableCaption(
                         short.caption,
-                        'MomiCore 9:16 Short',
+                        'MoMi 9:16 Short',
                         'text-xs font-semibold text-white line-clamp-2 leading-snug',
                         'text-[#f4cf8e]'
                       )}
@@ -1065,7 +1063,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                               vid.id
                             );
                             await shareExactLink({
-                              title: vid.caption || `${vid.studioName} on MomiCore`,
+                              title: vid.caption || `${vid.studioName} on MoMi`,
                               text: vid.caption || `@${vid.username}`,
                               url: shareUrl,
                             });
@@ -1092,13 +1090,15 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                 <Users className="w-4 h-4 momi-gold" />
                 <span>Studios ({filteredStudios.length})</span>
               </h2>
-              <button
-                type="button"
-                onClick={onOpenJanuary13}
-                className="text-xs font-semibold momi-gold hover:underline"
-              >
-                Pioneer +25%
-              </button>
+              {FEATURES.JAN13_ENABLED && onOpenJanuary13 && (
+                <button
+                  type="button"
+                  onClick={onOpenJanuary13}
+                  className="text-xs font-semibold momi-gold hover:underline"
+                >
+                  Pioneer +25%
+                </button>
+              )}
             </div>
 
             {filteredStudios.length === 0 ? (
@@ -1201,7 +1201,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
         {!currentUser && (
           <div className="momi-surface rounded-2xl p-4 flex items-center justify-between gap-3">
             <div className="text-xs">
-              <p className="font-bold momi-text">Start your MomiCore Studio</p>
+              <p className="font-bold momi-text">Start your MoMi Studio</p>
               <p className="momi-muted">5 videos unlock Verified + EXTRA 25%.</p>
             </div>
             <button
@@ -1265,7 +1265,7 @@ export const ExploreStudiosView: React.FC<ExploreStudiosViewProps> = ({
                       playingVideo.id
                     );
                     await shareExactLink({
-                      title: playingVideo.caption || `${playingVideo.studioName} on MomiCore`,
+                      title: playingVideo.caption || `${playingVideo.studioName} on MoMi`,
                       text: playingVideo.caption || `@${playingVideo.username}`,
                       url: shareUrl,
                     });

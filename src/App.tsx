@@ -313,21 +313,21 @@ export default function App() {
     const appleIconEl = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
     const iconEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (isLiteRoute) {
-      document.title = 'MomiCore Lite — Shorts, Images & Studio';
+      document.title = 'MoMi Lite';
       if (manifestEl) manifestEl.href = '/lite-manifest.webmanifest';
-      if (appleTitleEl) appleTitleEl.content = 'Momi Lite';
+      if (appleTitleEl) appleTitleEl.content = 'MoMi Lite';
       if (appleIconEl) appleIconEl.href = '/lite-apple-touch-icon.png';
       if (iconEl) iconEl.href = '/lite-favicon.png';
     } else if (isMessengerRoute) {
-      document.title = 'Momi Messenger — Fast 1-to-1 Chat';
+      document.title = 'MoMi Chat';
       if (manifestEl) manifestEl.href = '/messenger-manifest.webmanifest';
-      if (appleTitleEl) appleTitleEl.content = 'Momi Chat';
+      if (appleTitleEl) appleTitleEl.content = 'MoMi Chat';
       if (appleIconEl) appleIconEl.href = '/messenger-apple-touch-icon.png';
       if (iconEl) iconEl.href = '/messenger-favicon.png';
     } else {
-      document.title = 'MomiCore — Studios, Shorts & Original Media';
+      document.title = 'MoMi';
       if (manifestEl) manifestEl.href = '/manifest.webmanifest';
-      if (appleTitleEl) appleTitleEl.content = 'MomiCore';
+      if (appleTitleEl) appleTitleEl.content = 'MoMi';
       if (appleIconEl) appleIconEl.href = '/apple-touch-icon.png';
       if (iconEl) iconEl.href = '/favicon.ico';
     }
@@ -423,19 +423,42 @@ export default function App() {
     applyUrlDeepLinks();
   }, [applyUrlDeepLinks]);
 
-  // Redirect hidden feature routes (/ebooks, /books, /anime, /music, /chat, /messenger) cleanly to /shorts
+  // Redirect hidden feature routes cleanly to / (Home) so only Home, Explore, +, Chat, and Profile are shown
   useEffect(() => {
     const blocked =
+      (!FEATURES.SHORTS_ENABLED && isShortsRoute) ||
       (!FEATURES.MOMISPHERE_ENABLED && isSphereRoute) ||
       (!FEATURES.MOMISPHERE_ENABLED && !FEATURES.EBOOKS_ENABLED && isEbooksRoute) ||
       (!FEATURES.ANIME_ENABLED && isAnimeRoute) ||
       (!FEATURES.MOMISPHERE_ENABLED && !FEATURES.MUSIC_ENABLED && isMusicRoute) ||
-      (!FEATURES.MESSENGER_ENABLED && (isChatRoute || isMessengerRoute));
+      (!FEATURES.MARKET_ENABLED && isMarketRoute) ||
+      (!FEATURES.LIVE_ENABLED && isLiveRoute) ||
+      (!FEATURES.PIONEERS_ENABLED && isPioneersRoute) ||
+      (!FEATURES.JAN13_ENABLED && isJanuary13Route) ||
+      (!FEATURES.MESSENGER_ENABLED && (isChatRoute || isMessengerRoute)) ||
+      isAssistantRoute ||
+      isLiteRoute ||
+      isNotificationsRoute;
     if (blocked && typeof window !== 'undefined') {
-      window.history.replaceState({}, '', '/shorts');
-      setPathname('/shorts');
+      window.history.replaceState({}, '', '/');
+      setPathname('/');
     }
-  }, [isSphereRoute, isEbooksRoute, isAnimeRoute, isMusicRoute, isChatRoute, isMessengerRoute]);
+  }, [
+    isShortsRoute,
+    isSphereRoute,
+    isEbooksRoute,
+    isAnimeRoute,
+    isMusicRoute,
+    isMarketRoute,
+    isLiveRoute,
+    isPioneersRoute,
+    isJanuary13Route,
+    isChatRoute,
+    isMessengerRoute,
+    isAssistantRoute,
+    isLiteRoute,
+    isNotificationsRoute,
+  ]);
 
   const handleRefreshProfile = useCallback(async () => {
     if (!isSupabaseConfigured) return;
@@ -827,7 +850,7 @@ export default function App() {
       {availableUpdate && !updateDismissed && (
         <div className="bg-[#2a0813] border-b border-[#d89756]/35 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 z-50">
           <span className="text-[#f7e7c4] font-medium">
-            MomiCore v{availableUpdate.version} Update Ready
+            MoMi v{availableUpdate.version} Update Ready
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -850,11 +873,11 @@ export default function App() {
         </div>
       )}
 
-      {/* 4 Core Pages + Auth / Explore / Profile / Owner Console */}
+      {/* 5 Core Screens: Home, Explore, + (Upload), Chat, Profile + Auth / Owner Console */}
       {isAssistantRoute ? (
         isAdminAuthVerified ? (
-          <Suspense fallback={<div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">Loading MomiCore AI...</div>}>
-            <MomiCoreAssistant onBack={() => navigateTo('/shorts')} />
+          <Suspense fallback={<div className="min-h-[100dvh] momi-shell flex items-center justify-center text-xs momi-gold">Loading MoMi AI...</div>}>
+            <MomiCoreAssistant onBack={() => navigateTo('/')} />
           </Suspense>
         ) : (
           <div className="min-h-[100dvh] momi-shell flex items-center justify-center p-6">
@@ -866,15 +889,15 @@ export default function App() {
                 Admin Access Required
               </h1>
               <p className="text-xs leading-relaxed text-[#cbbba2]">
-                MomiCore AI and lab tools are currently restricted to the verified admin account. Public feeds, Ebooks, Marketplace, and Momi Lite remain open.
+                MoMi AI and lab tools are restricted to the verified admin account.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => navigateTo('/shorts')}
+                  onClick={() => navigateTo('/')}
                   className="mc-btn-copper min-h-[40px] rounded-xl px-4 py-2 text-xs font-bold"
                 >
-                  Back to Shorts
+                  Back to Home
                 </button>
                 {!currentUser && (
                   <button
@@ -997,12 +1020,12 @@ export default function App() {
             }
             onLogout={handleLogout}
             onOpenShort={shortId => {
-              if (isMessengerRoute && typeof window !== 'undefined') {
-                window.location.assign(`/shorts?short=${encodeURIComponent(shortId)}`);
-                return;
+              if (FEATURES.SHORTS_ENABLED) {
+                setInitialShortId(shortId);
+                navigateTo('/shorts');
+              } else {
+                navigateTo('/');
               }
-              setInitialShortId(shortId);
-              navigateTo('/shorts');
             }}
             onOpenStandaloneApp={() => {
               if (typeof window !== 'undefined') {
@@ -1012,11 +1035,7 @@ export default function App() {
               }
             }}
             onOpenMainApp={() => {
-              if (typeof window !== 'undefined') {
-                window.location.assign('/shorts');
-              } else {
-                navigateTo('/shorts');
-              }
+              navigateTo('/');
             }}
             onUnreadChange={setUnreadChatCount}
           />
@@ -1026,16 +1045,20 @@ export default function App() {
           currentUser={currentUser}
           initialQuery={exploreQuery}
           themeMode={themeMode}
-          unreadNotificationsCount={unreadNotificationsCount}
+          unreadNotificationsCount={0}
           onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
           onOpenShorts={shortId => {
-            setInitialShortId(shortId || null);
-            navigateTo('/shorts');
+            if (FEATURES.SHORTS_ENABLED) {
+              setInitialShortId(shortId || null);
+              navigateTo('/shorts');
+            } else {
+              navigateTo('/');
+            }
           }}
           onOpenStudio={studio => handleOpenStudioPage(studio, '/explore')}
           onOpenAnime={FEATURES.ANIME_ENABLED && isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
-          onOpenMarket={() => navigateTo('/market')}
+          onOpenMarket={FEATURES.MARKET_ENABLED ? () => navigateTo('/market') : undefined}
           onOpenEbooks={
             FEATURES.MOMISPHERE_ENABLED
               ? () => navigateTo('/sphere?tab=ebooks')
@@ -1043,14 +1066,17 @@ export default function App() {
               ? () => navigateTo('/ebooks')
               : undefined
           }
-          onOpenMusic={() => {
-            if (FEATURES.MOMISPHERE_ENABLED) navigateTo('/sphere?tab=music');
-            else if (FEATURES.MUSIC_ENABLED) navigateTo('/music');
-          }}
-          onOpenJanuary13={() => navigateTo('/january-13')}
-          onOpenNotifications={() => navigateTo('/notifications')}
+          onOpenMusic={
+            FEATURES.MOMISPHERE_ENABLED
+              ? () => navigateTo('/sphere?tab=music')
+              : FEATURES.MUSIC_ENABLED
+              ? () => navigateTo('/music')
+              : undefined
+          }
+          onOpenJanuary13={FEATURES.JAN13_ENABLED ? () => navigateTo('/january-13') : undefined}
+          onOpenNotifications={undefined}
           onOpenAuth={() => openUploadAuth('stay', 'signin')}
-          onOpenLive={handleOpenLive}
+          onOpenLive={FEATURES.LIVE_ENABLED ? handleOpenLive : undefined}
         />
       ) : isNotificationsRoute ? (
         <NotificationsView
@@ -1193,7 +1219,7 @@ export default function App() {
             <div className="space-y-1">
               <h1 className="font-display text-xl font-bold momi-gold">Page Unavailable</h1>
               <p className="text-xs momi-muted leading-relaxed">
-                This page is only visible to the MomiCore Admin Account.
+                This page is only visible to the MoMi Admin Account.
               </p>
             </div>
             <button
@@ -1213,8 +1239,8 @@ export default function App() {
           themeMode={themeMode}
           onSelectTheme={handleSelectTheme}
           onOpenAuth={() => navigateTo('/signup')}
-          onOpenShorts={() => navigateTo('/shorts')}
-          onOpenJanuary13={() => navigateTo('/january-13')}
+          onOpenShorts={FEATURES.SHORTS_ENABLED ? () => navigateTo('/shorts') : undefined}
+          onOpenJanuary13={FEATURES.JAN13_ENABLED ? () => navigateTo('/january-13') : undefined}
           onOpenOwnerDashboard={() => {
             setOwnerMode('dashboard');
             navigateTo('/admin');
@@ -1227,10 +1253,14 @@ export default function App() {
                 }
               : undefined
           }
-          onOpenMarket={() => {
-            setOwnerMode('none');
-            navigateTo('/market');
-          }}
+          onOpenMarket={
+            FEATURES.MARKET_ENABLED
+              ? () => {
+                  setOwnerMode('none');
+                  navigateTo('/market');
+                }
+              : undefined
+          }
           onOpenEbooks={
             FEATURES.EBOOKS_ENABLED
               ? () => {
@@ -1247,11 +1277,7 @@ export default function App() {
                 }
               : undefined
           }
-          onOpenLite={() => {
-            setOwnerMode('none');
-            if (typeof window !== 'undefined') window.location.assign('/lite/');
-            else navigateTo('/lite');
-          }}
+          onOpenLite={undefined}
           onMessageStudio={
             FEATURES.MESSENGER_ENABLED
               ? peerUserId => {
@@ -1260,8 +1286,8 @@ export default function App() {
                 }
               : undefined
           }
-          onOpenNotifications={() => navigateTo('/notifications')}
-          unreadNotificationsCount={unreadNotificationsCount}
+          onOpenNotifications={undefined}
+          unreadNotificationsCount={0}
           onBack={
             isStudioRoute
               ? () => {
@@ -1296,7 +1322,7 @@ export default function App() {
             <div className="space-y-1">
               <h1 className="font-display text-xl font-bold momi-gold">Admin Account Only</h1>
               <p className="text-xs momi-muted leading-relaxed">
-                Admin Control is restricted strictly to the MomiCore Admin Account.
+                Admin Control is restricted strictly to the MoMi Admin Account.
               </p>
             </div>
             <div className="flex flex-col gap-2 pt-1">
@@ -1321,7 +1347,7 @@ export default function App() {
         <div className="min-h-[100dvh] bg-[#0e0a10] text-[#f5f2eb]">
           <div className="border-b border-[#d89756]/30 px-4 py-3 flex items-center justify-between bg-[#1a060e]">
             <span className="font-display font-bold text-sm text-[#f0cf7b]">
-              MomiCore Full Platform Studio
+              MoMi Full Platform Studio
             </span>
             <button
               type="button"
@@ -1372,17 +1398,17 @@ export default function App() {
           onSelectTheme={handleSelectTheme}
           onCycleTheme={handleCycleTheme}
           onOpenAuth={() => openUploadAuth('home')}
-          onOpenShorts={shortId => {
+          onOpenShorts={FEATURES.SHORTS_ENABLED ? shortId => {
             setInitialShortId(shortId || null);
             navigateTo('/shorts');
-          }}
+          } : undefined}
           onOpenExplore={q => {
             setExploreQuery(q || '');
             navigateTo('/explore');
           }}
           onOpenStudio={studio => handleOpenStudioPage(studio, '/')}
           onOpenAnime={FEATURES.ANIME_ENABLED && isAdminAuthVerified ? () => navigateTo('/anime') : undefined}
-          onOpenMarket={() => navigateTo('/market')}
+          onOpenMarket={FEATURES.MARKET_ENABLED ? () => navigateTo('/market') : undefined}
           onOpenEbooks={
             FEATURES.MOMISPHERE_ENABLED
               ? () => navigateTo('/sphere?tab=ebooks')
@@ -1392,17 +1418,20 @@ export default function App() {
           }
           onOpenMomiSphere={FEATURES.MOMISPHERE_ENABLED ? () => navigateTo('/sphere') : undefined}
           onOpenMessenger={FEATURES.MESSENGER_ENABLED ? () => navigateTo('/chat') : undefined}
-          onOpenLive={handleOpenLive}
+          onOpenLive={FEATURES.LIVE_ENABLED ? handleOpenLive : undefined}
           unreadChatCount={unreadChatCount}
-          onOpenMusic={() => {
-            if (FEATURES.MOMISPHERE_ENABLED) navigateTo('/sphere?tab=music');
-            else if (FEATURES.MUSIC_ENABLED) navigateTo('/music');
-          }}
+          onOpenMusic={
+            FEATURES.MOMISPHERE_ENABLED
+              ? () => navigateTo('/sphere?tab=music')
+              : FEATURES.MUSIC_ENABLED
+              ? () => navigateTo('/music')
+              : undefined
+          }
           currentMusicTrack={FEATURES.MUSIC_ENABLED ? currentMusicTrack : null}
           isMusicPlaying={FEATURES.MUSIC_ENABLED ? isMusicPlaying : false}
           onPlayMusicTrack={FEATURES.MUSIC_ENABLED ? handlePlayMusicTrack : undefined}
-          onOpenJanuary13={() => navigateTo('/january-13')}
-          onOpenPioneers={() => navigateTo('/pioneers')}
+          onOpenJanuary13={FEATURES.JAN13_ENABLED ? () => navigateTo('/january-13') : undefined}
+          onOpenPioneers={FEATURES.PIONEERS_ENABLED ? () => navigateTo('/pioneers') : undefined}
           onOpenProfile={() => {
             setViewedStudioTarget(null);
             navigateTo('/profile');
@@ -1464,7 +1493,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Fixed 6-Tab Bottom Navigation Bar */}
+      {/* Fixed 5-Tab Emerald & Gold Bottom Navigation Bar */}
       {showBottomNav && (
         <BottomNavBar
           activeTab={activeBottomTab}
@@ -1482,34 +1511,11 @@ export default function App() {
           }}
           onCreate={() => {
             if (!currentUser) {
-              openUploadAuth(isShortsRoute ? 'shorts' : 'home');
+              openUploadAuth('home');
               return;
             }
-            if (isShortsRoute) {
-              setOpenUploadNonce(n => n + 1);
-            } else {
-              navigateTo('/');
-              setHomeCreateNonce(n => n + 1);
-            }
-          }}
-          onGoShorts={() => {
-            setShortsProfileOpen(false);
-            setCloseProfileNonce(n => n + 1);
-            navigateTo('/shorts');
-          }}
-          onGoMomiSphere={
-            FEATURES.MOMISPHERE_ENABLED
-              ? () => {
-                  setShortsProfileOpen(false);
-                  setCloseProfileNonce(n => n + 1);
-                  navigateTo('/sphere');
-                }
-              : undefined
-          }
-          onGoEbooks={() => {
-            setShortsProfileOpen(false);
-            setCloseProfileNonce(n => n + 1);
-            navigateTo(FEATURES.MOMISPHERE_ENABLED ? '/sphere?tab=ebooks' : '/ebooks');
+            navigateTo('/');
+            setHomeCreateNonce(n => n + 1);
           }}
           onGoChat={() => {
             if (!FEATURES.MESSENGER_ENABLED) return;
@@ -1588,15 +1594,17 @@ export default function App() {
         }}
       />
 
-      {/* Public creator-join social proof: only verified, non-admin creator profiles */}
-      <CreatorJoinToast
-        suppressed={
-          isPioneersRoute ||
-          isAdminRoute ||
-          isAdminSlidesRoute ||
-          (isOwner && ownerMode !== 'none')
-        }
-      />
+      {/* Public creator-join social proof suppressed when Pioneers is hidden */}
+      {FEATURES.PIONEERS_ENABLED && (
+        <CreatorJoinToast
+          suppressed={
+            isPioneersRoute ||
+            isAdminRoute ||
+            isAdminSlidesRoute ||
+            (isOwner && ownerMode !== 'none')
+          }
+        />
+      )}
 
       {/* Mobile Offline / Back-Online Indicator */}
       <OfflineIndicator

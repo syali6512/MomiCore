@@ -83,7 +83,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
         </button>
 
         <span className="text-xs font-semibold tracking-wider uppercase momi-gold">
-          MomiCore
+          MoMi
         </span>
       </div>
 

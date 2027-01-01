@@ -78,10 +78,10 @@ export const GuestModeModal: React.FC<GuestModeModalProps> = ({
           <MomiLogo size={54} />
           <div className="space-y-1">
             <h2 id="guest-mode-title" className="font-display text-xl font-bold momi-text">
-              Explore MomiCore without login
+              Explore MoMi without login
             </h2>
             <p className="text-xs momi-muted leading-relaxed">
-              Browse Shorts, Home, Explore, Music, and Studios freely in Guest Mode. Sign in only when you are ready to upload.
+              Browse Home, Explore, and creator Profiles freely in Guest Mode. Sign in when you want to Upload or Chat.
             </p>
           </div>
         </div>
@@ -89,15 +89,15 @@ export const GuestModeModal: React.FC<GuestModeModalProps> = ({
         <div className="grid grid-cols-2 gap-2 text-[11px] momi-muted">
           <div className="momi-surface-elevated border momi-border rounded-xl px-3 py-2 flex items-center gap-2">
             <Film className="w-3.5 h-3.5 momi-gold shrink-0" />
-            <span className="truncate momi-text font-medium">Watch Shorts</span>
+            <span className="truncate momi-text font-medium">Browse Home</span>
           </div>
           <div className="momi-surface-elevated border momi-border rounded-xl px-3 py-2 flex items-center gap-2">
             <Compass className="w-3.5 h-3.5 momi-gold shrink-0" />
-            <span className="truncate momi-text font-medium">Surf All Pages</span>
+            <span className="truncate momi-text font-medium">Explore Creators</span>
           </div>
           <div className="momi-surface-elevated border momi-border rounded-xl px-3 py-2 flex items-center gap-2">
             <Music className="w-3.5 h-3.5 momi-gold shrink-0" />
-            <span className="truncate momi-text font-medium">Play Music</span>
+            <span className="truncate momi-text font-medium">Chat &amp; Connect</span>
           </div>
           <div className="momi-surface-elevated border momi-border rounded-xl px-3 py-2 flex items-center gap-2">
             <UploadCloud className="w-3.5 h-3.5 momi-gold shrink-0" />

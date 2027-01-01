@@ -24,7 +24,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
     return (
       <div className="flex items-center gap-2 px-4 py-2.5 bg-emerald-500/15 border border-emerald-500/40 rounded-xl text-emerald-400 text-xs font-semibold">
         <CheckCircle2 className="w-4 h-4 shrink-0" />
-        <span>MomiCore App Installed</span>
+        <span>MoMi App Installed</span>
       </div>
     );
   }
@@ -37,7 +37,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
         className={`w-full min-h-[44px] py-3 px-6 momi-btn-primary font-semibold text-xs tracking-wide rounded-xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-lg ${className}`}
       >
         <Download className="w-4 h-4" />
-        <span>Install MomiCore Web App</span>
+        <span>Install MoMi Web App</span>
       </button>
 
       {showInstallGuide && (
@@ -61,7 +61,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
               </div>
               <div>
                 <h3 className="font-display text-base font-bold momi-text">
-                  Install MomiCore on Your Device
+                  Install MoMi on Your Device
                 </h3>
                 <p className="text-[10px] momi-gold uppercase tracking-wider">
                   Instant Web App Access
@@ -107,7 +107,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
                   2. Select <strong className="momi-gold">Add to Home Screen</strong>.
                 </p>
                 <p>
-                  3. Tap <strong className="momi-text">Add</strong> to install MomiCore.
+                  3. Tap <strong className="momi-text">Add</strong> to install MoMi.
                 </p>
               </div>
             ) : isAndroid ? (
@@ -132,7 +132,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
                   icon) in your browser address bar.
                 </p>
                 <p>
-                  2. Or open this page on your mobile browser to add MomiCore to your home screen.
+                  2. Or open this page on your mobile browser to add MoMi to your home screen.
                 </p>
               </div>
             )}

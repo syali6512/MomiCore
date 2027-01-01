@@ -79,15 +79,15 @@ export const UploadAuthModal: React.FC<UploadAuthModalProps> = ({
   const isMessenger = !isTrade && (resolvedApp === 'messenger' || intent === 'chat');
   const isLite = !isTrade && resolvedApp === 'lite' && !isMessenger;
   const appLabel = isTrade
-    ? 'Momi Trade'
+    ? 'MoMi Trade'
     : isMessenger
-    ? 'Momi Messenger'
+    ? 'MoMi Chat'
     : isLite
-    ? 'MomiCore Lite'
-    : 'MomiCore';
+    ? 'MoMi Lite'
+    : 'MoMi';
 
   const actionButtonLabel = isTrade
-    ? 'Continue to Momi Trade'
+    ? 'Continue to MoMi Trade'
     : isMessenger
     ? 'Continue to Chat'
     : isLite
@@ -97,24 +97,24 @@ export const UploadAuthModal: React.FC<UploadAuthModalProps> = ({
     : 'Sign In';
 
   const chooserTitle = isTrade
-    ? 'Sign In to Momi Trade'
+    ? 'Sign In to MoMi Trade'
     : isMessenger
-    ? 'Sign In to Momi Messenger'
+    ? 'Sign In to MoMi Chat'
     : isLite
-    ? 'Sign In to MomiCore Lite'
+    ? 'Sign In to MoMi Lite'
     : intent === 'upload'
     ? 'Login to Upload'
-    : 'Sign In to MomiCore';
+    : 'Sign In to MoMi';
 
   const chooserSubtitle = isTrade
-    ? 'One Momi account works for buyers and sellers across all apps. You will stay right inside Momi Trade.'
+    ? 'One MoMi account works across all apps.'
     : isMessenger
-    ? 'One Momi account works across MomiCore, Lite, Messenger & Trade. Sign in or create an account and stay right inside Messenger.'
+    ? 'Sign in or create a MoMi account to start chatting.'
     : isLite
-    ? 'One Momi account works across all apps. You will stay right inside MomiCore Lite.'
+    ? 'One MoMi account works across all apps.'
     : intent === 'upload'
-    ? 'Sign in or create your Momi account to upload. One account works across all apps.'
-    : 'One Momi account works across MomiCore, Lite, Messenger & Trade.';
+    ? 'Sign in or create your MoMi account to upload.'
+    : 'One MoMi account for Home, Explore, Upload, Chat & Profile.';
 
   const getSafeTargetPath = () => {
     const raw = redirectAfterAuth || getCurrentReturnPath();

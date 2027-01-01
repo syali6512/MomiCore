@@ -1363,7 +1363,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
                   ? '1. Tap the Share button in Safari.\n2. Scroll down and tap "Add to Home Screen".\n3. Open Momi Chat as its own standalone app!'
                   : isInAppBrowser
                   ? 'Open this /messenger/ link in Chrome or Safari, then tap the browser menu → "Install app" / "Add to Home screen".'
-                  : 'Open your browser menu (⋮) and tap "Install app" or "Add to Home screen" to install Momi Chat separately alongside MomiCore.'}
+                  : 'Open your browser menu (⋮) and tap "Install app" or "Add to Home screen" to install MoMi Chat separately alongside MoMi.'}
               </p>
               <button
                 type="button"
@@ -1414,7 +1414,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
     return (
       <div
         className={`h-[100dvh] momi-shell flex flex-col overflow-hidden ${
-          isStandalone ? 'pb-0' : 'pb-16'
+          isStandalone ? 'pb-0' : 'pb-[78px]'
         }`}
       >
         {/* Compact Maroon + Copper Thread Header */}
@@ -2235,17 +2235,11 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
                 <Star className="w-3.5 h-3.5 momi-gold" />
               </button>
               {!tradeMode && renderInstallButton()}
-              <AppSwitcherButton
-                currentApp={tradeMode ? 'trade' : 'messenger'}
-                compact
-                onOpenCore={onOpenMainApp}
-                onOpenMarket={onOpenMarket}
-              />
               {!tradeMode && isStandalone && onOpenMainApp && (
                 <button
                   type="button"
                   onClick={onOpenMainApp}
-                  aria-label="Open main MomiCore app"
+                  aria-label="Open main MoMi app"
                   className="mc-btn-raised w-7 h-7 rounded-full flex items-center justify-center"
                 >
                   <Home className="w-3.5 h-3.5 momi-gold" />
@@ -2588,7 +2582,7 @@ export const MomiMessengerView: React.FC<MomiMessengerViewProps> = ({
                 ? '1. Tap the Share button in Safari.\n2. Scroll down and tap "Add to Home Screen".\n3. Open Momi Chat as its own standalone app!'
                 : isInAppBrowser
                 ? 'Open this /messenger/ link in Chrome or Safari, then tap the browser menu → "Install app" / "Add to Home screen".'
-                : 'Open your browser menu (⋮) and tap "Install app" or "Add to Home screen" to install Momi Chat separately alongside MomiCore.'}
+                : 'Open your browser menu (⋮) and tap "Install app" or "Add to Home screen" to install MoMi Chat separately alongside MoMi.'}
             </p>
             <button
               type="button"

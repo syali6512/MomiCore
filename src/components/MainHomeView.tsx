@@ -172,7 +172,7 @@ interface MainHomeViewProps {
   onSelectTheme?: (mode: MomiThemeMode) => void;
   onCycleTheme: () => void;
   onOpenAuth: () => void;
-  onOpenShorts: (shortId?: string) => void;
+  onOpenShorts?: (shortId?: string) => void;
   onOpenExplore: (searchQuery?: string) => void;
   onOpenStudio: (studio: StudioTargetInfo) => void;
   onOpenAnime?: () => void;
@@ -182,11 +182,11 @@ interface MainHomeViewProps {
   onOpenMessenger?: () => void;
   onOpenLive?: (roomId?: string, startHost?: boolean) => void;
   unreadChatCount?: number;
-  onOpenMusic: () => void;
+  onOpenMusic?: () => void;
   currentMusicTrack?: AudiusTrack | null;
   isMusicPlaying?: boolean;
   onPlayMusicTrack?: (track: AudiusTrack, playlist: AudiusTrack[]) => void;
-  onOpenJanuary13: () => void;
+  onOpenJanuary13?: () => void;
   onOpenPioneers?: () => void;
   onOpenProfile: () => void;
   onOpenOwnerDashboard: () => void;
@@ -1018,8 +1018,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
       window.history.replaceState({}, document.title, `/?post=${encodeURIComponent(post.id)}`);
     }
     const result = await shareExactLink({
-      title: `${post.studioName} on MomiCore`,
-      text: post.caption || `Check out @${post.username} on MomiCore`,
+      title: `${post.studioName} on MoMi`,
+      text: post.caption || `Check out @${post.username} on MoMi`,
       url: shareUrl,
     });
     if (result === 'copied') {
@@ -1535,7 +1535,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               author_name: currentUser.name,
               author_username: currentUser.username,
               author_cover: currentUser.bannerUrl || '',
-              author_bio: currentUser.bio || 'MomiCore Studio Creator',
+              author_bio: currentUser.bio || 'MoMi Creator',
               author_is_verified: Boolean(currentUser.isVerified),
               media_type: mediaType,
               media_url: publicUrl,
@@ -1621,7 +1621,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
         author_name: currentUser.name,
         author_username: currentUser.username,
         author_cover: currentUser.bannerUrl || '',
-        author_bio: currentUser.bio || 'MomiCore Studio Creator',
+        author_bio: currentUser.bio || 'MoMi Creator',
         author_is_verified: Boolean(currentUser.isVerified),
         media_type: mediaType,
         media_url: publicUrl,
@@ -1861,7 +1861,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             author_name: currentUser.name,
             author_username: currentUser.username,
             author_cover: currentUser.bannerUrl || '',
-            author_bio: currentUser.bio || 'MomiCore Studio Creator',
+            author_bio: currentUser.bio || 'MoMi Creator',
             author_is_verified: Boolean(currentUser.isVerified),
             media_type: itemMediaType,
             media_url: publicUrl,
@@ -2248,11 +2248,11 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
           >
             <MomiLogo size={30} />
             <span className="font-display text-xl font-bold tracking-tight momi-text whitespace-nowrap">
-              MomiCore<span className="text-[#BA1D2F]">.</span>
+              MoMi<span className="text-[#BA1D2F]">.</span>
             </span>
           </button>
 
-          {/* Zone 2: Quiet Desktop Navigation Links */}
+          {/* Zone 2: Quiet Desktop Navigation Links (5 core screens only) */}
           <nav
             aria-label="Desktop navigation"
             className="hidden md:flex items-center gap-7 text-sm font-medium momi-muted"
@@ -2271,13 +2271,15 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
             >
               Explore
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenShorts()}
-              className="hover:momi-text whitespace-nowrap shrink-0 transition"
-            >
-              Shorts
-            </button>
+            {FEATURES.SHORTS_ENABLED && onOpenShorts && (
+              <button
+                type="button"
+                onClick={() => onOpenShorts()}
+                className="hover:momi-text whitespace-nowrap shrink-0 transition"
+              >
+                Shorts
+              </button>
+            )}
             {FEATURES.MOMISPHERE_ENABLED && onOpenMomiSphere && (
               <button
                 type="button"
@@ -2287,7 +2289,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 MomiSphere
               </button>
             )}
-            {onOpenMarket && (
+            {FEATURES.MARKET_ENABLED && onOpenMarket && (
               <button
                 type="button"
                 onClick={onOpenMarket}
@@ -2296,7 +2298,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 Market
               </button>
             )}
-            {onOpenPioneers && (isOwner || pioneersVisible) && (
+            {FEATURES.PIONEERS_ENABLED && onOpenPioneers && (isOwner || pioneersVisible) && (
               <button
                 type="button"
                 onClick={onOpenPioneers}
@@ -2305,6 +2307,22 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 Pioneers
               </button>
             )}
+            {FEATURES.MESSENGER_ENABLED && onOpenMessenger && (
+              <button
+                type="button"
+                onClick={onOpenMessenger}
+                className="hover:momi-text whitespace-nowrap shrink-0 transition"
+              >
+                Chat
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="hover:momi-text whitespace-nowrap shrink-0 transition"
+            >
+              Profile
+            </button>
           </nav>
 
           {/* Zone 3: Minimal Utility Controls + Upload Video */}
@@ -2643,8 +2661,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               );
             })()}
 
-            {/* Live Now Strip (real active broadcasts + Go Live) */}
-            {onOpenLive && (
+            {/* Live Now Strip (hidden when LIVE_ENABLED is false) */}
+            {FEATURES.LIVE_ENABLED && onOpenLive && (
               <LiveNowStrip
                 onOpenLive={onOpenLive}
               />
@@ -3047,7 +3065,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               // Calm cinematic showcase rotating every 24 hours when no posts have been uploaded yet
               return (
                 <section
-                  aria-label="Welcome to MomiCore"
+                  aria-label="Welcome to MoMi"
                   className="relative aspect-[16/9] sm:aspect-[16/8] min-h-[220px] max-h-[380px] w-full rounded-3xl overflow-hidden bg-[#1E1B18] shadow-[0_14px_34px_-12px_rgba(30,27,24,0.28)] border border-[#E9DDD2]"
                 >
                   <img
@@ -3066,14 +3084,25 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                       </h1>
                     </div>
                     <div className="flex items-center gap-2.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onOpenShorts()}
-                        className="min-h-[44px] px-5 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_4px_0_#9E6200] active:translate-y-[3px] active:shadow-[0_1px_0_#9E6200] text-xs font-bold flex items-center gap-2 whitespace-nowrap transition"
-                      >
-                        <Play className="w-4 h-4 fill-current" />
-                        <span>Watch Shorts</span>
-                      </button>
+                      {FEATURES.SHORTS_ENABLED && onOpenShorts ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenShorts()}
+                          className="min-h-[44px] px-5 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_4px_0_#9E6200] active:translate-y-[3px] active:shadow-[0_1px_0_#9E6200] text-xs font-bold flex items-center gap-2 whitespace-nowrap transition"
+                        >
+                          <Play className="w-4 h-4 fill-current" />
+                          <span>Watch Shorts</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onOpenExplore()}
+                          className="min-h-[44px] px-5 rounded-xl bg-gradient-to-b from-[#F8B42E] to-[#D68907] text-[#3A2200] shadow-[0_4px_0_#9E6200] active:translate-y-[3px] active:shadow-[0_1px_0_#9E6200] text-xs font-bold flex items-center gap-2 whitespace-nowrap transition"
+                        >
+                          <Search className="w-4 h-4" />
+                          <span>Explore</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -3182,8 +3211,8 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     filteredPosts.slice(0, 2).map(post => renderLandscapeCard(post))
                   )}
 
-                  {/* Vertical Cinematic Shorts Strip */}
-                  {shortsShelf.length > 0 && (
+                  {/* Vertical Cinematic Shorts Strip (hidden when SHORTS_ENABLED is false) */}
+                  {FEATURES.SHORTS_ENABLED && onOpenShorts && shortsShelf.length > 0 && (
                     <section aria-label="Shorts" className="space-y-3 pt-1">
                       <div className="flex items-center justify-between">
                         <h2 className="font-display text-base font-bold momi-text flex items-center gap-2">
@@ -3573,17 +3602,19 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
               <h2 className="font-display text-base font-bold momi-text px-1 pb-2">
                 Discover
               </h2>
-              <button
-                type="button"
-                onClick={() => onOpenShorts()}
-                className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-semibold momi-text hover:bg-[#F6F1EC] transition"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Film className="w-4 h-4 text-[#BA1D2F]" />
-                  <span>Watch Shorts</span>
-                </span>
-                <ChevronRight className="w-4 h-4 momi-muted" />
-              </button>
+              {FEATURES.SHORTS_ENABLED && onOpenShorts && (
+                <button
+                  type="button"
+                  onClick={() => onOpenShorts()}
+                  className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-semibold momi-text hover:bg-[#F6F1EC] transition"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Film className="w-4 h-4 text-[#BA1D2F]" />
+                    <span>Watch Shorts</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 momi-muted" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onOpenExplore()}
@@ -3595,7 +3626,31 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                 </span>
                 <ChevronRight className="w-4 h-4 momi-muted" />
               </button>
-              {onOpenMarket && (
+              {FEATURES.MESSENGER_ENABLED && onOpenMessenger && (
+                <button
+                  type="button"
+                  onClick={onOpenMessenger}
+                  className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-semibold momi-text hover:bg-[#F6F1EC] transition"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <MessageCircle className="w-4 h-4 text-[#BA1D2F]" />
+                    <span>Open Chat</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 momi-muted" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-semibold momi-text hover:bg-[#F6F1EC] transition"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Star className="w-4 h-4 text-[#BA1D2F]" />
+                  <span>My Profile</span>
+                </span>
+                <ChevronRight className="w-4 h-4 momi-muted" />
+              </button>
+              {FEATURES.MARKET_ENABLED && onOpenMarket && (
                 <button
                   type="button"
                   onClick={onOpenMarket}
@@ -3608,21 +3663,23 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                   <ChevronRight className="w-4 h-4 momi-muted" />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onOpenJanuary13}
-                className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-semibold momi-text hover:bg-[#F6F1EC] transition"
-              >
-                <span className="flex items-center gap-2.5">
-                  <Calendar className="w-4 h-4 text-[#BA1D2F]" />
-                  <span>Jan 13 Launch</span>
-                </span>
-                <ChevronRight className="w-4 h-4 momi-muted" />
-              </button>
+              {FEATURES.JAN13_ENABLED && onOpenJanuary13 && (
+                <button
+                  type="button"
+                  onClick={onOpenJanuary13}
+                  className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl text-xs font-semibold momi-text hover:bg-[#F6F1EC] transition"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Calendar className="w-4 h-4 text-[#BA1D2F]" />
+                    <span>Jan 13 Launch</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 momi-muted" />
+                </button>
+              )}
             </section>
 
             <p className="font-label text-[10px] uppercase tracking-wider momi-muted px-2">
-              MomiCore · Share moments that last
+              MoMi · Share moments that last
             </p>
           </aside>
         </div>
@@ -3849,7 +3906,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                     const shareUrl = buildShareUrl('vibe', activeVibe.id);
                     const result = await shareExactLink({
                       title: `${activeVibe.studioName} Vibe`,
-                      text: activeVibe.caption || `Check out @${activeVibe.username}'s Vibe on MomiCore`,
+                      text: activeVibe.caption || `Check out @${activeVibe.username}'s Vibe on MoMi`,
                       url: shareUrl,
                     });
                     if (result === 'copied') {
@@ -4278,7 +4335,7 @@ export const MainHomeView: React.FC<MainHomeViewProps> = ({
                       </button>
                     </div>
 
-                    {onOpenLive && (
+                    {FEATURES.LIVE_ENABLED && onOpenLive && (
                       <button
                         type="button"
                         onClick={() => {

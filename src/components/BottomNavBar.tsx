@@ -1,8 +1,7 @@
 import React from 'react';
 import { User } from '../types';
-import { FEATURES } from '../config/features';
 import { sanitizeMediaSrc } from '../utils/safeUrl';
-import { BookOpen, Compass, Film, Home, Library, MessageCircle, Plus, User as UserIcon } from 'lucide-react';
+import { Compass, Home, MessageCircle, Plus, User as UserIcon } from 'lucide-react';
 
 export type BottomNavTab =
   | 'home'
@@ -22,7 +21,7 @@ interface BottomNavBarProps {
   onGoHome: () => void;
   onGoExplore: () => void;
   onCreate: () => void;
-  onGoShorts: () => void;
+  onGoShorts?: () => void;
   onGoMomiSphere?: () => void;
   onGoEbooks?: () => void;
   onGoChat: () => void;
@@ -36,183 +35,135 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   onGoHome,
   onGoExplore,
   onCreate,
-  onGoShorts,
-  onGoMomiSphere,
-  onGoEbooks,
   onGoChat,
   onOpenProfile,
 }) => {
-  const showSphereTab = FEATURES.MOMISPHERE_ENABLED && Boolean(onGoMomiSphere);
-  const showChatTab = !showSphereTab && FEATURES.MESSENGER_ENABLED;
-  const showBooksTab = !showSphereTab && !showChatTab && FEATURES.EBOOKS_ENABLED && Boolean(onGoEbooks);
-  const gridCols = showSphereTab || showChatTab || showBooksTab ? 'grid-cols-6' : 'grid-cols-5';
+  const isHome = activeTab === 'home';
+  const isExplore = activeTab === 'explore';
+  const isChat = activeTab === 'chat';
+  const isProfile = activeTab === 'profile';
+
+  const activeCls = 'text-[#e5b97a]';
+  const inactiveCls = 'text-[#e5dac5] hover:text-[#f3e3c2]';
 
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed bottom-0 left-0 right-0 z-30 h-16 pb-safe momi-nav backdrop-blur-xl border-t momi-border"
+      className="fixed bottom-0 left-0 right-0 z-30 select-none shadow-[0_-8px_28px_rgba(0,0,0,0.42)]"
     >
-      <div className={`max-w-lg mx-auto h-full grid ${gridCols} items-center px-0.5`}>
-        {/* 1. Home */}
-        <button
-          type="button"
-          onClick={onGoHome}
-          aria-label="Home"
-          aria-current={activeTab === 'home' ? 'page' : undefined}
-          className={`h-full min-w-[40px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
-            activeTab === 'home' ? 'text-[#BA1D2F]' : 'momi-muted hover:momi-text'
-          }`}
-        >
-          <Home className={`w-[18px] h-[18px] ${activeTab === 'home' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
-          <span className="font-label text-[9px] font-semibold leading-none tracking-tight whitespace-nowrap">
-            Home
-          </span>
-        </button>
-
-        {/* 2. Explore */}
-        <button
-          type="button"
-          onClick={onGoExplore}
-          aria-label="Explore"
-          aria-current={activeTab === 'explore' ? 'page' : undefined}
-          className={`h-full min-w-[40px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
-            activeTab === 'explore' ? 'text-[#BA1D2F]' : 'momi-muted hover:momi-text'
-          }`}
-        >
-          <Compass className={`w-[18px] h-[18px] ${activeTab === 'explore' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
-          <span className="font-label text-[9px] font-semibold leading-none tracking-tight whitespace-nowrap">
-            Explore
-          </span>
-        </button>
-
-        {/* 3. Center Upload Button (3D Crimson) */}
-        <button
-          type="button"
-          onClick={onCreate}
-          aria-label="Upload Video"
-          className="h-full min-w-[40px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:translate-y-[2px] transition"
-        >
-          <span className="w-8 h-7 rounded-xl bg-gradient-to-b from-[#BA1D2F] to-[#7B0D1B] text-white shadow-[0_3px_0_#53060F] flex items-center justify-center">
-            <Plus className="w-4 h-4 stroke-[2.8]" />
-          </span>
-          <span className="font-label text-[9px] font-bold leading-none tracking-tight text-[#BA1D2F] whitespace-nowrap mt-0.5">
-            Upload
-          </span>
-        </button>
-
-        {/* 4. Shorts */}
-        <button
-          type="button"
-          onClick={onGoShorts}
-          aria-label="Shorts"
-          aria-current={activeTab === 'shorts' ? 'page' : undefined}
-          className={`h-full min-w-[40px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
-            activeTab === 'shorts' ? 'text-[#BA1D2F]' : 'momi-muted hover:momi-text'
-          }`}
-        >
-          <Film className={`w-[18px] h-[18px] ${activeTab === 'shorts' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
-          <span className="font-label text-[9px] font-semibold leading-none tracking-tight whitespace-nowrap">
-            Shorts
-          </span>
-        </button>
-
-        {/* 5. MomiSphere (Ebooks, Audiobooks & Music) */}
-        {showSphereTab && (
+      {/* Emerald & Gold 5-Item Navigation Bar */}
+      <div className="bg-[linear-gradient(180deg,#062a20_0%,#031a14_100%)] border-t border-[#d8a663]/30">
+        <div className="max-w-lg mx-auto h-[68px] grid grid-cols-5 items-center px-1">
+          {/* 1. Home */}
           <button
             type="button"
-            onClick={onGoMomiSphere}
-            aria-label="MomiSphere"
-            aria-current={activeTab === 'sphere' ? 'page' : undefined}
-            className={`h-full min-w-[40px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
-              activeTab === 'sphere' ? 'text-[#BA1D2F]' : 'momi-muted hover:momi-text'
+            onClick={onGoHome}
+            aria-label="Home"
+            aria-current={isHome ? 'page' : undefined}
+            className={`h-full min-w-[44px] flex flex-col items-center justify-center gap-1 active:scale-95 transition ${
+              isHome ? activeCls : inactiveCls
             }`}
           >
-            <Library
-              className={`w-[18px] h-[18px] ${activeTab === 'sphere' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`}
-            />
-            <span className="font-label text-[9px] font-semibold leading-none tracking-tight whitespace-nowrap">
-              Sphere
+            <Home className={`w-[22px] h-[22px] ${isHome ? 'stroke-[2.2]' : 'stroke-[1.75]'}`} />
+            <span className="font-sans text-[11px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap">
+              Home
             </span>
           </button>
-        )}
 
-        {/* 5 (legacy fallback). Ebooks */}
-        {showBooksTab && (
+          {/* 2. Explore */}
           <button
             type="button"
-            onClick={onGoEbooks}
-            aria-label="Books"
-            aria-current={activeTab === 'ebooks' ? 'page' : undefined}
-            className={`h-full min-w-[40px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
-              activeTab === 'ebooks' ? 'text-[#BA1D2F]' : 'momi-muted hover:momi-text'
+            onClick={onGoExplore}
+            aria-label="Explore"
+            aria-current={isExplore ? 'page' : undefined}
+            className={`h-full min-w-[44px] flex flex-col items-center justify-center gap-1 active:scale-95 transition ${
+              isExplore ? activeCls : inactiveCls
             }`}
           >
-            <BookOpen
-              className={`w-[18px] h-[18px] ${activeTab === 'ebooks' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`}
-            />
-            <span className="font-label text-[9px] font-semibold leading-none tracking-tight whitespace-nowrap">
-              Books
+            <Compass className={`w-[22px] h-[22px] ${isExplore ? 'stroke-[2.2]' : 'stroke-[1.75]'}`} />
+            <span className="font-sans text-[11px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap">
+              Explore
             </span>
           </button>
-        )}
 
-        {/* 5 (legacy fallback). Chat */}
-        {showChatTab && (
+          {/* 3. Center Raised Circular Gold Upload Button */}
+          <button
+            type="button"
+            onClick={onCreate}
+            aria-label="Upload"
+            className="h-full min-w-[44px] flex flex-col items-center justify-center gap-0.5 active:translate-y-[1px] transition group"
+          >
+            <span className="w-[42px] h-[42px] -mt-1 rounded-full bg-[linear-gradient(180deg,#ecc182_0%,#c98c44_55%,#9f6425_100%)] border border-[#f5d59c]/85 shadow-[inset_0_2px_3px_rgba(255,244,218,0.55),inset_0_-3px_5px_rgba(74,40,8,0.45),0_4px_12px_rgba(0,0,0,0.48)] flex items-center justify-center group-hover:brightness-105 transition">
+              <Plus className="w-5 h-5 text-[#231305] stroke-[2.5]" />
+            </span>
+            <span className="font-sans text-[11px] font-semibold leading-none tracking-[0.01em] text-[#e5b97a] whitespace-nowrap">
+              Upload
+            </span>
+          </button>
+
+          {/* 4. Chat */}
           <button
             type="button"
             onClick={onGoChat}
             aria-label="Chat"
-            aria-current={activeTab === 'chat' ? 'page' : undefined}
-            className={`h-full min-w-[40px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition relative ${
-              activeTab === 'chat' ? 'text-[#BA1D2F]' : 'momi-muted hover:momi-text'
+            aria-current={isChat ? 'page' : undefined}
+            className={`h-full min-w-[44px] flex flex-col items-center justify-center gap-1 active:scale-95 transition relative ${
+              isChat ? activeCls : inactiveCls
             }`}
           >
             <span className="relative inline-flex items-center justify-center">
               <MessageCircle
-                className={`w-[18px] h-[18px] ${activeTab === 'chat' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`}
+                className={`w-[22px] h-[22px] ${isChat ? 'stroke-[2.2]' : 'stroke-[1.75]'}`}
               />
               {unreadChatCount > 0 && (
-                <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#BA1D2F] border border-white text-[8.5px] font-mono-tabular font-bold text-white flex items-center justify-center leading-none shadow-sm">
+                <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-0.5 rounded-full bg-[#BA1D2F] border border-[#f3dfb8] text-[9px] font-mono-tabular font-bold text-white flex items-center justify-center leading-none shadow-sm">
                   {unreadChatCount > 9 ? '9+' : unreadChatCount}
                 </span>
               )}
             </span>
-            <span className="font-label text-[9px] font-semibold leading-none tracking-tight whitespace-nowrap">
+            <span className="font-sans text-[11px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap">
               Chat
             </span>
           </button>
-        )}
 
-        {/* 6. Profile */}
-        <button
-          type="button"
-          onClick={onOpenProfile}
-          aria-label="Profile"
-          aria-current={activeTab === 'profile' ? 'page' : undefined}
-          className={`h-full min-w-[40px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition ${
-            activeTab === 'profile' ? 'text-[#BA1D2F]' : 'momi-muted hover:momi-text'
-          }`}
-        >
-          {currentUser?.avatar && !currentUser.avatar.includes('momiroot_custom_logo') ? (
-            <img
-              src={sanitizeMediaSrc(currentUser.avatar, '')}
-              alt={currentUser.name}
-              referrerPolicy="no-referrer"
-              className={`w-5 h-5 rounded-full object-cover transition ${
-                activeTab === 'profile'
-                  ? 'ring-2 ring-[#BA1D2F]'
-                  : 'border border-[#D6C3B1]'
-              }`}
-            />
-          ) : (
-            <UserIcon
-              className={`w-[18px] h-[18px] ${activeTab === 'profile' ? 'stroke-[2.4]' : 'stroke-[1.9]'}`}
-            />
-          )}
-          <span className="font-label text-[9px] font-semibold leading-none tracking-tight whitespace-nowrap">
-            Profile
-          </span>
-        </button>
+          {/* 5. Profile */}
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            aria-label="Profile"
+            aria-current={isProfile ? 'page' : undefined}
+            className={`h-full min-w-[44px] flex flex-col items-center justify-center gap-1 active:scale-95 transition ${
+              isProfile ? activeCls : inactiveCls
+            }`}
+          >
+            {currentUser?.avatar && !currentUser.avatar.includes('momiroot_custom_logo') ? (
+              <img
+                src={sanitizeMediaSrc(currentUser.avatar, '')}
+                alt={currentUser.name}
+                referrerPolicy="no-referrer"
+                className={`w-[22px] h-[22px] rounded-full object-cover transition ${
+                  isProfile
+                    ? 'ring-2 ring-[#e5b97a]'
+                    : 'ring-1 ring-[#e5dac5]/60'
+                }`}
+              />
+            ) : (
+              <UserIcon
+                className={`w-[22px] h-[22px] ${isProfile ? 'stroke-[2.2]' : 'stroke-[1.75]'}`}
+              />
+            )}
+            <span className="font-sans text-[11px] font-semibold leading-none tracking-[0.01em] whitespace-nowrap">
+              Profile
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Crimson Bottom Safe-Area Strip matching reference menu */}
+      <div className="bg-[#520d1d] w-full pb-safe">
+        <div className="h-[10px] w-full flex items-center justify-center">
+          <span className="w-28 h-[3px] rounded-full bg-white/35" aria-hidden="true" />
+        </div>
       </div>
     </nav>
   );

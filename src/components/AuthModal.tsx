@@ -61,7 +61,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     resetMessages();
 
     if (!allowPublicCreatorAuth && !isOwnerEmail(email)) {
-      setErrorMsg('Access restricted strictly to the MomiCore Founder & Owner account.');
+      setErrorMsg('Access restricted strictly to the MoMi Founder & Owner account.');
       return;
     }
 
@@ -159,7 +159,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <MomiLogo size={72} />
           </div>
           <p className="font-label text-[10px] font-semibold uppercase tracking-[0.14em] text-[#BA1D2F] mb-1">
-            MomiCore Account
+            MoMi Account
           </p>
           <h2 className="font-display text-2xl font-bold tracking-tight text-[#1E1B18]">
             {activeMode === 'forgot'
@@ -176,7 +176,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               : customSubtitle ||
                 (allowPublicCreatorAuth
                   ? 'Enter your Name and Studio name — your Studio starts fresh and ready.'
-                  : 'Sign in with your MomiCore owner account credentials.')}
+                  : 'Sign in with your MoMi owner account credentials.')}
           </p>
         </div>
 

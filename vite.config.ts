@@ -215,15 +215,15 @@ export default defineConfig(({ mode }) => {
         },
         manifest: {
           id: '/',
-          name: 'MomiCore',
-          short_name: 'MomiCore',
-          description: 'MomiCore — Create · Broadcast · Connect. Studios, 9:16 Shorts & Long Videos.',
-          theme_color: '#F6F1EC',
+          name: 'MoMi',
+          short_name: 'MoMi',
+          description: 'MoMi — Home, Explore, Chat & Profile.',
+          theme_color: '#031a14',
           background_color: '#F6F1EC',
           display: 'standalone',
           orientation: 'portrait',
           categories: ['entertainment', 'social', 'video'],
-          start_url: '/shorts',
+          start_url: '/',
           scope: '/',
           icons: [
             {
